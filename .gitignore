@@ -1,0 +1,10 @@
+.DS_Store
+.idea
+
+# Server
+/server/target
+
+# Client
+/client/.svelte-kit
+/client/build
+/client/node_modules
