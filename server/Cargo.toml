@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+argon2 = "0.6.0"
 axum = "0.8.9"
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+getrandom = "0.4"
+serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.11.2"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
