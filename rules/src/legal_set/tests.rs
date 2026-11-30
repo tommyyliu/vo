@@ -1,7 +1,6 @@
 use super::StoneBuckets;
-use super::none_closer_than;
 use super::vertices::vertices_with;
-use super::{contains, distance, nearest, nearest_with, vertices};
+use super::{contains, nearest, nearest_with, vertices};
 use crate::{Color, Point, Position, Stone};
 
 /// The bucketed enumeration against the quadratic one it replaced.
@@ -111,100 +110,6 @@ fn scattered(count: usize, radius: f64, seed: u64) -> crate::Position {
     crate::Position::new(radius, stones, crate::Color::Black)
 }
 
-fn threshold_lattice(count: usize, radius: f64) -> Position {
-    let spacing = 2.0 * radius * 1.05;
-    let per_row = ((0.88_f64 / spacing).floor() as usize).max(1);
-    let mut stones = Vec::new();
-    for index in 0..count {
-        let (row, column) = (index / per_row, index % per_row);
-        let x = radius + 0.02 + column as f64 * spacing;
-        let y = radius + 0.02 + row as f64 * spacing;
-        if x > 1.0 - radius || y > 1.0 - radius {
-            break;
-        }
-        stones.push(Stone {
-            x,
-            y,
-            color: if index % 2 == 0 {
-                Color::Black
-            } else {
-                Color::White
-            },
-        });
-    }
-    Position::new(radius, stones, Color::Black)
-}
-
-/// `none_closer_than` prunes stones `distance` must visit, so the two can
-/// only be trusted together: the predicate must agree with the exact
-/// minimum at every threshold, including right at it.
-#[test]
-fn the_predicate_agrees_with_the_exact_distance() {
-    for (radius, count) in [(1.0 / 18.0, 28usize), (1.0 / 18.0, 52), (1.0 / 36.0, 240)] {
-        let position = threshold_lattice(count, radius);
-        let known = vertices(&position);
-        let index = super::LegalSetIndex::build(&position);
-        for row in 0..24 {
-            for column in 0..24 {
-                let point = Point::new((column as f64 + 0.5) / 24.0, (row as f64 + 0.5) / 24.0);
-                let exact = distance(&position, point, Some(&known));
-                for scale in [0.25, 0.5, 0.9, 1.0, 1.1, 2.0] {
-                    let threshold = exact * scale;
-                    assert_eq!(
-                        none_closer_than(&position, point, threshold, Some(&known)),
-                        threshold <= exact,
-                        "{count} stones, point {point:?}, threshold {threshold} vs exact {exact}",
-                    );
-                    assert_eq!(
-                        super::none_closer_than_indexed(&position, point, threshold, &index),
-                        threshold <= exact,
-                        "indexed: {count} stones, point {point:?}, threshold {threshold} vs exact {exact}",
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn indexed_threshold_queries_match_exhaustive_near_boundaries() {
-    for count in [31, 32, 64, 160, 240] {
-        let radius = 1.0 / 38.0;
-        let position = scattered(count, radius, 83);
-        let index = super::LegalSetIndex::build(&position);
-        let mut points = vec![
-            Point::new(0.0, 0.0),
-            Point::new(radius, radius),
-            Point::new(1.0 - radius, 1.0 - radius),
-            Point::new(0.5, 0.5),
-        ];
-        points.extend(index.vertices.iter().copied().take(12));
-        for stone in position.stones().iter().take(8) {
-            points.push(Point::new(stone.x, stone.y));
-            points.push(Point::new(stone.x + 2.0 * radius, stone.y));
-        }
-        for point in points {
-            let nearest = distance(&position, point, Some(&index.vertices));
-            for threshold in [
-                0.0,
-                radius,
-                nearest.next_down(),
-                nearest,
-                nearest.next_up(),
-                2.0 * radius,
-                f64::INFINITY,
-                f64::NAN,
-            ] {
-                assert_eq!(
-                    super::none_closer_than_indexed(&position, point, threshold, &index),
-                    none_closer_than(&position, point, threshold, Some(&index.vertices)),
-                    "{count} stones: point {point:?}, threshold {threshold}"
-                );
-            }
-        }
-    }
-}
-
 #[test]
 fn closed_boundaries_are_legal() {
     let position = Position::new(0.1, vec![Stone::new(0.5, 0.5, Color::Black)], Color::White);
@@ -214,7 +119,7 @@ fn closed_boundaries_are_legal() {
 }
 
 #[test]
-fn covered_legal_set_has_no_vertices_or_finite_distance() {
+fn covered_legal_set_has_no_vertices_or_legal_point() {
     let position = Position::new(
         0.25,
         vec![
@@ -227,74 +132,7 @@ fn covered_legal_set_has_no_vertices_or_finite_distance() {
     );
     let legal_vertices = vertices(&position);
     assert!(legal_vertices.is_empty());
-    assert!(distance(&position, Point::new(0.5, 0.5), Some(&legal_vertices)).is_infinite());
-}
-
-#[test]
-fn indexed_nearest_matches_the_unindexed_scan() {
-    for (count, radius, seed) in [
-        (40, 1.0 / 38.0, 3),
-        (90, 1.0 / 38.0, 5),
-        (200, 1.0 / 38.0, 7),
-    ] {
-        let position = scattered(count, radius, seed);
-        let index = super::LegalSetIndex::build(&position);
-        for row in 0..64 {
-            for column in 0..64 {
-                let query = Point::new((column as f64 + 0.5) / 64.0, (row as f64 + 0.5) / 64.0);
-                let plain = nearest_with(&position, query, Some(index.vertices()));
-                let fast = super::nearest_indexed(&position, query, &index);
-                assert_eq!(
-                    (
-                        plain.legal,
-                        plain.snapped,
-                        plain.point.x.to_bits(),
-                        plain.point.y.to_bits()
-                    ),
-                    (
-                        fast.legal,
-                        fast.snapped,
-                        fast.point.x.to_bits(),
-                        fast.point.y.to_bits()
-                    ),
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn a_bounded_nearest_matches_the_full_one_within_its_reach() {
-    for (count, radius, seed) in [
-        (40, 1.0 / 38.0, 3),
-        (90, 1.0 / 38.0, 5),
-        (60, 1.0 / 18.0, 7),
-    ] {
-        let position = scattered(count, radius, seed);
-        let index = super::LegalSetIndex::build(&position);
-        for reach in [0.002, 0.01, 0.05] {
-            for row in 0..128 {
-                for column in 0..128 {
-                    let query =
-                        Point::new((column as f64 + 0.5) / 128.0, (row as f64 + 0.5) / 128.0);
-                    let full = super::nearest_indexed(&position, query, &index);
-                    let bounded = super::nearest_indexed_within(&position, query, &index, reach);
-                    if full.legal && full.point.distance(query) <= reach {
-                        assert_eq!(
-                            (
-                                bounded.legal,
-                                bounded.point.x.to_bits(),
-                                bounded.point.y.to_bits()
-                            ),
-                            (true, full.point.x.to_bits(), full.point.y.to_bits()),
-                        );
-                    } else if bounded.legal {
-                        assert!(bounded.point.distance(query) > reach);
-                    }
-                }
-            }
-        }
-    }
+    assert!(!nearest(&position, Point::new(0.5, 0.5)).legal);
 }
 
 #[test]
@@ -365,7 +203,7 @@ fn lazy_nearest_matches_the_exhaustive_scan() {
             let known = vertices(&position);
             for _ in 0..6 {
                 let query = Point::new(next(), next());
-                // Both paths: `Some` is what the search uses, `None` makes
+                // Both paths: `Some` is what rules-wasm passes, `None` makes
                 // `nearest_with` build the vertex set itself, and only the
                 // second is reachable from `nearest`.
                 for supplied in [Some(&known[..]), None] {
@@ -458,7 +296,7 @@ fn exhaustive_nearest(position: &Position, point: Point, known: &[Point]) -> (bo
         None => (false, point, false),
         Some((_, found)) => (
             true,
-            super::nearest::clear_by_margin(position, found, None),
+            super::nearest::clear_by_margin(position, found),
             true,
         ),
     }
@@ -490,7 +328,7 @@ fn nearest_projects_an_illegal_query_onto_the_legal_set() {
 
 #[test]
 fn nearest_reaches_a_region_no_lattice_cell_can_name() {
-    // The failure this exists for: a legal region thinner than a policy
+    // The failure this exists for: a legal region thinner than a bot's policy
     // cell. Two stones a little over two diameters apart leave a legal
     // sliver between them that a coarse lattice can miss entirely, and a
     // group whose last liberty sits there is uncapturable.
@@ -526,13 +364,13 @@ fn nearest_reaches_a_region_no_lattice_cell_can_name() {
 fn a_snap_that_lands_on_a_vertex_still_clears_the_margin() {
     // `nearest` chooses from the stone-tangent candidates *and* the vertex
     // set. The tangents carry SNAP_MARGIN; the vertices deliberately do
-    // not, because `distance` and `has_escape` need the exact vertex
-    // set of the legal region. So a snap could still return a point resting
+    // not, because `has_escape` needs the exact vertex set of the legal
+    // region. So a snap could still return a point resting
     // exactly on a constraint whenever a vertex was the closest candidate.
     //
-    // A browser game stalled on one: a click snapped to a vertex 1.1e-16
-    // from a stone, which the page accepted and the model server's own
-    // legality check then refused, leaving the model unable to answer.
+    // A vgo browser game stalled on one: a click snapped to a vertex 1.1e-16
+    // from a stone, which the page accepted and the bot's server then
+    // refused, leaving the bot unable to answer.
     let radius = 0.055714285714285716;
     let position = Position::new(
         radius,
@@ -566,11 +404,11 @@ fn a_snap_that_lands_on_a_vertex_still_clears_the_margin() {
 
 #[test]
 fn snapped_placements_do_not_accumulate_an_invalid_position() {
-    // A second stalled browser game, further in. Four of the server's
+    // A second stalled vgo browser game, further in. Four of the bot server's
     // twelve moves had landed 1.6e-6 to 2.7e-6 inside a neighbour, each
-    // legal to the search that snapped it. Those stones stay on the board,
+    // legal to the bot's search that snapped it. Those stones stay on the board,
     // so `analyze` reports four overlapping pairs and `place` refuses every
-    // subsequent move with `invalid-position` -- the model appears stuck
+    // subsequent move with `invalid-position` -- the bot appears stuck
     // while the real damage happened several moves earlier.
     //
     // One bad snap is a rejected move; a bad snap that gets played corrupts
@@ -587,7 +425,7 @@ fn snapped_placements_do_not_accumulate_an_invalid_position() {
         ],
         Color::White,
     );
-    // The cell the search wanted at move 5, which snapped to a point
+    // The cell the bot's search wanted at move 5, which snapped to a point
     // 2.4e-6 inside the stone at (0.69922, 0.59766).
     let found = nearest(&position, Point::new(0.739220, 0.701659));
     assert!(found.legal);
@@ -604,9 +442,9 @@ fn snapped_placements_do_not_accumulate_an_invalid_position() {
 
 #[test]
 fn a_snapped_placement_survives_an_independent_recheck() {
-    // The move server stalled a browser game here. It snapped White's move
+    // vgo's bot server stalled a browser game here. It snapped White's move
     // to (0.721723, 0.425648), one diameter from Black at (0.83203,
-    // 0.44141) at radius 39/700 -- legal to the search that proposed it,
+    // 0.44141) at radius 39/700 -- legal to the bot's search that proposed it,
     // and 1.1e-6 inside the exclusion disc once the client re-derived the
     // distance its own way. The client refused the move, re-asked, and the
     // stateless server returned the same point twenty times.
@@ -652,40 +490,4 @@ fn nearest_reports_failure_when_nothing_is_legal() {
         assert!(!found.snapped);
         assert_eq!(found.point, Point::new(0.1, 0.9));
     }
-}
-
-/// [E6] below the bucket threshold, where the bounded search scans stones itself:
-/// an answer within `reach` must be the unbounded answer, and an answer beyond it
-/// may only be reported as illegal or as something farther than `reach`.
-#[test]
-fn bounded_snapping_matches_the_full_search_without_buckets() {
-    let mut state = 0x2545_f491_4f6c_dd1d_u64;
-    let mut next = move || {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        (state >> 11) as f64 / (1_u64 << 53) as f64
-    };
-    let radius = 1.0 / 18.0;
-    let mut bounded_answers = 0;
-    for count in [1, 4, 12, 24, 31] {
-        let position = scattered(count, radius, 91);
-        let index = super::LegalSetIndex::build(&position);
-        assert!(index.buckets.is_none());
-        for _ in 0..4000 {
-            let point = Point::new(next(), next());
-            let full = nearest_with(&position, point, Some(&index.vertices));
-            for reach in [0.002, 0.0055, 0.02, 0.2] {
-                let bounded = super::nearest_indexed_within(&position, point, &index, reach);
-                let distance = |found: Point| (found.x - point.x).hypot(found.y - point.y);
-                if full.legal && distance(full.point) <= reach {
-                    assert_eq!(bounded, full, "{count} stones, {point:?}, reach {reach}");
-                    bounded_answers += 1;
-                } else {
-                    assert!(!bounded.legal || distance(bounded.point) > reach);
-                }
-            }
-        }
-    }
-    assert!(bounded_answers > 1000, "{bounded_answers} bounded answers");
 }

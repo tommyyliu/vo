@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::{Analysis, Color, Phase, Position, Ruleset, Settlement, Stone, legal_set};
+use crate::{Analysis, Color, Phase, Position, Settlement, Stone, legal_set};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MoveError {
@@ -11,12 +11,6 @@ pub enum MoveError {
     /// the variant is kept so exhaustive matches on this enum keep compiling.
     InvalidPosition,
     IllegalPlacement,
-    /// The move would take only the mover's own stones.
-    ///
-    /// [`Ruleset::Official`] only. Under [`Ruleset::Vgo`] self-capture is legal
-    /// and global, and a placement that leaves the board exactly as it was is a
-    /// pass rather than an error.
-    SelfCapture,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,7 +29,7 @@ pub struct MoveResult {
     pub captured: usize,
     /// Every stone the move took off: the opponent's first, then the mover's own,
     /// each in board order. Empty for a pass, and without allocating when nothing
-    /// was taken, so the search pays nothing for it.
+    /// was taken, so a bot's search pays nothing for it.
     pub removed: Vec<Stone>,
 }
 
@@ -96,9 +90,9 @@ pub fn place(position: &Position, x: f64, y: f64) -> Result<MoveResult, MoveErro
     // `pass`, or `Position::new`, and the placement being attempted is checked
     // separately by `legal_set::contains` below.
     //
-    // Checking it anyway cost an O(n^2) pairwise sweep per move. A stack
-    // profile of the generator put the distance call inside it at 6% of working
-    // samples, because the search plays a move for every simulation.
+    // Checking it anyway cost an O(n^2) pairwise sweep per move. Profiling vgo's
+    // self-play put the distance call inside it at 6% of working samples, since
+    // a bot's search plays a move for every simulation.
     //
     // `debug_assert` keeps the check wherever it can catch a real mistake --
     // tests, and any debug build -- and takes it off the hot path.
@@ -156,20 +150,6 @@ pub fn place(position: &Position, x: f64, y: f64) -> Result<MoveResult, MoveErro
     // row ended games at an arbitrary point, scoring a position neither
     // player had finished. Self-capture is legal and global here, so unlike
     // in Go a static count does not imply a capture happened.
-    //
-    // Must match `place` in js-app/src/engine/game.js.
-    // Under the official rules a move that removes only the mover's stones is
-    // rejected outright, so the question below never arises there: with no
-    // self-capture there is no placement that leaves the board unchanged, and
-    // nothing for the pass rule to catch.
-    //
-    // "Only its own" is the whole condition. A move that takes enemy stones is
-    // legal even when it also kills friendlies -- the enemy is resolved first
-    // and dies first, exactly as here -- so this tests the enemy count rather
-    // than the self count.
-    if position.ruleset() == Ruleset::Official && enemy_count == 0 && self_count > 0 {
-        return Err(MoveError::SelfCapture);
-    }
     let unchanged =
         enemy_count == 0 && self_doomed.len() == 1 && self_doomed.contains(&placed_index);
     let changed = !unchanged;
@@ -353,19 +333,20 @@ mod tests {
     ///
     /// Without this a no-op self-capture is a *better* stall than passing: two
     /// passes end the game and score it, two no-op suicides end nothing. Both
-    /// sides learned to abuse it -- in arena games between close models half a
-    /// game could be one side suiciding while the other passed, and in
+    /// sides learned to abuse it -- in vgo's games between close models half a
+    /// game could be one side suiciding while the other passed, and in its
     /// self-play 3.8% of transitions were no-ops, twice the pass rate, with
     /// the games containing a run of them reaching the ply cap 88% of the time
     /// against 0% for games without one.
     ///
-    /// The position is lifted from a real shard rather than constructed,
+    /// The position is taken from a real game rather than constructed,
     /// because a constructed one silently had no legal no-op at all and the
     /// test passed without exercising anything. Here 8 of 20 legal placements
     /// are no-ops.
     #[test]
     fn a_no_op_self_capture_counts_as_a_pass() {
-        use crate::{Point, Stone, legal_set_vertices, nearest_legal_placement};
+        use crate::legal_set::vertices as legal_set_vertices;
+        use crate::{Point, Stone, nearest_legal_placement};
         let position = no_op_position();
         assert!(position.validate().is_playable());
         // Classify by the board itself, never by its stone count. An earlier
@@ -463,7 +444,7 @@ mod tests {
         )
     }
 
-    /// Lifted from a real shard rather than constructed: a constructed
+    /// Taken from a real game rather than constructed: a constructed
     /// position silently had no legal no-op at all and the test passed
     /// without exercising anything. Here 8 of 20 legal placements are no-ops.
     fn no_op_position() -> Position {
@@ -584,64 +565,6 @@ mod tests {
         );
     }
 
-    /// The same board, the same move, two rulesets, two outcomes.
-    ///
-    /// Reuses the no-op fixture: a lone stone self-captured on arrival, taking
-    /// nothing with it. Under our rules that is a pass, which is what stops it
-    /// being a better stall than passing. Under the official rules the move is
-    /// simply not available.
-    #[test]
-    fn the_official_rules_reject_a_self_capture_our_rules_call_a_pass() {
-        use crate::{Point, Ruleset, legal_set_vertices, nearest_legal_placement};
-        let ours = no_op_position();
-        assert!(ours.validate().is_playable());
-        let theirs = ours.clone().with_ruleset(Ruleset::Official);
-
-        let mut found = false;
-        for vertex in legal_set_vertices(&ours) {
-            let snapped = nearest_legal_placement(&ours, Point::new(vertex.x, vertex.y));
-            if !snapped.legal {
-                continue;
-            }
-            let Ok(mine) = place(&ours, snapped.point.x, snapped.point.y) else {
-                continue;
-            };
-            if mine.position.stones() != ours.stones() {
-                continue; // a real move under either ruleset
-            }
-            found = true;
-            assert_eq!(
-                mine.position.consecutive_passes(),
-                1,
-                "our rules count a no-op placement as a pass"
-            );
-            assert!(
-                matches!(
-                    place(&theirs, snapped.point.x, snapped.point.y),
-                    Err(MoveError::SelfCapture)
-                ),
-                "the official rules refuse the same move"
-            );
-        }
-        assert!(found, "fixture must contain a no-op placement");
-    }
-
-    /// A plain capture is a move, not a pass, under the official rules.
-    #[test]
-    fn a_capture_is_a_real_move_under_the_official_rules() {
-        use crate::Ruleset;
-        // The even-trade fixture: black captures one white stone.
-        let position = even_trade_position().with_ruleset(Ruleset::Official);
-        assert!(position.validate().is_playable());
-        let result = place(&position, 0.121094, 0.714844).expect("a capture is legal");
-        assert_eq!(result.captured, 1);
-        assert_eq!(
-            result.position.consecutive_passes(),
-            0,
-            "a capture is a move under either ruleset"
-        );
-    }
-
     fn position_of(radius: f64, to_move: Color, stones: &[(f64, f64, bool)]) -> Position {
         let stones = stones
             .iter()
@@ -650,13 +573,12 @@ mod tests {
         Position::new(radius, stones, to_move)
     }
 
-    /// A move that takes enemy stones stays legal under the official rules even
-    /// when it kills friendlies too. The enemy is resolved first and dies first,
-    /// so "only its own" is a statement about the enemy count. Position found by
-    /// searching random games, since this needs both events in one move.
+    /// A move that takes enemy stones and kills friendlies too. The enemy is
+    /// resolved first and dies first, so `removed` lists the enemy stones first.
+    /// Position found by searching random games, since this needs both events in
+    /// one move.
     #[test]
-    fn the_official_rules_allow_a_capture_that_also_costs_the_mover() {
-        use crate::Ruleset;
+    fn a_capture_that_also_costs_the_mover() {
         let position = position_of(
             0.12,
             Color::White,
@@ -674,8 +596,7 @@ mod tests {
                 (0.5909668250097583, 0.7125894583862411, false),
                 (0.5349058072968244, 0.12, true),
             ],
-        )
-        .with_ruleset(Ruleset::Official);
+        );
         let result = place(&position, 0.5296197406710788, 0.3899047283676407)
             .expect("taking enemy stones keeps the move legal");
         // `removed` lists the opponent's stones before the mover's own.
@@ -749,8 +670,9 @@ mod tests {
 
     /// Every ply of a seeded game, played mostly on legal-set vertices, where
     /// stones touch and geometry is at its most degenerate.
-    fn seeded_game(seed: u64, radius: f64, ruleset: crate::Ruleset) -> Vec<(Position, Analysis)> {
-        use crate::{Point, legal_set_vertices, nearest_legal_placement};
+    fn seeded_game(seed: u64, radius: f64) -> Vec<(Position, Analysis)> {
+        use crate::legal_set::vertices as legal_set_vertices;
+        use crate::{Point, nearest_legal_placement};
         let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
         let mut next = move || {
             state ^= state << 13;
@@ -758,7 +680,7 @@ mod tests {
             state ^= state << 17;
             (state >> 11) as f64 / (1_u64 << 53) as f64
         };
-        let mut position = Position::new(radius, Vec::new(), Color::Black).with_ruleset(ruleset);
+        let mut position = Position::new(radius, Vec::new(), Color::Black);
         let mut plies = Vec::new();
         for _ in 0..80 {
             let vertices = legal_set_vertices(&position);
@@ -788,7 +710,7 @@ mod tests {
     #[test]
     fn adjacency_is_symmetric_across_real_games() {
         for seed in 1..40 {
-            for (_, analysis) in seeded_game(seed, 0.06, crate::Ruleset::Vgo) {
+            for (_, analysis) in seeded_game(seed, 0.06) {
                 let adjacency = &analysis.geometry.adjacency;
                 for (stone, neighbours) in adjacency.iter().enumerate() {
                     for &other in neighbours {
@@ -797,61 +719,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// The official rule is `dist(cell, L) <= r`, tested against the definition.
-    ///
-    /// Sampling a cell's boundary only overestimates that distance, so a group
-    /// with a sample in reach is certainly alive. This direction is the one that
-    /// matters: a miss here would capture a live group.
-    ///
-    /// Committed positions have already lost their settled groups, so this looks
-    /// at the provisional board: one more stone added, before any removal.
-    #[test]
-    fn official_liveness_matches_the_definition_on_real_games() {
-        use crate::{Point, Ruleset, distance_to_legal_set};
-        let mut checked = 0;
-        for seed in 1..16 {
-            for (ply, (position, analysis)) in seeded_game(seed, 0.09, Ruleset::Official)
-                .iter()
-                .enumerate()
-            {
-                for vertex in analysis.legal_vertices.iter().skip(ply % 3).step_by(3) {
-                    let mut stones = position.stones().to_vec();
-                    stones.push(Stone::new(vertex.x, vertex.y, position.to_move()));
-                    let provisional = position.with_stones(stones);
-                    let settled = Analysis::new(&provisional);
-                    let radius = provisional.radius();
-                    for (stone, cell) in settled.geometry.cells.iter().enumerate() {
-                        if settled
-                            .alive_groups
-                            .contains(&settled.geometry.groups[stone])
-                        {
-                            continue;
-                        }
-                        for (index, &a) in cell.polygon.iter().enumerate() {
-                            let b = cell.polygon[(index + 1) % cell.polygon.len()];
-                            for step in 0..12 {
-                                let t = f64::from(step) / 12.0;
-                                let x = a.x + t * (b.x - a.x);
-                                let y = a.y + t * (b.y - a.y);
-                                let distance = distance_to_legal_set(
-                                    &provisional,
-                                    Point::new(x, y),
-                                    Some(&settled.legal_vertices),
-                                );
-                                assert!(
-                                    distance > radius * (1.0 - 1e-9),
-                                    "seed {seed}, ply {ply}: a settled cell is within reach"
-                                );
-                                checked += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        assert!(checked > 1000, "only {checked} samples of settled cells");
     }
 }
 

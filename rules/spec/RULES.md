@@ -19,7 +19,3 @@ The precise statement is [`FORMAL.md`](FORMAL.md), which wins if the two differ.
   removed, counts as a pass.
 - **Ending.** Two passes in a row end the game. The score is each colour's total
   area, with komi deducted from Black's lead. There is no ko rule.
-
-`Ruleset::Official` follows voronoigo.com instead, where a group lives while a stone
-could still touch its territory and self-capture is restricted. See
-[`spec/OFFICIAL.md`](OFFICIAL.md).

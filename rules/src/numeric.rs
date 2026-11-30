@@ -34,7 +34,7 @@ pub const COMPARISON_EPSILON: f64 = 1.0e-10;
 /// the guard buys nothing. `sqrt` is one instruction and leaves the surrounding
 /// loop open to autovectorization.
 ///
-/// Sampled at 27% of self-play CPU time, spread over a dozen call sites in this
+/// Sampled at 27% of CPU time in vgo's self-play, spread over a dozen call sites in this
 /// crate; see the module tests for the agreement bound against `hypot`.
 #[inline]
 #[must_use]
@@ -228,22 +228,6 @@ pub(crate) fn strictly_closer(
         error_bound,
         used_exact_fallback: true,
     }
-}
-
-/// Distance from `point` to the segment `a`-`b`.
-///
-/// Clamped projection: a degenerate segment collapses to the distance to `a`,
-/// which is what the callers below want rather than a NaN.
-#[must_use]
-pub fn distance_to_segment(point: Point, a: Point, b: Point) -> f64 {
-    let (dx, dy) = (b.x - a.x, b.y - a.y);
-    let square = dx.mul_add(dx, dy * dy);
-    let t = if square <= 0.0 {
-        0.0
-    } else {
-        (((point.x - a.x) * dx + (point.y - a.y) * dy) / square).clamp(0.0, 1.0)
-    };
-    length(point.x - (a.x + t * dx), point.y - (a.y + t * dy))
 }
 
 #[cfg(test)]

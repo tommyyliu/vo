@@ -2,7 +2,7 @@
 //
 // The rules are rules-wasm, built by build-rules.sh into `./wasm` and reached only through the rules
 // door (`rules.ts`). Vite emits the wasm as one content-hashed file; it is fetched once per page load
-// and instantiated from its bytes. From the spike's loader.
+// and instantiated from its bytes.
 
 import { loadRules as instantiate, type Rules } from "./rules";
 import wasmUrl from "./wasm/rules_wasm_bg.wasm?url";

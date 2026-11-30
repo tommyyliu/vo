@@ -1,8 +1,8 @@
 // The settled shape, for drawing: where no stone can ever take land from its owner.
 //
-// Ported from js-app/src/geometry/settled-contour.js, which locates it analytically
-// (spec/LEMMAS.md A15-A17). A15 removes the Voronoi partition: the settled set is the
-// union over stones of R_s = { x : |x - s| <= dist(x, L) }, L the legal set. A16 makes
+// Located analytically (rules/spec/LEMMAS.md A15-A17). A15 removes the Voronoi
+// partition: the settled set is the union over stones of
+// R_s = { x : |x - s| <= dist(x, L) }, L the legal set. A16 makes
 // each R_s star-shaped about its stone with a single-valued radial boundary, so a
 // two-dimensional level set becomes one scalar equation per direction, and A17 solves
 // it in closed form as a minimum over the A6 candidate families. Nothing samples a
@@ -10,7 +10,6 @@
 //
 // Presentation only: captures are Rust's verdict. The legal set's corners come from
 // Rust (`Analysis.legalVertices`); the point test below is the legal set's definition.
-// This is the `vgo` ruleset's shape; `official` needs its own and is not built yet.
 
 import type { Analysis, Point, Position } from "./rules";
 
@@ -135,7 +134,6 @@ function covered(arcs: [number, number][]): boolean {
  * come from the rules: when no stone fits anywhere, every point is settled.
  */
 export function settledLoops(position: Position, analysis: Analysis, legalSetEmpty: boolean, tolerance = TOLERANCE): Loop[] {
-  if (position.ruleset !== "vgo") throw new Error(`no settled shape for the ${position.ruleset} ruleset yet`);
   const stones = position.stones, count = stones.length;
   if (!count) return [];
   if (legalSetEmpty) return [BOARD_LOOP];

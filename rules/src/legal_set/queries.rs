@@ -8,23 +8,6 @@ use super::{LegalSetIndex, contains_with, vertices};
 /// a unit board, and it only widens the set of stones that take the exact path.
 const ANNULUS_SLACK: f64 = 1.0e-12;
 
-fn visit_candidates(
-    position: &Position,
-    point: Point,
-    known_vertices: Option<&[Point]>,
-    mut visit: impl FnMut(Point) -> bool,
-) -> bool {
-    visit_candidates_within::<false>(
-        position,
-        point,
-        None,
-        known_vertices,
-        None,
-        None,
-        &mut visit,
-    )
-}
-
 /// Whether a candidate is legal and accepted, in the order the caller can afford.
 #[inline]
 // Same tests, different cost: the order is the point.
@@ -42,8 +25,10 @@ fn admit<const VISIT_FIRST: bool>(
     }
 }
 
-/// [`visit_candidates`], skipping stones whose candidate cannot land within
-/// `threshold` of `point`.
+/// Offers `visit` the legal candidates for `point` -- the point itself, the point
+/// one diameter from each stone along the ray to it, the nearest point on each
+/// side of the inset, and the legal-set vertices -- until it accepts one, skipping
+/// stones whose candidate cannot land within `threshold` of `point`.
 ///
 /// A stone contributes the point one diameter from it along the ray to the
 /// query, so that candidate sits `|radial - diameter|` from the query. A stone
@@ -54,9 +39,8 @@ fn admit<const VISIT_FIRST: bool>(
 ///
 /// Proof: [E7].
 ///
-/// Only sound for a caller asking whether *anything* is within `threshold`.
-/// [`distance`] passes `None` because it needs the true minimum, which any
-/// skipped stone could hold.
+/// Only sound for a caller asking whether *anything* is within `threshold`; with
+/// `None`, nothing is skipped.
 ///
 /// With `VISIT_FIRST`, `visit` runs before the legality test. Only for a `visit`
 /// that is a pure predicate: it then sees illegal candidates too, so one that
@@ -157,95 +141,6 @@ fn visit_candidates_within<const VISIT_FIRST: bool>(
         }
     }
     false
-}
-
-/// [`none_closer_than`], against a prebuilt index.
-#[must_use]
-pub fn none_closer_than_indexed(
-    position: &Position,
-    point: Point,
-    threshold: f64,
-    index: &LegalSetIndex,
-) -> bool {
-    let mut visit = |candidate: Point| {
-        numeric::length_below(point.x - candidate.x, point.y - candidate.y, threshold)
-    };
-    !visit_candidates_within::<true>(
-        position,
-        point,
-        Some(threshold),
-        Some(&index.vertices),
-        index.buckets.as_ref(),
-        Some(&index.vertex_buckets),
-        &mut visit,
-    )
-}
-
-/// [`none_closer_than_indexed`] for a caller that has already compared `point`
-/// with every legal-set vertex, so only the other candidates remain. A raster's
-/// undecided pixel does exactly that through its own vertex grid.
-#[must_use]
-pub fn none_closer_than_except_vertices(
-    position: &Position,
-    point: Point,
-    threshold: f64,
-    index: &LegalSetIndex,
-) -> bool {
-    let mut visit = |candidate: Point| {
-        numeric::length_below(point.x - candidate.x, point.y - candidate.y, threshold)
-    };
-    !visit_candidates_within::<true>(
-        position,
-        point,
-        Some(threshold),
-        Some(&[]),
-        index.buckets.as_ref(),
-        None,
-        &mut visit,
-    )
-}
-
-/// Whether every legal point is at least `threshold` from `point`.
-///
-/// The same question [`distance`] answers, asked as a predicate so it can stop
-/// early. Callers testing `threshold <= distance(..)` do not need the minimum,
-/// only whether anything beats it, and the first candidate that does ends the
-/// search -- where `distance` must visit every candidate to be sure it has the
-/// smallest.
-///
-/// That matters because the candidate set is not small: one entry per stone,
-/// each screened by an O(stones) legality check, so a single call is quadratic
-/// in the stone count. Measured inside the settled mask at 240 stones, the exact
-/// tests were 6.5 ms of a 10 ms raster -- 65% of it, for 477 pixels out of
-/// 147,456.
-#[must_use]
-pub fn none_closer_than(
-    position: &Position,
-    point: Point,
-    threshold: f64,
-    known_vertices: Option<&[Point]>,
-) -> bool {
-    let mut visit = |candidate: Point| {
-        numeric::length_below(point.x - candidate.x, point.y - candidate.y, threshold)
-    };
-    !visit_candidates_within::<true>(
-        position,
-        point,
-        Some(threshold),
-        known_vertices,
-        None,
-        None,
-        &mut visit,
-    )
-}
-
-pub fn distance(position: &Position, point: Point, known_vertices: Option<&[Point]>) -> f64 {
-    let mut best = f64::INFINITY;
-    visit_candidates(position, point, known_vertices, |candidate| {
-        best = best.min(point.distance(candidate));
-        false
-    });
-    best
 }
 
 /// Whether some legal point lies strictly nearer `vertex` than `stone` does.

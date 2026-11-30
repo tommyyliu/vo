@@ -7,12 +7,10 @@
 import { initSync, rulesAnalyze, rulesPlay, rulesSnap } from "./wasm/rules_wasm.js";
 
 export type Color = "B" | "W";
-export type Ruleset = "vgo" | "official";
 export interface Point { readonly x: number; readonly y: number }
 export interface Stone { readonly x: number; readonly y: number; readonly c: Color }
 
 export interface Position {
-  readonly ruleset: Ruleset;
   readonly radius: number;
   readonly komi: number;
   readonly stones: readonly Stone[];
@@ -70,7 +68,7 @@ export interface Step {
   readonly analysis: Analysis;
 }
 
-export type Refusal = "finished" | "invalid-position" | "illegal-placement" | "self-capture";
+export type Refusal = "finished" | "invalid-position" | "illegal-placement";
 
 export interface Rules {
   analyze(position: Position): Analysis;
@@ -79,8 +77,8 @@ export interface Rules {
   play(position: Position, move: Move): Step | { readonly refused: Refusal };
 }
 
-export function emptyPosition(radius: number, komi: number, ruleset: Ruleset = "vgo"): Position {
-  return { ruleset, radius, komi, stones: [], toMove: "B", passes: 0 };
+export function emptyPosition(radius: number, komi: number): Position {
+  return { radius, komi, stones: [], toMove: "B", passes: 0 };
 }
 
 interface PlayIo {
@@ -123,8 +121,8 @@ export function isStep(result: Step | { readonly refused: Refusal }): result is 
 
 /**
  * Whether the rules counted this placement as a pass: its stone was the only one taken as it landed,
- * leaving the board as it was (spec/FORMAL.md section 6). Read off Rust's own count, since any other
- * placement resets it to zero; the client does not decide this.
+ * leaving the board as it was (rules/spec/FORMAL.md, rule 6). Read off Rust's own count, since any
+ * other placement resets it to zero; the client does not decide this.
  */
 export function countedAsPass(step: Step): boolean {
   return step.move.kind === "place" && step.after.passes > 0;

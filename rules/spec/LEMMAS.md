@@ -13,19 +13,44 @@ cites them in brackets, such as `[E5]`, at the shortcut they justify.
 Every lemma has a status. **Proved** has a complete written proof.
 **Conditional** has one under assumptions it states. **Open** has none. Tests and
 game comparisons can refute a lemma, and they never change its status to Proved.
-None of these proofs has been machine-checked; see [`lean/`](lean/README.md).
+None of these proofs has been machine-checked.
 
-A1 to A17 have status Proved, for a valid position in exact arithmetic. The E and N
+A1 to A21 have status Proved, for a valid position in exact arithmetic. The E and N
 lemmas follow them, and the [open problems](#open-problems) are at the end.
+
+## Terms
+
+[`FORMAL.md`](FORMAL.md) states the rules without cells or groups. The lemmas use
+both, defined here for a position `S`, which is valid when it meets rule 2.
+
+- `d_S(x)` and `L(S)` are the `d(x)` of rule 3 and the `L` of rule 4 for `S`. A
+  stone fits exactly where rule 2 allows it, so
+  `L(S) = { p in C : ||p-s|| >= 2r for every s in S }`. Whether a center is
+  legal does not depend on the color of the stone placed there.
+- The cell of stone `s` is its closed Voronoi cell on the board:
+
+  ```text
+  V_s(S) = { x in D : ||x-s|| <= ||x-t|| for every t in S }.
+  ```
+
+- Two stones are adjacent when their cells share a boundary segment of positive
+  length. Contact at only one point is not adjacency.
+- A group is a connected component of same-color stones under adjacency, and the
+  group's region is the union of its stones' cells. By [A18], a group's stones
+  are exactly the stones sharing one region of rule 3, and the group's region is
+  the closure of that region. In the lemmas, a group's region means the union.
+- A legal center `p` challenges a point `x` when `||x-p|| < d_S(x)`, so a point
+  is settled (rule 5) when nothing challenges it. A group is settled when every
+  point of its region is settled, which by [A18] is when its stones are dead.
 
 ## A1. A stone's disk lies inside its cell
 
 **Claim.** For every stone `s`, the closed radius-`r` disk centered at `s` lies
 inside `V_s(S)` and inside the board.
 
-**Proof.** The center rule places `s` at least `r` from every board edge, so its
+**Proof.** Rule 2 places `s` at least `r` from every board edge, so its
 disk is inside the board. For any point `x` with `||x-s|| <= r` and any other
-stone `t`, the separation rule and triangle inequality give
+stone `t`, the separation in rule 2 and the triangle inequality give
 
 ```text
 ||x-t|| >= ||s-t|| - ||x-s|| >= 2r - r = r >= ||x-s||.
@@ -97,8 +122,8 @@ exists exactly when the minimum distance from `v` to `L(S)` is strictly less
 than `rho(s,v)`. Negating that existential statement for every cell in the
 group gives the claimed non-strict inequality.
 
-This is the mathematical basis of `VGO.analysis.analyze()` and contains no
-spatial sampling.
+This is the mathematical basis of the capture test, `alive_groups_of` in
+`analysis.rs`, and it involves no spatial sampling.
 
 ## A6. Closest legal centers occur on enumerated feature types
 
@@ -212,11 +237,11 @@ used.
 Call a position stable when it contains no settled group.
 
 **Claim.** Starting from a stable position, every committed placement produced
-by Rule 5 is stable.
+by rule 6 is stable.
 
-**Proof.** Rule 5 removes every opponent group settled in the provisional
+**Proof.** Rule 6 removes every opponent group settled in the provisional
 position. Every surviving opponent group was unsettled before that removal and
-remains unsettled by A9. Rule 5 then removes every settled mover group. Each
+remains unsettled by A9. Rule 6 then removes every settled mover group. Each
 surviving mover group was unsettled before that removal and remains unsettled by
 A9. Removing mover stones also cannot settle a surviving opponent group. Thus
 neither color has a settled group when the move commits. A pass changes no
@@ -352,6 +377,144 @@ Consequences:
   is always safe; and `t_c >= ||c-s||/2` by the triangle inequality, so visiting
   candidates in increasing distance from `s` permits an exact early stop.
 
+## A18. The regions of rule 3 are the groups' regions
+
+**Claim.** Let `s` be a stone of color `c` in a valid position `S`, `R(s)` its
+region from rule 3, and `G` its group. The stones whose centers lie in `R(s)` are
+exactly the stones of `G`, the closure of `R(s)` is the union of `G`'s cells, and
+`s` is dead exactly when `G` is settled.
+
+**Proof.** Write `N(x)` for the stones at distance `d_S(x)` from `x`, and `U_c` for
+the points belonging to `c`: those whose stones in `N(x)` all have color `c`.
+
+*Cell interiors.* A point of `V_t(S)` that ties with another stone `u` lies on
+their bisector, which bounds a half-plane containing the cell, so it is on the
+cell's boundary. So an interior point `x` of `V_t(S)` has `N(x) = {t}` and is in
+`U_c` when `t` has color `c`. The cell is a convex polygon whose interior
+contains `t` (A1, A2), so each interior point is joined to `t` by a segment of
+interior points, and each point of the cell is a limit of interior points.
+
+*Where cells meet.* Let `y` have more than one nearest stone. Every other stone
+is strictly farther from `y`, so a small disk around `y` meets only the cells of
+`N(y)`. Their bisectors all pass through `y`, so there these cells are sectors
+at `y`, each of positive angle since a cell has nonempty interior, filling the
+disk, or its part inside the board, in turn. Neighboring sectors share a ray, so
+the stones of `N(y)` are connected under adjacency.
+
+*`G` lies in `R(s)`.* Let `t` and `u` be adjacent stones of `G`, sharing the
+segment `sigma`. Another stone ties with `t` only on its own bisector with `t`, a
+line other than `sigma`'s, so all but finitely many points `y` of `sigma` have
+`N(y) = {t, u}` and lie in `U_c`. The segments from `t` to `y` and from `y` to
+`u` run through the interiors of the two cells, so `t` and `u` are joined by a
+path in `U_c`. Following adjacencies from `s` puts every stone of `G` in `R(s)`.
+
+*`R(s)` lies in `G`'s cells.* Every point of a path `gamma` in `U_c` from `s` lies
+in the cell of a stone of color `c`. So `gamma` is covered by two closed sets: the
+union of `G`'s cells, which contains its start, and the union of the cells of the
+other stones of color `c`. If `gamma` met the second, being connected it would
+meet both at some point `y`, in the cell of a stone of `G` and in the cell of
+another stone `h` of color `c`. Every stone of `N(y)` has color `c`, since `y` is
+in `U_c`, and they are connected under adjacency, so `h` would be in `G`. So
+`R(s)` lies in the union of `G`'s cells, and the only centers in it are `G`'s.
+
+*Closure.* The union of `G`'s cells is closed and contains `R(s)`. The interior of
+each cell of `G` lies in `R(s)`, being joined to its stone through `U_c`, and
+the cell is the closure of its interior.
+
+*Death.* The challenged points are a union over `p` of the open sets
+`||x-p|| < d_S(x)`, so the settled points form a closed set. A closed set
+contains `R(s)` exactly when it contains its closure, so every point of `R(s)` is
+settled exactly when every point of `G`'s region is. QED
+
+So stones sharing a region live and die together, and the rules need no notion
+of a group.
+
+## A19. A color's score is its stones' total cell area
+
+**Claim.** The points belonging to a color (rule 3) differ from the union of that
+color's cells by a set of zero area, and two cells overlap in zero area. So a
+color's score (rule 7) is the sum of its stones' cell areas.
+
+**Proof.** A point with more than one nearest stone lies on the bisector of two
+stones, and finitely many lines have zero area. Every other point has a single
+nearest stone `t`: it belongs to `t`'s color and lies in `V_t(S)` and in no other
+cell. QED
+
+With A13, the two colors' scores add up to the area of the board.
+
+## A20. A stone lives while a stone of its color could join it
+
+**Claim.** Let `s` be a stone of color `c` in a valid position `S`. Then `s` is
+not dead exactly when, for some `p` in `L(S)`, adding a stone of color `c` at `p`
+puts `p` in the region of `s`: the added stone would join `s`'s group.
+
+So rule 5 can be read as: a stone lives while a stone of its color could still be
+placed where it would connect to it through territory of its color.
+
+**Proof.** Let `S'` be `S` with that stone added at `p`, and `G` the group of `s`
+in `S`. By A18, `p` lies in the region of `s` in `S'` exactly when `p` and `s` are
+in one group of `S'`.
+
+1. *Adding a stone makes no old stones adjacent.* Old cells only shrink,
+   `V_u(S')` inside `V_u(S)`, so a segment two of them share in `S'` was shared in
+   `S`.
+2. *`p` is adjacent in `S'` to an old stone `u` exactly when `p` challenges a
+   point of `V_u(S)`.* Suppose their cells share a segment. It lies on the
+   bisector of `p` and `u`, which is not a side of the board because `p` and `u`
+   are in `C`. So all but finitely many of its points `y` are inside the board
+   and have `u` as their only nearest stone in `S`. Stepping from such a `y` a
+   little toward `p` gives a point still in `V_u(S)` and strictly nearer `p` than
+   `u`, which `p` challenges. Conversely, suppose `p` challenges a point of
+   `V_u(S)`. The challenged set is open, so `p` also challenges an interior point
+   `x` of that cell. On the segment from `x` to `u`, inside the cell's interior,
+   `||z-p||^2 - ||z-u||^2` is affine in `z`, negative at `x` and positive at `u`,
+   so it vanishes at some `z`. Near `z` only `u` and `p` can be nearest in `S'`,
+   so the bisector of `p` and `u` gives the two cells a shared segment through
+   `z`.
+3. *If `p` is adjacent to a stone of `G`, then `G` and `p` are one group of
+   `S'`.* Suppose stones `u` and `w` of `G` share a segment in `S` but are not
+   adjacent in `S'`. The points of the segment where `p` is no nearer than `u`
+   form a sub-segment that both cells keep, so it is at most one point, and `p`
+   challenges every other point of the segment. By fact 2, `p` is adjacent to
+   both `u` and `w`. So every path of adjacencies within `G` survives in `S'` or
+   detours through `p`.
+
+If `p` and `s` are in one group of `S'`, take a path of adjacencies from `s` to
+`p` and the last old stone `t` on it. The part from `s` to `t` is adjacent in
+`S'`, hence in `S` by fact 1, so `t` is in `G`. By fact 2, `p` challenges a point
+of `V_t(S)`, which is in `G`'s region, so `s` is not dead by A18. Conversely, if
+`s` is not dead, A18 gives a `p` in `L(S)` challenging a point of a cell of some
+`t` in `G`. By fact 2 `p` is adjacent to `t`, and by fact 3 it is in one group
+with all of `G`. QED
+
+## A21. What the rules imply without saying
+
+**Claim.** For valid positions:
+
+1. If `L(S)` is empty, every stone is dead: nothing challenges any point.
+2. Self-capture is legal and global. The second removal of rule 6 can take the
+   placed stone, its group, groups of the mover's elsewhere on the board, or
+   several of these. A placement can kill a distant friendly group without
+   taking area from it, by covering the last legal centers that challenged it.
+3. A placement that only ties a point's nearest stone changes no area. Ties lie
+   on bisectors, which have zero area (A19), and the inequality of rule 5 is
+   strict.
+4. A placement is a no-op, and counts as a pass, exactly when the placed stone is
+   removed and no other stone is: rule 6 adds one stone and otherwise only
+   removes. Stone counts do not decide this. A placement that adds one stone and
+   removes one other leaves the count unchanged and the board changed, and it is
+   a move.
+5. Every placement that is not a no-op breaks a run of passes, so it restarts the
+   count toward the two passes in a row of rule 7.
+6. There is no ko or other repetition rule: rule 6 allows any legal center,
+   whatever positions came before. No move follows the end of the game.
+7. Komi is in the units of the scores, a fraction of the unit board: `k = 0.18`
+   spots White eighteen percent of the board. Positive komi favors White.
+8. Choosing the radius or a starting diagram sets up a game and is not a move. A
+   diagram must meet rule 2.
+
+**Proof.** Each item follows directly from the rules it names. QED
+
 ## Numerical policy
 
 The claims A1 to A17 use exact arithmetic. JavaScript `Number` arithmetic does not
@@ -390,93 +553,9 @@ roundoff. A rounded operation returns `x(1 + t)` with `|t| <= u`, absent overflo
 underflow, and `FMA(a, b, c)` rounds `ab + c` once. Rounding is monotone: `x <= y`
 implies `rnd(x) <= rnd(y)`.
 
-### E1. Tile candidates
-
-*Status: Proved.* Used by `sweep_tile`.
-
-**Claim.** Let `T` be a set of points, `c` a point and `h` a bound with
-`|p - c| <= h` for all `p` in `T`. Let `K` be a set of stones containing distinct
-`a` and `b`, and let `d = max(|a - c|, |b - c|)`. Let `R` be any subset of
-`{s in K : |s - c| >= d + 2h}`. Then for every `p` in `T`, the two smallest
-distances from `p` to `K` equal those from `p` to `K - R`.
-
-**Proof.** Fix `p`. By the triangle inequality `|a - p| <= d + h` and
-`|b - p| <= d + h`. For `s` in `R`, `|s - p| >= |s - c| - h >= d + h`. Since `a` and
-`b` are not in `R` (each is at most `d` from `c`, and if `h = 0` and `d = 0` then `a`
-and `b` coincide, contrary to distinctness of stones), `K - R` holds two stones that
-are no farther from `p` than any stone of `R`. So removing `R` cannot change the two
-smallest values. QED
-
-**Hierarchy.** Applying this at each tile, starting from all stones, gives by
-induction that a tile's list holds each of its pixels' two smallest values. Any two
-stones may serve as `a` and `b`, so a child needs only its parent's list.
-
-### E2. Disc stamping
-
-*Status: Proved.* Used by `stamp_disc`.
-
-**Claim.** For a finite set `C` of stones and computed squares `q(p, s)`,
-`min over s in C of q(p, s) <= r^2` holds exactly when `q(p, s) <= r^2` for some `s`
-in `C`. With the same `q`, stamping sets the same bits as keeping the minimum.
-
-**Proof.** A minimum over a finite set is attained by an element. QED
-
-The stamped range must contain every pixel that passes the test. A passing pixel has
-`|x - s.x| <= r(1 + 4u)`, so its column is within `(s.x +- r) * width - 1/2` up to
-rounding. The range is widened by one pixel on each side, which covers that.
-
-### E3. Binary distance transform
-
-*Status: Conditional on `width + height < 65535`.* Used by
-`squared_distance_transform_into` and `envelope_row`.
-
-**Claim.** Given a mask on a `w` by `h` grid with at least one true cell, the transform
-returns the exact squared distance from every cell to the nearest true cell. On an
-all-false mask it returns a constant larger than any squared distance on the grid.
-
-**Proof.** Let `D(x, y)` be the squared distance to the nearest true cell. Grouping true
-cells by column gives `D(x, y) = min over c of (x - c)^2 + G(c, y)`, where `G(c, y)` is
-the squared distance within column `c`, or infinite when `c` has no true cell.
-
-*Columns.* The forward pass sets each cell to 0 if true, otherwise one more than the
-cell above, and so holds the distance to the nearest true cell at or above it. The
-backward pass does the same from below and takes the minimum. Values are capped at
-`m = w + h + 1`. A column with no true cell holds `m`, and `m^2 > w^2 + h^2 >= D`, so
-such a column cannot supply the minimum when a true cell exists.
-
-*Rows.* Fix a row and write `P_c(x) = (x - c)^2 + G_c`. For `a < b`, `P_b - P_a` is
-linear and strictly decreasing in `x`, so `{x : P_b(x) < P_a(x)}` is an up-set. Keep a
-stack of parabolas `s_0 < s_1 < ...` with starts `t_0 < t_1 < ...`, with the invariant
-that among columns seen so far `P_{s_i}` is minimal on integers in
-`[t_i, t_{i+1})`, the last interval ending at `w`.
-
-To add column `u`: if `P_u(t) < P_s(t)` at the top's start `t`, the up-set property means
-`u` beats the top on its whole interval, so pop it. If the bottom is popped this way, `u`
-replaces it at start 0. Otherwise let `a` be the surviving top. Expanding,
-`P_u(x) < P_a(x)` is equivalent to `x > N / (2(u - a))` with
-`N = u^2 - a^2 + G_u - G_a`, so the first integer where `u` wins is
-`floor(N / (2(u - a))) + 1`, computed by `div_euclid` with a positive divisor. Because
-`a` was not beaten at its own start, this exceeds that start. Push `u` there if it is
-below `w`. This restores the invariant, and reading the stack back gives the minimum at
-every `x`.
-
-*Exactness.* `envelope_row` works in `i32`, and the transform asserts `m < 2^14`. Every
-height is at most `w^2 + m^2 < 2^29`, and `N` is a sum of two squares below `2^28` and two
-values below `2^28`, so nothing overflows. Conversion to `f64` is exact. QED
-
-Since the values are exact integers, any correct transform produces the same bits.
-
-`envelope_row` skips columns holding `m^2`, which is what the first half shows they cannot
-supply the minimum. Some column in every row holds a smaller value, because a true cell
-exists and its column's distance is below `m` in every row, so a skipped first column is
-beaten when that one arrives. The stack keeps each parabola's value at its own start
-instead of recomputing it, and the output writes each interval as a run: neither changes
-what is computed.
-
 ### E4. Voronoi cutoff
 
-*Status: Proved in exact arithmetic.* Used by `compute_cell`. The argument with
-measurements is in [`VORONOI_CUTOFF.md`](../docs/history/VORONOI_CUTOFF.md).
+*Status: Proved in exact arithmetic.* Used by `compute_cell`.
 
 **Claim.** Let `P` be a polygon containing `s`, with circumradius `R` about `s`. If
 `|o - s| > 2R`, the bisector of `s` and `o` does not cut `P`. If stones are visited by
@@ -522,55 +601,6 @@ and only for an append.
 Not cutting the final polygon would not be sufficient. A stone can cut an intermediate
 polygon and be clipped away later, which gives the same shape with different rounding.
 
-### E6. Bounded snapping
-
-*Status: Conditional on every stone lying in the inset `C` of `FORMAL.md`, up to
-`COORDINATE_EPSILON`.* Used by `nearest_bounded`. This holds for positions reached by
-`place`, but not for hand-built positions with stones far outside `C`.
-
-Write `m = SNAP_MARGIN = 1e-6`, `e = COORDINATE_EPSILON = 1e-7`, `w = 2r + m`, and let
-`Pi` be coordinate-wise clamping to the box used by `nearest_from`.
-
-**Claim.** Let `F` be the point the unbounded search returns and `B` the bounded result
-for `reach = rho`, where the bounded search uses padding `64m`. If `F` is within `rho`
-of the query `q` then `B = F`. Otherwise `B` is either illegal or farther than `rho`
-from `q`.
-
-**Proof.**
-
-*Movement.* `clear_by_margin` makes at most 4 passes, each moving the point directly away
-from its nearest stone, to distance `2r + m`. A legal candidate starts at least `2r - e`
-from every stone. If earlier passes moved it by `M`, it is at least `2r - e - M` from
-every stone, so the next pass moves at most `m + e + M`. From `M = 0` that gives at most
-`1, 3, 7, 15` times `m + e`, so the total is at most `15(m + e) < 17m`. Call this bound
-`M*`.
-
-*Coverage.* `Pi` is a projection onto a convex box, so it does not increase distances, and
-a stone in `C` is within `sqrt(2)(m + e)` of the box. A stone's candidate is
-`Pi(stone + w * v)` for a unit vector `v`, so it is within `w + sqrt(2)(m + e) < w + 2m` of
-the stone. If that candidate is within `rho + M*` of `q`, the stone is
-within `rho + M* + w + 2m < rho + 64m + w` of `q`, and `for_each_near` reports it, as does
-the scan of squared distances used below the bucket threshold. The vertex grid reports
-every vertex within `rho + 64m`, and the other candidates (the clamped query and the four
-sides) are considered directly. So every candidate within `rho + M*` is in the bounded
-list.
-
-*Selection.* The unbounded search returns the legal candidate of least key, moved by
-`clear_by_margin`. The bounded search rejects any exact tie in its list by falling back
-to the unbounded search, so otherwise its keys are distinct.
-
-If the unmoved winner `f` is within `rho + M*`, it is in the list, and it is the least
-legal one there because the list is a subset of all candidates. Then `B = F`.
-
-If `f` is beyond `rho + M*`, then `F` is beyond `rho`. Every legal candidate is at least
-as far as `f`, so `B`, moved by at most `M*`, is also beyond `rho` or is reported illegal.
-
-Finally, if `F` is within `rho` then `f` is within `rho + M*`, which is the first case. QED
-
-A snapped point is kept only if it lies inside its cell, which is within half a diagonal
-of the cell's centre, so that half diagonal is a valid `rho`. Rounding in that check is
-far smaller than the slack in `64m`.
-
 ### E7. Threshold pruning and test order
 
 *Status: Proved in exact arithmetic.* Used by `visit_candidates_within`.
@@ -588,8 +618,8 @@ The code tests `a^2` against the squares of `(2r + t)(1 + 1e-12)` and
 `max(2r - t, 0)(1 - 1e-12)`, skipping only outside them. On a unit board rounding is near
 `1e-16`, so a skipped stone's candidate cannot pass the comparison it was spared.
 
-Part (b) does not cover a visitor that records what it sees, so `escape_witness` keeps
-legality first.
+Part (b) does not cover a visitor that records what it sees, so such a visitor must run
+after the legality test: `VISIT_FIRST` is false for it.
 
 ### E8. Derived data on a position
 
@@ -603,38 +633,10 @@ fresh computation, provided it is discarded whenever those inputs change.
 through `with_stones` and the constructors, which all reset the
 caches, and `adopt_legal_index` is called only when no self-capture changed the stones. QED
 
-### E9. A pixel inside a stone's disk is settled
-
-*Status: Proved, with rounding bounded by the margin.* Used by `classify_row`.
-
-**Claim.** Let `e` be `COORDINATE_EPSILON`. If a pixel `p` has nearest stone `s` and its
-computed squared distance `q` satisfies `q <= (r - e)^2`, the three-case classification
-returns settled, so it may return settled without reading the sampled field.
-
-**Proof.** Write `d = |p - s|`, so `d <= r - e` up to relative rounding near `1e-16`.
-Legal-set membership requires every stone at distance at least `2r - e`. Each legal-set
-vertex meets that too: other stones by the same test, and the one or two it was built on
-because it lies on their circles of radius `2r`, up to rounding, or farther when a
-discriminant is clamped to zero. So every candidate `c` the exact test can accept has
-`|c - s| >= 2r - e - 1e-15`, and by the triangle inequality
-
-`|c - p| >= |c - s| - d >= 2r - e - 1e-15 - (r - e) = r - 1e-15 > d`,
-
-since `d <= r - e` and `e = 1e-7`. The exact test therefore accepts nothing and says
-settled, and so does the vertex check that precedes it.
-
-The cheap "certainly unsettled" case cannot fire first. It needs `d > D + h/sqrt(2)`, where
-`D` is the distance to the nearest sampled cell centre and `h` the spacing. A sampled cell
-is either a legal centre, so `D >= r - 1e-15`, or holds a vertex, whose centre is within
-`h/sqrt(2)` of it, so `D + h/sqrt(2) >= r - 1e-15`. Either way `D + h/sqrt(2) > d`. The
-remaining case is settled, so all paths agree. QED
-
-This holds whether or not [O1] does, because it depends only on the candidates being clear
-of stones, not on the sampled grid seeing every legal point.
-
 ### E10. The vertex grid replaces the exact test's vertex scan
 
-*Status: Proved.* Used by `VertexGrid::any_closer` and `none_closer_than_except_vertices`.
+*Status: Proved.* Used by `VertexBuckets::any_near`, which the capture test reaches
+through `has_escape`, and by `LegalSetIndex::any_vertex_closer`.
 
 **Claim.** Let `A` be whether some legal-set vertex passes `length_below(v - p, d)`, and `B`
 whether the exact test accepts a non-vertex candidate. The exact test's answer is
@@ -719,15 +721,14 @@ at most the sum of its components' magnitudes, so `s <= L` up to relative roundi
 
 ### E19. A stone taken straight back leaves the position a pass would
 
-*Status: Proved.* Used by `Position::after_placement`. Planned for search, to merge such a
-placement with the pass: see `no-op-as-pass` in `dashboard/ideas.json`.
+*Status: Proved.* Used by `Position::after_placement`.
 
-**Claim.** Let `P` be a position in play under `Ruleset::Vgo`, and `p` a point `place`
+**Claim.** Let `P` be a position in play, and `p` a point `place`
 accepts, whose resolution takes no enemy stone and removes exactly the stone just placed: the
-no-op placement of [FORMAL.md section 6](FORMAL.md). Then `place(P, p).position` equals
+no-op placement of [rule 6 of FORMAL.md](FORMAL.md). Then `place(P, p).position` equals
 `pass(P).position`: the same radius, the same stones in the same order bit for bit, the same
-side to move, pass count, phase, komi and ruleset. So does every result computed from a
-position alone, such as its analysis, legal set, search candidates and evaluation.
+side to move, pass count, phase and komi. So does every result computed from a
+position alone, such as its analysis and legal set.
 
 **Proof.** *Stones.* `place` appends the new stone at index `n = |P.stones|`. No enemy stone
 is doomed, and `remove_settled` returns its input unchanged when nothing is doomed. The
@@ -737,7 +738,7 @@ order, each unchanged.
 
 *Everything else.* With no enemy stone taken and only index `n` removed, `unchanged` holds,
 so `place` calls `after_placement` with `changed = false`. With that flag its body matches
-`after_pass` field for field: radius, komi and ruleset are copied; the pass count is
+`after_pass` field for field: radius and komi are copied; the pass count is
 `P`'s plus one; the game is finished exactly when that count reaches 2; the side to move
 stays when finished and flips otherwise; the phase is `Finished` exactly when finished. The
 stones are the sequence above, which `after_pass` clones.
@@ -747,153 +748,12 @@ derived data and compare equal by definition. The analysis `place` returns is
 `Settlement::new(q).into_analysis(q)` on its position `q`, which is the definition of
 `Analysis::new(q)`, the call `pass` makes on an equal position. QED
 
-Under `Ruleset::Official` such a placement is refused as `SelfCapture`, so the hypothesis
-never holds. The `MoveResult`s still differ in what they say about the move: `place`
+The `MoveResult`s still differ in what they say about the move: `place`
 reports a `SelfCapture` event, one stone captured and the placed stone removed, and `pass`
-reports a pass. Whatever reads those or the action itself differs too: self-play's
-`RandomStop` streak and `PlayoutStats` count `Action::Pass`, and records write the
-placement.
+reports a pass. Whatever reads those differs too: a record of the game shows the
+placement, not a pass.
 
 ## Floating-point lemmas
-
-### E15. A nearest field extends over new stones
-
-*Status: Proved.* Used by `nearest_field`.
-
-**Claim.** Let `S` be a list of stones and `A` a prefix of it. For a pixel `p`, let
-`(n, m)` be the two smallest computed squared distances from `p` to `A`, both
-`+inf` when `A` is empty. Folding each stone of `S - A` into `(n, m)` by
-
-```text
-v = the computed squared distance from p to the stone
-(n, m) := (min(n, v), min(m, max(n, v)))
-```
-
-gives the two smallest computed squared distances from `p` to `S`, bit for bit.
-
-**Proof.** The update keeps `n <= m` and, by induction on the values folded, `(n, m)`
-are the two smallest of the multiset seen so far: a value below `n` becomes the new
-smallest and pushes `n` to second, a value between them replaces `m`, and a larger
-one changes nothing. So the result depends only on the multiset, not on the order.
-A computed distance is a pure function of the pixel and the stone's coordinates, no
-value is NaN, and the sweep and the fold evaluate it through one function, so a
-stone contributes the same bits whichever path computes it. `A` being a prefix,
-compared by the exact bits of each coordinate, makes `A` plus `S - A` exactly the
-multiset of `S`. QED
-
-**Skipping a row.** A fold may skip a row with `dy^2 >= L`, where `dy` is the row's
-distance to the stone and `L` the largest second-smallest value in that row for `A`. The
-value `v` rounds an exact sum that is at least the representable `dy^2`, and rounding is
-monotonic, so `v >= dy^2`. Second-smallest values only fall as stones fold in, so
-`v >= m` at every pixel of the row, and the update above leaves `(n, m)` as it was.
-
-**Capture.** Removing a stone from the middle of the list ends the shared prefix there,
-so `A` is not a prefix of the new list and the fold does not apply. Nothing can be
-subtracted from a field. Such a position is swept instead, and by E1 a sweep gives these
-same two smallest values, so the paths agree.
-
-### E16. Far stones leave an exact answer alone
-
-*Status: Proved.* Used by `classify_row` and `KnownAnswers`.
-
-**Claim.** Let `U` be a list of stones and `F` further stones, in any positions in the list
-`S = U + F`. Fix a point `p` and a threshold `d`, and let the margin be `m = 1e-5`. If every
-`t` in `F` has `|t - p| >= d + 2r + m`, then the exact test gives the same answer for `S` as
-for `U`. The exact test here is the vertex check of [E10] together with
-`none_closer_than_except_vertices`, which asks whether any candidate `c` has
-`length_below(p - c, d)` and is legal.
-
-**Proof.** The test reads only the stones and the radius. Call a candidate *near* if it
-passes `length_below(p - c, d)`, so by [N1] it is within `d` of `p`. It is enough to show
-the two lists have the same near candidates, with the same legality.
-
-*Candidates only `S` has are not near.* Such a candidate comes from some `t` in `F`: its
-projection onto `t`'s exclusion circle, or a vertex on that circle. Either way it is within
-`2r` of `t` up to rounding and `COORDINATE_EPSILON`, far below `m`, so it is at least
-`|t - p| - 2r - m/2 >= d + m/2` from `p`. It is not near.
-
-*Near candidates of `U` keep their legality.* If `c` is near, then
-`|c - t| >= |t - p| - d >= 2r + m`, so `t` does not exclude it. Clearance from the stones
-of `U` is the same test in both lists, so `c` is legal for `S` exactly when it is legal for
-`U`.
-
-*Near vertices of `U` are still there, unchanged.* The point `p`, its wall and stone
-projections and the vertices are computed from the coordinates alone, so a candidate both
-lists produce has the same bits. A vertex of `U` near `p` is legal for `S` by the last step,
-so `S` enumerates it too. De-duplication cannot replace it, since it merges only points
-within about `COORDINATE_EPSILON`, and every vertex on a far stone's circle is at least `m`
-from any near point, and the relative order of `U`'s own vertices does not change.
-
-The buckets return what a full scan returns ([E7], [E10]), and the tests are pure, so the
-order of visiting has no effect. So the same near candidates pass, and the answers agree. QED
-
-**Use.** Let `A` be the anchor's stones and `L` a leaf's, and let `F` be the stones in one
-list but not the other: the leaf's stones past the anchor and the anchor's stones it lost.
-Take `d` to be the leaf's nearest-stone distance at `p`. If every stone of `F` is far, none
-of them is the nearest in either list, so `d` is also the nearest distance for `A` and for
-the stones they share. Writing `U` for those shared stones, the claim gives
-`answer(L) = answer(U) = answer(A)`. So every leaf that passes the check gets the anchor's
-answer for `p`: one can save it and the others read it. The anchor is keyed by its stones,
-grid and radius, so an answer never leaves the board it was computed for.
-
-This covers only the exact test. The two cheap cases run for every pixel of every leaf,
-so a pixel the unproved floor of [O1] decides is decided as it was, and the plane does not
-depend on what the thread rendered earlier.
-
-### E17. A row with the same input has the same output
-
-*Status: Proved.* Used by `squared_distance_transform_into` and `write_packed`.
-
-**Claim.** If a row of the transform's squared vertical distances equals the same row of an
-earlier transform on the same grid, the two rows of the field are equal. If a pixel's nearest
-and second-nearest squares equal an earlier raster's at the same radius, so does its ridge.
-
-**Proof.** By [E3] a field row is `min over c of (x - c)^2 + row[c]`, which reads that row
-and nothing else, and it is an exact integer. `envelope_row`'s other arguments are buffers
-it overwrites before reading. A ridge is computed pixel by pixel from the two squares and
-the radius alone, by one function, so equal inputs give equal bits. Equality of the inputs
-is tested on the values themselves, so nothing is assumed about why they match. QED
-
-### E18. Far stones leave a cell's snap alone
-
-*Status: Conditional, like [E6], on every stone lying in the inset.* Used by `build_storage`
-and `GridAnchor`.
-
-**Claim.** Let `U` and `S = U + F` be lists of stones in the same relative order, `q` a cell's
-centre, `rho` half the cell's diagonal, and `Q(S)` the grid's verdict on that cell: playable at
-its centre, playable at a snapped point, or not playable. Write `m = SNAP_MARGIN`. If every
-`t` in `F` has `|t - q| >= rho + 2r + 100m`, then `Q(S) = Q(U)`.
-
-**Proof.** The verdict reads the cell's inset test, which ignores stones, and its squared
-distance to the nearest stone, which only tells distances below `2r` apart. No `t` is that
-close, so both tests agree in the two lists. What is left is the snap, when one is tried.
-
-By [E6] it is enough to reason about the unbounded search, which takes the legal
-candidate of least key, first of equals, and moves it by at most `M* < 17m`. Call a candidate
-*near* if it is within `rho + M*` of `q`. By [E6], anything else gives a point outside the
-cell, so it is rejected in both lists.
-
-*Far stones add no near candidate.* A candidate only `S` has comes from some `t`: a point
-within `w + 2m` of `t`, where `w = 2r + m`, or a vertex on `t`'s circle. Either way it is at
-least `rho + 100m - 3m` from `q`, which is not near.
-
-*Near candidates keep their legality.* A near `c` has `|c - t| >= 2r + 100m - M* > 2r`, so `t`
-does not exclude it, and a vertex of `U` near `q` is still enumerated with the same bits, as in
-[E16]. The clamped query and the side projections read only `q` and the radius.
-
-*The same one wins.* The near candidates and their legality agree, so their keys do. Ties go
-to the first in list order, which is the query, then stones by index, then sides, then vertices.
-`F` changes indices but not the relative order of `U`'s stones or vertices, so the first of
-equals is the same candidate. The bounded search falls back to this scan on any exact tie.
-
-*It moves the same way.* `clear_by_margin` reads stones within `2r + m` of the moving point,
-which stays within `rho + M*` of `q`. Each `t` is farther away than that, so it is never read,
-and its ties go to the lower index, an order `F` does not change. The final legality check
-is the same by the step above. QED
-
-**Use.** As in [E16], writing `U` for the stones the anchor and a node share and `F` for
-those in one list only, `Q(node) = Q(U) = Q(anchor)` for any cell clear of `F`, so a node keeps
-the root's verdict on every such cell. The anchor is keyed by its stones, grid and radius.
 
 ### N1. Length comparison
 
@@ -920,32 +780,6 @@ true, matching the early return.
 
 In every other case the function evaluates the direct comparison. QED
 
-### N2. Slack in the tile bound
-
-*Status: Conditional on a playable position with `n >= 2` and `r >= 1e-4`.* Used by
-`sweep_tile`. The smallest stone used is `r = 1/50`.
-
-**Claim.** The factor `1 + 1e-9` on the squared limit is enough for E1 to hold for the
-values the program stores: at every pixel of the tile, a discarded stone's stored square
-is greater than those of the two stones that defined the limit.
-
-**Proof.** All coordinates lie in `[0, 1]`, and computed distances are at most 2. The
-computed centre `c'` and half-diagonal `h'` satisfy: every pixel is within `h' + 8u` of
-`c'`, because each half-width is computed to within `4u`. The computed `d'` and the true
-distance `d` from `c'` to the defining pair satisfy `|d' - d| <= 8u`.
-
-A discarded stone has computed squared distance above `(1 + 1e-9)(d' + 2h')^2`, up to
-relative error `8u`. So its true distance from `c'` is at least
-`(1 + 4.9e-10)(d + 2h') - 16u`.
-
-For a pixel `p`, it is at least `(1 + 4.9e-10)(d + 2h') - 16u - h' - 8u`, which is at least
-`(1 + 4.9e-10)(d + h') - 24u`. The defining stones are within `d + h' + 8u` of `p`.
-
-Stones are at least `2r - 1e-7` apart, so one of the pair is at least `r - 1e-7` from `c'`,
-and `d >= 9.9e-5`. Thus `24u + 8u < 3.6e-15` is below `4e-11 (d + h')`, leaving a relative gap
-above `4.5e-10` between the discarded stone and the defining pair at `p`. A stored square has
-relative error below `4u`, about `4.5e-16`, which cannot close that gap. QED
-
 ### N3. Integer order keys
 
 *Status: Proved.* Used by `order_key`, `total_order_key` and `sort_next_prefix`.
@@ -963,26 +797,17 @@ QED
 
 ## Open problems
 
-### O1. The settled plane
-
-*Status: Open.* The raster's `settled` plane is decided in three cases: two distance bounds
-from the sampled legal set and an exact fallback. The upper bound assumes every legal point
-has a sampled cell within a known distance, and that fails for a sliver of legal space
-narrower than a cell. Marking the legal set's vertices covers every bounded component, and
-the tests agree with the definition on every fixture tried, but no proof shows the plane
-equals the definition on every position. `settled_bounds.rs` documents the failure mode.
-
-This affects model input, not the rules: capture uses A5.
-
-To close it, either prove that vertex marks plus the slack suffice, or bound the error.
-
 ### O2. Geometry against the real numbers
 
-*Status: Open.* A1 to A17 are real-number theorems. E5 shows reuse matches the existing
+*Status: Open.* A1 to A21 are real-number theorems. E5 shows reuse matches the existing
 floating-point program, which is a different claim from matching the mathematics. Distance
 comparisons in capture are exact by construction (see the numerical policy above), but
 cell polygons and legal vertices are computed in floating point with tolerances, and no
-written bound relates them to the true cells and legal set.
+written bound relates them to the true cells and legal set. Adjacency, and so grouping, is
+read from those computed cells. On positions from seeded games, a stone added beside a
+group sometimes got a computed edge about `1e-6` long with one of the group's cells whose
+computed area did not change at all, where in exact arithmetic a shared edge always takes
+area (A20, fact 2).
 
 To close it, state a tolerance `t` and prove every computed vertex is within `t` of a true
 one, or list which decisions depend on these values and show that they are robust.

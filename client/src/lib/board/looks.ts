@@ -46,8 +46,8 @@ export function side(look: Look, c: Color): SideColors {
 
 /**
  * The wooden board: walnut for Black's land, maple for White's, with the traditional stones: Black's
- * a matte slate grey-black, White's a softer shell white (review 6). Its front is a 5 px pale gap,
- * chosen at review 1 over a dark line and a gap with a core.
+ * a matte slate grey-black, White's a softer shell white. Its front is a 5 px pale gap, chosen over
+ * a dark line and a gap with a core.
  */
 export const wood: Look = {
   name: "wood",

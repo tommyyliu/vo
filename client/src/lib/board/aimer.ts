@@ -6,8 +6,8 @@
 // aimed at. Keeping every aim until the next move held 24 MiB after 300 aims on a 24-stone board.
 //
 // The board after an aim is always exact, settled shape included, however long that takes: on a
-// 182-stone board that holds a page to about 20 frames a second on an M4. Decided at review 4 over
-// borrowing the current settled shape and filling in the exact one when the pointer rests, which
+// 182-stone board that holds a page to about 20 frames a second on an M4. Chosen over borrowing
+// the current settled shape and filling in the exact one when the pointer rests, which
 // was smoother but too jarring.
 
 import { aim, boardModel, type Aim, type BoardModel } from "./model";

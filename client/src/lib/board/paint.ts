@@ -19,8 +19,8 @@ const SMALLEST = 0.4;
 
 /**
  * Board units per width-pixel. Widths scale with the stones, so a line keeps its weight against them:
- * a 5 px front at radius 1/18 on a 720 px board draws 2.4 px wide at radius 1/38. Chosen at review 4
- * over fixed screen pixels, which made the front twice as heavy against the stones on a big board.
+ * a 5 px front at radius 1/18 on a 720 px board draws 2.4 px wide at radius 1/38. Chosen over fixed
+ * screen pixels, which made the front twice as heavy against the stones on a big board.
  */
 export function unit(view: View, radius: number): number {
   return Math.max(SMALLEST, Math.min(1, (radius * view.px) / REFERENCE_RADIUS_PX)) / view.px;
@@ -79,7 +79,7 @@ function frontPathData(lines: readonly Polyline[], inset: number): string {
 
 /** Board, land in two tones per side. */
 export function paintLand(scene: BoardScene, look: Look, view: View): string {
-  const id = `vgo-${view.id}`;
+  const id = `vo-${view.id}`;
   let out = `<rect width="1" height="1" fill="${look.board}"/>`;
   const settled = pathData(scene.settled, true);
   // The settled outline is written once and drawn for each side through its cells.
@@ -126,7 +126,7 @@ export function paintBoard(scene: BoardScene, look: Look, view: View): string {
   return paintLand(scene, look, view) + paintFront(scene, look.front, view) + paintStones(scene, look, view);
 }
 
-/** A ring on a stone, in that side's mark colour. Chosen at review 2 over a dot and nothing. */
+/** A ring on a stone, in that side's mark colour. Chosen over a dot and nothing. */
 function ring(stone: Stone, r: number, look: Look, view: View): string {
   return `<circle cx="${f(stone.x)}" cy="${f(stone.y)}" r="${f(0.55 * r)}" fill="none" stroke="${side(look, stone.c).mark}" stroke-width="${f(2 * unit(view, r))}"/>`;
 }
@@ -138,13 +138,13 @@ export function paintLastMove(scene: BoardScene, look: Look, view: View): string
 
 /**
  * The stones the last move removed, drawn whole over the board after it, in a group with
- * class `vgo-fade` for the page to fade out. Chosen at review 2 over a lingering dashed
+ * class `vo-fade` for the page to fade out. Chosen over a lingering dashed
  * outline and vanishing at once. Draw it only when arriving by playing or stepping onto
  * the move; a position reached by a jump shows the board as it stands.
  */
 export function paintRemoved(scene: BoardScene, look: Look, view: View): string {
   if (!scene.removed.length) return "";
-  return `<g class="vgo-fade">${stones(scene.removed, scene.radius, look, view)}</g>`;
+  return `<g class="vo-fade">${stones(scene.removed, scene.radius, look, view)}</g>`;
 }
 
 // ---- Aiming ----
@@ -157,7 +157,7 @@ function cross(stone: Stone, r: number, look: Look, view: View): string {
 }
 
 /**
- * A move aimed but not played, chosen at review 3: the whole board as it would stand after the move, a
+ * A move aimed but not played: the whole board as it would stand after the move, a
  * bold dashed line wherever the front would move, the stones it would take faded and crossed, and the
  * new stone as a ghost (crossed too if the rules would take it straight back). `after` is the scene
  * of the board as it would stand after the move; `marks.last` keeps the board's last move ringed.

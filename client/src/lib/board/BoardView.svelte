@@ -254,18 +254,18 @@
 	}
 
 	/* Stones a move took, drawn whole and then faded (paint.ts, paintRemoved). */
-	:global(.vgo-fade) {
-		animation: vgo-fade 450ms ease-in forwards;
+	:global(.vo-fade) {
+		animation: vo-fade 450ms ease-in forwards;
 	}
 
-	@keyframes -global-vgo-fade {
+	@keyframes -global-vo-fade {
 		to {
 			opacity: 0;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		:global(.vgo-fade) {
+		:global(.vo-fade) {
 			animation-duration: 1ms;
 		}
 	}

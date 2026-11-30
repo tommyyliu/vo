@@ -1,8 +1,6 @@
 use crate::{Point, Position, Stone, numeric};
 
-use super::buckets::StoneBuckets;
-use super::vertices::VertexBuckets;
-use super::{LegalSetIndex, contains_with, vertices};
+use super::{contains, vertices};
 
 /// Where a placement lands after projecting it onto the legal set.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,7 +19,7 @@ fn total_order_key(value: f64) -> i64 {
 
 /// The legal point closest to `point`, or `point` itself when already legal.
 ///
-/// A policy head emits a fixed lattice, so it can only ever name those cells --
+/// A bot's policy head emits a fixed lattice, so it can only ever name those cells --
 /// but legality is continuous, and a legal region thinner than one cell has no
 /// cell centre inside it. Such a region is unreachable: a group whose last
 /// liberty sits there can never be captured, however many stones surround it.
@@ -31,10 +29,10 @@ fn total_order_key(value: f64) -> i64 {
 /// Projecting a proposal onto the legal set closes that gap exactly, rather
 /// than asymptotically the way a finer lattice would: no lattice makes every
 /// sliver reachable, but every sliver is reachable from some nearby point. It
-/// also matches what the client already does for a human click
-/// (`legalSet.nearest` in voronoi_go.html), so both sides play the same game.
+/// is also what the browser does with a click (`rulesSnap` in rules-wasm), so
+/// people and bots play the same game.
 ///
-/// The candidate set is finite and mirrors the JS reference: the clamped query,
+/// The candidate set is finite: the clamped query,
 /// each stone pushed off at exactly one diameter along the ray from the query,
 /// the four board-edge projections, and the legal-set vertices. The nearest
 /// legal point is always one of these -- the legal set is an intersection of
@@ -57,43 +55,7 @@ pub fn nearest_with(
     point: Point,
     known_vertices: Option<&[Point]>,
 ) -> Nearest {
-    nearest_from(position, point, known_vertices, None, None, None)
-}
-
-/// [`nearest_with`], against a prebuilt index.
-#[must_use]
-pub fn nearest_indexed(position: &Position, point: Point, index: &LegalSetIndex) -> Nearest {
-    nearest_from(
-        position,
-        point,
-        Some(&index.vertices),
-        index.buckets.as_ref(),
-        None,
-        None,
-    )
-}
-
-/// [`nearest_indexed`] for a caller that only accepts answers within `reach` of
-/// `point`.
-///
-/// When the answer is within `reach`, this returns exactly what
-/// [`nearest_indexed`] returns. Otherwise it may return `legal: false` instead,
-/// so a result is only meaningful once checked against `reach`.
-#[must_use]
-pub fn nearest_indexed_within(
-    position: &Position,
-    point: Point,
-    index: &LegalSetIndex,
-    reach: f64,
-) -> Nearest {
-    nearest_from(
-        position,
-        point,
-        Some(&index.vertices),
-        index.buckets.as_ref(),
-        Some(&index.vertex_buckets),
-        Some(reach),
-    )
+    nearest_from(position, point, known_vertices)
 }
 
 /// The geometry of snapping: how far candidates sit off the constraints that
@@ -167,11 +129,10 @@ fn snapped(
     position: &Position,
     point: Point,
     found: Option<Point>,
-    buckets: Option<&StoneBuckets>,
 ) -> Nearest {
     match found {
         Some(found) => Nearest {
-            point: clear_by_margin(position, found, buckets),
+            point: clear_by_margin(position, found),
             legal: true,
             snapped: true,
         },
@@ -185,69 +146,8 @@ fn snapped(
     }
 }
 
-/// [`nearest_from`] over only the candidates that can land within `reach`, or
-/// `None` when an exact tie needs the full scan to decide it. Proof: [E6].
-fn nearest_bounded(
-    position: &Position,
-    point: Point,
-    reach: f64,
-    buckets: Option<&StoneBuckets>,
-    vertex_buckets: &VertexBuckets,
-    snap: &Snap,
-) -> Option<Nearest> {
-    let padded = reach + 64.0 * numeric::SNAP_MARGIN;
-    let limit = padded * padded;
-    let mut near: Vec<(i64, Point)> = Vec::with_capacity(16);
-    let mut consider = |candidate: Point| {
-        let (dx, dy) = (candidate.x - point.x, candidate.y - point.y);
-        let square = dx.mul_add(dx, dy * dy);
-        if square <= limit {
-            near.push((total_order_key(square), candidate));
-        }
-    };
-    consider(snap.clamped_query(point));
-    let stone_reach = padded + snap.diameter;
-    match buckets {
-        Some(buckets) => buckets.for_each_near(point, stone_reach, &mut |index| {
-            snap.off_stone(point, position.stones()[index], &mut consider);
-        }),
-        None => {
-            // Loosened so rounding cannot drop a stone the reach covers.
-            let stone_limit = stone_reach * stone_reach * (1.0 + 1.0e-9);
-            for &stone in position.stones() {
-                let (dx, dy) = (stone.x - point.x, stone.y - point.y);
-                if dx * dx + dy * dy <= stone_limit {
-                    snap.off_stone(point, stone, &mut consider);
-                }
-            }
-        }
-    }
-    snap.on_sides(point).into_iter().for_each(&mut consider);
-    vertex_buckets.any_near(point, padded, &mut |vertex| {
-        consider(vertex);
-        false
-    });
-
-    near.sort_unstable_by_key(|&(key, _)| key);
-    if near.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-        return None;
-    }
-    let found = near
-        .iter()
-        .map(|&(_, candidate)| candidate)
-        .find(|candidate| contains_with(position, buckets, candidate.x, candidate.y));
-    Some(snapped(position, point, found, buckets))
-}
-
-fn nearest_from(
-    position: &Position,
-    point: Point,
-    known_vertices: Option<&[Point]>,
-    buckets: Option<&StoneBuckets>,
-    vertex_buckets: Option<&VertexBuckets>,
-    within: Option<f64>,
-) -> Nearest {
-    if contains_with(position, buckets, point.x, point.y) {
+fn nearest_from(position: &Position, point: Point, known_vertices: Option<&[Point]>) -> Nearest {
+    if contains(position, point.x, point.y) {
         return Nearest {
             point,
             legal: true,
@@ -255,12 +155,6 @@ fn nearest_from(
         };
     }
     let snap = Snap::new(position.radius());
-    if let (Some(reach), Some(vertex_buckets)) = (within, vertex_buckets)
-        && let Some(answer) =
-            nearest_bounded(position, point, reach, buckets, vertex_buckets, &snap)
-    {
-        return answer;
-    }
 
     let mut candidates = vec![snap.clamped_query(point)];
     for &stone in position.stones() {
@@ -278,7 +172,7 @@ fn nearest_from(
     //
     // Selected lazily rather than by sorting the list up front. Sorting costs
     // O(m log m) over a candidate list the vertex set makes O(n^2), and a query
-    // deep in contested space -- which is most of what a search asks about --
+    // deep in contested space -- which is most of what a bot's search asks about --
     // walks far enough down the order to pay all of it. Repeatedly taking the
     // minimum instead costs one linear pass per candidate actually tested, so
     // an answer found immediately does almost no work and an answer found last
@@ -306,7 +200,7 @@ fn nearest_from(
             .position(|&key| key == smallest)
             .expect("remaining is non-zero");
         let candidate = candidates[index];
-        if contains_with(position, buckets, candidate.x, candidate.y) {
+        if contains(position, candidate.x, candidate.y) {
             best = Some(candidate);
             break;
         }
@@ -316,25 +210,21 @@ fn nearest_from(
         keys.swap(index, remaining);
         candidates.swap(index, remaining);
     }
-    snapped(position, point, best, buckets)
+    snapped(position, point, best)
 }
 
 /// Pushes a chosen placement off whatever constraint it is resting on.
 ///
 /// The stone-tangent candidates already carry `SNAP_MARGIN`, but the vertex set
 /// does not: `vertices` is the exact vertex set of the legal region, and
-/// `distance` and `has_escape` need it that way. `nearest` draws from the
-/// same list, so it could still return a point sitting exactly on a constraint
-/// -- which is what the margin exists to prevent. A browser game stalled on a
-/// vertex 1.1e-16 from a stone, legal to the search and illegal to the page.
+/// `has_escape` needs it that way. `nearest` draws from the same list, so it
+/// could still return a point sitting exactly on a constraint -- which is what
+/// the margin exists to prevent. A vgo browser game stalled on a vertex 1.1e-16
+/// from a stone, legal to the bot's search and illegal to the page.
 ///
 /// Nudging the winner rather than the candidates keeps the two uses separate:
 /// the geometry stays exact, and only the point that becomes a move is moved.
-pub(super) fn clear_by_margin(
-    position: &Position,
-    point: Point,
-    buckets: Option<&StoneBuckets>,
-) -> Point {
+pub(super) fn clear_by_margin(position: &Position, point: Point) -> Point {
     let radius = position.radius();
     let target = 2.0 * radius + numeric::SNAP_MARGIN;
     let mut moved = point;
@@ -357,10 +247,7 @@ pub(super) fn clear_by_margin(
                 }
             }
         };
-        match buckets {
-            Some(buckets) => buckets.for_each_near(moved, target, &mut consider),
-            None => (0..position.stones().len()).for_each(&mut consider),
-        }
+        (0..position.stones().len()).for_each(&mut consider);
         let Some((distance, index)) = worst else {
             break;
         };
@@ -380,7 +267,7 @@ pub(super) fn clear_by_margin(
     let inset = (radius + numeric::SNAP_MARGIN).min(0.5);
     let (low, high) = (inset.min(1.0 - inset), inset.max(1.0 - inset));
     let clamped = Point::new(moved.x.clamp(low, high), moved.y.clamp(low, high));
-    if contains_with(position, buckets, clamped.x, clamped.y) {
+    if contains(position, clamped.x, clamped.y) {
         clamped
     } else {
         point

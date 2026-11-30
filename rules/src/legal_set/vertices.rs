@@ -258,9 +258,9 @@ fn extend(
 
 /// Legal-set vertices bucketed by location, so a query reads the few near it.
 ///
-/// Liveness tests every cell vertex against the legal set, and a raster tests
-/// hundreds of undecided pixels, so a scan of every vertex here is quadratic in
-/// the board. Wider than the stone buckets because there are few vertices.
+/// Liveness tests every cell vertex against the legal set, so a scan of every
+/// vertex here would make it quadratic in the board. Wider than the stone
+/// buckets because there are few vertices.
 pub(super) struct VertexBuckets {
     cell: f64,
     side: usize,
@@ -324,13 +324,13 @@ impl VertexBuckets {
 }
 
 /// The vertices and bucket grids for one position, built once and reused across
-/// the many point queries a raster makes of it.
+/// the many point queries the capture test makes of it.
 ///
-/// Every exact test in the settled classification screens its candidates with
-/// `contains`, which is O(stones), inside a loop over the stones near the query
-/// -- quadratic per test, and there are hundreds of tests per raster. Measured
-/// at 240 stones that screen is 30% of an incremental append. The buckets
-/// answer the same question against the nine cells that can hold a violator.
+/// Each query screens its candidates with `contains`, which is O(stones), inside
+/// a loop over the stones near the query -- quadratic per query without the
+/// buckets. Measured in vgo at 240 stones, that screen was 30% of an incremental
+/// append. The buckets answer the same question against the nine cells that can
+/// hold a violator.
 pub struct LegalSetIndex {
     pub(super) buckets: Option<StoneBuckets>,
     pub(super) vertices: Vec<Point>,

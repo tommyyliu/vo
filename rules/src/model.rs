@@ -35,66 +35,6 @@ impl Stone {
     }
 }
 
-/// Which rules a position is played and scored under.
-///
-/// The two differ in one predicate and one prohibition, and both are about
-/// capture. Everything else -- the board, the Voronoi partition, area scoring,
-/// two passes ending the game -- is shared.
-///
-/// This is part of a position because it changes which stones are on the board
-/// after a move. A search, a shard and a model that disagree about it are not
-/// playing the same game, for the same reason komi is carried here.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Ruleset {
-    /// This repository's rules. A group lives while some future stone could
-    /// still take area from it: some legal centre is strictly closer to a point
-    /// of its region than the stone that currently owns that point. Self-capture
-    /// is legal and global, and a placement that leaves the board exactly as it
-    /// was counts as a pass.
-    #[default]
-    Vgo,
-    /// The rules at voronoigo.com. A group lives while a stone could still be
-    /// placed *touching* its territory: some legal centre is within one radius
-    /// of its region. Self-capture is illegal when the move would take only the
-    /// mover's own stones.
-    ///
-    /// Strictly the more aggressive capture rule of the two, which is not
-    /// obvious and is worth the derivation. If a legal centre `p` lies within
-    /// `r` of a point `x`, then `d_S(x) >= d_S(p) - ||x - p|| >= 2r - r = r >=
-    /// ||x - p||`. If strict, `p` challenges `x`. At equality, `x` is the
-    /// midpoint of `p` and its unique owning stone; a small step toward `p`
-    /// stays inside that cell and is strictly challenged. Thus [`Vgo`](Self::Vgo)
-    /// calls the group alive too. The converse fails: `p` can be `3r` from a large cell and
-    /// still take area from it, which is the "keep a group alive while it can
-    /// connect out" case that only this repository's rules allow.
-    ///
-    /// With self-capture illegal there is no no-op placement, so the rule that
-    /// counts one as a pass never fires.
-    Official,
-}
-
-impl Ruleset {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Vgo => "vgo",
-            Self::Official => "official",
-        }
-    }
-}
-
-impl std::str::FromStr for Ruleset {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "vgo" => Ok(Self::Vgo),
-            "official" => Ok(Self::Official),
-            other => Err(format!("unknown ruleset: {other}")),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Phase {
     Playing,
@@ -103,8 +43,8 @@ pub enum Phase {
 
 /// A position's [`LegalSetIndex`], built on first use and kept with the position.
 ///
-/// A search leaf needs it for settlement, the raster and the fine grid, and it
-/// was once built for each. It is a function of the stones and radius alone, so
+/// Settlement and the legal-set vertices both read it, and it was once built for
+/// each. It is a function of the stones and radius alone, so
 /// it plays no part in equality, and every constructor taking new stones starts
 /// from an empty cache.
 #[derive(Clone, Default)]
@@ -151,7 +91,8 @@ impl std::fmt::Debug for LegalIndexCache {
 /// Set once this position is known to validate, so it need not be checked again.
 ///
 /// Derived data like [`LegalIndexCache`], so it never affects equality. Validation
-/// is quadratic in stones and a search plays a move per simulation. Proof: [E11].
+/// is quadratic in stones, and a bot's search plays a move per simulation.
+/// Proof: [E11].
 #[derive(Clone, Debug, Default)]
 struct ValidityCache(OnceLock<()>);
 
@@ -180,12 +121,9 @@ pub struct Position {
     /// decided before either side moves.
     ///
     /// Part of the position because it changes who won: the same stones under
-    /// different komi score differently, so a search, a shard, and a model
-    /// that disagree about it are not playing the same game.
+    /// different komi score differently, so a server and a browser that
+    /// disagree about it are not playing the same game.
     komi: f64,
-    /// Which rules resolve a move here. See [`Ruleset`]; carried for the same
-    /// reason komi is, because it changes the position a move produces.
-    ruleset: Ruleset,
 }
 
 impl Position {
@@ -201,7 +139,6 @@ impl Position {
             consecutive_passes: 0,
             phase: Phase::Playing,
             komi: 0.0,
-            ruleset: Ruleset::Vgo,
         }
     }
 
@@ -275,18 +212,6 @@ impl Position {
         })
     }
 
-    /// The same position played under `ruleset`.
-    #[must_use]
-    pub fn with_ruleset(mut self, ruleset: Ruleset) -> Self {
-        self.ruleset = ruleset;
-        self
-    }
-
-    #[must_use]
-    pub const fn ruleset(&self) -> Ruleset {
-        self.ruleset
-    }
-
     /// The same position scored with `komi` subtracted from Black's lead.
     #[must_use]
     pub fn with_komi(mut self, komi: f64) -> Self {
@@ -298,7 +223,7 @@ impl Position {
     ///
     /// For reconstructing a position from an external record, where the stones
     /// are known but the pass count is carried separately. It is not optional
-    /// information: a search that believes nobody has passed does not know that
+    /// information: a bot's search that believes nobody has passed does not know that
     /// passing now would end the game, so it cannot pass to close out a win and
     /// cannot see that passing while behind loses on the spot. `new` starts at
     /// zero, which is the assumption that reads as "no passes yet" and is wrong
@@ -369,10 +294,9 @@ impl Position {
                 issues.push(ValidationIssue::StoneOutsideBoard { index });
             }
             for (other_index, other) in self.stones[..index].iter().enumerate() {
-                // `length`, not `hypot`: this runs O(n^2) per call and every
-                // rasterization asserts on it, so at 28 stones and 3000
-                // evaluations a second it is over a million hypots a second --
-                // 6% of the generator's CPU in a stack profile. `hypot` is
+                // `length`, not `hypot`: this runs O(n^2) per call, and vgo's
+                // self-play called it 3000 times a second at 28 stones -- over a
+                // million hypots a second, 6% of its CPU in a stack profile. `hypot` is
                 // correctly rounded and guards against intermediate overflow,
                 // neither of which board coordinates in [0, 1] need. See
                 // `numeric::length_agrees_with_hypot_over_board_coordinates`.
@@ -389,17 +313,7 @@ impl Position {
     }
 
     /// The same position with a different stone list, keeping radius, komi,
-    /// ruleset, turn and pass count.
-    ///
-    /// Public for the connectivity search, which asks what the board would look
-    /// like with a hypothetical enemy stone on it. That is a question about
-    /// geometry rather than a move, so it must not go through `place` -- no
-    /// capture resolution, no turn change, no pass accounting.
-    #[must_use]
-    pub fn with_stones_public(&self, stones: Vec<Stone>) -> Self {
-        self.with_stones(stones)
-    }
-
+    /// turn and pass count.
     pub(crate) fn with_stones(&self, stones: Vec<Stone>) -> Self {
         let mut next = self.clone();
         next.stones = stones;
@@ -419,9 +333,9 @@ impl Position {
     /// two passes end the game and score it, while two no-op suicides end
     /// nothing.
     ///
-    /// Both sides learned to abuse that. In arena games between two close
+    /// Both sides learned to abuse that. In vgo's games between two close
     /// models, half the game could be one side suiciding while the other
-    /// passed, neither able to end it. In self-play 3.8% of all transitions
+    /// passed, neither able to end it. In its self-play 3.8% of all transitions
     /// were no-ops -- twice the pass rate -- and the games containing a run of
     /// four or more reached the ply cap 88% of the time against 0% for games
     /// without one, with a median of 34 wasted plies out of 100.
@@ -455,7 +369,6 @@ impl Position {
             },
             // Carried, not reset: komi belongs to the game, not the ply.
             komi: self.komi,
-            ruleset: self.ruleset,
         }
     }
 
@@ -480,7 +393,6 @@ impl Position {
                 Phase::Playing
             },
             komi: self.komi,
-            ruleset: self.ruleset,
         }
     }
 }
@@ -593,7 +505,7 @@ mod tests {
     }
 
     /// A reconstructed position must know how many passes it inherited, or the
-    /// search cannot see that passing ends the game. Two passes must also land
+    /// a bot's search cannot see that passing ends the game. Two passes must also land
     /// on the same state playing the second pass would have produced -- finished,
     /// with the turn left where it was rather than handed over.
     #[test]

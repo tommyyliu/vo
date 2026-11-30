@@ -11,7 +11,7 @@
 
 	const SIZE = 9;
 	const NAME = { B: 'Black', W: 'White' } as const;
-	/** Why a press played nothing. From the spike. */
+	/** Why a press played nothing. */
 	const NO_ROOM = 'No stone fits there.';
 	const TAKEN_BACK = 'That stone would be taken straight back. To pass, press Pass.';
 

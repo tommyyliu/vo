@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 use rules::{
-    Analysis, Color, EdgeSource, MoveError, Phase, Point, Position, Ruleset, Stone,
+    Analysis, Color, EdgeSource, MoveError, Phase, Point, Position, Stone,
     nearest_legal_placement, nearest_legal_placement_with, pass, place,
 };
 use wasm_bindgen::prelude::*;
@@ -34,8 +34,6 @@ pub struct StoneIo {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PositionIo {
-    /// "vgo" or "official".
-    pub ruleset: String,
     pub radius: f64,
     pub komi: f64,
     pub stones: Vec<StoneIo>,
@@ -97,7 +95,7 @@ pub enum MoveIo {
 #[serde(rename_all = "camelCase")]
 pub struct PlayIo {
     /// Absent when the move was played; one of "finished", "invalid-position",
-    /// "illegal-placement", "self-capture" when it was refused.
+    /// "illegal-placement" when it was refused.
     pub refused: Option<String>,
     pub after: Option<PositionIo>,
     /// Whether the move ended the game.
@@ -128,24 +126,6 @@ fn colour_to(colour: Color) -> String {
     .to_string()
 }
 
-fn ruleset_from(text: &str) -> Result<Ruleset, JsValue> {
-    match text {
-        "vgo" => Ok(Ruleset::Vgo),
-        "official" => Ok(Ruleset::Official),
-        other => Err(js_error(format!(
-            "ruleset must be vgo or official, got {other:?}"
-        ))),
-    }
-}
-
-fn ruleset_to(ruleset: Ruleset) -> String {
-    match ruleset {
-        Ruleset::Vgo => "vgo",
-        Ruleset::Official => "official",
-    }
-    .to_string()
-}
-
 fn stone_to(stone: &Stone) -> StoneIo {
     StoneIo {
         x: stone.x,
@@ -161,14 +141,12 @@ fn position_from(io: &PositionIo) -> Result<Position, JsValue> {
         .map(|stone| Ok(Stone::new(stone.x, stone.y, colour_from(&stone.c)?)))
         .collect::<Result<Vec<_>, JsValue>>()?;
     Ok(Position::new(io.radius, stones, colour_from(&io.to_move)?)
-        .with_ruleset(ruleset_from(&io.ruleset)?)
         .with_komi(io.komi)
         .with_passes(io.passes))
 }
 
 fn position_to(position: &Position) -> PositionIo {
     PositionIo {
-        ruleset: ruleset_to(position.ruleset()),
         radius: position.radius(),
         komi: position.komi(),
         stones: position.stones().iter().map(stone_to).collect(),
@@ -292,7 +270,6 @@ pub fn rules_play(position: JsValue, chosen: JsValue) -> Result<JsValue, JsValue
             Err(MoveError::Finished) => refused("finished"),
             Err(MoveError::InvalidPosition) => refused("invalid-position"),
             Err(MoveError::IllegalPlacement) => refused("illegal-placement"),
-            Err(MoveError::SelfCapture) => refused("self-capture"),
         }
     } else {
         refused("invalid-position")
@@ -307,7 +284,6 @@ mod tests {
     #[test]
     fn positions_round_trip_through_the_plain_shape() {
         let position = Position::new(0.05, vec![Stone::new(0.3, 0.7, Color::White)], Color::Black)
-            .with_ruleset(Ruleset::Official)
             .with_komi(0.1)
             .with_passes(1);
         let back =
