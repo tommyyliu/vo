@@ -1,0 +1,153 @@
+// The board model: everything paint reads, reshaped from the rules door's output.
+// It decides nothing; an aim asks the rules what a move would do.
+
+import { isStep, type Analysis, type Color, type PlayedMove, type Position, type Rules, type Stone, type Step } from "./rules";
+import { settledLoops, type Loop } from "./settled";
+
+export type Polyline = readonly (readonly [number, number])[];
+
+export interface BoardModel {
+  readonly position: Position;
+  readonly analysis: Analysis;
+  /** Edges between differently coloured cells, joined into runs. */
+  readonly front: readonly Polyline[];
+  /** Closed loops whose union (nonzero) is the settled region. */
+  readonly settled: readonly Loop[];
+  /** Each side's cells, for filling land and clipping the settled shape. */
+  readonly land: Readonly<Record<Color, readonly Polyline[]>>;
+  readonly last: { readonly move: PlayedMove; readonly removed: readonly Stone[] } | null;
+}
+
+const JOIN_TOLERANCE = 1e-9;
+
+/** Chains segments that share an end into polylines, so a stroke runs on across corners. */
+export function joinSegments(segments: readonly (readonly [readonly [number, number], readonly [number, number]])[]): Polyline[] {
+  const same = (a: readonly [number, number], b: readonly [number, number]) =>
+    Math.abs(a[0] - b[0]) <= JOIN_TOLERANCE && Math.abs(a[1] - b[1]) <= JOIN_TOLERANCE;
+  const pending = segments.map((s) => [s[0], s[1]] as [readonly [number, number], readonly [number, number]]);
+  const lines: Polyline[] = [];
+  while (pending.length) {
+    const first = pending.pop()!;
+    const line: (readonly [number, number])[] = [first[0], first[1]];
+    for (let grew = true; grew;) {
+      grew = false;
+      for (let k = 0; k < pending.length; k++) {
+        const [a, b] = pending[k]!;
+        const head = line[0]!, tail = line[line.length - 1]!;
+        if (same(a, tail)) line.push(b);
+        else if (same(b, tail)) line.push(a);
+        else if (same(b, head)) line.unshift(a);
+        else if (same(a, head)) line.unshift(b);
+        else continue;
+        pending.splice(k, 1);
+        grew = true;
+        break;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/** Edges whose two stones differ in colour, each once. */
+export function frontSegments(position: Position, analysis: Analysis) {
+  const out: [readonly [number, number], readonly [number, number]][] = [];
+  analysis.cells.forEach((cell, i) => {
+    for (const edge of cell.edges) {
+      const j = edge.across;
+      if (j <= i) continue; // the board's edge (-1), or a pair already taken from the other side
+      if (position.stones[i]!.c === position.stones[j]!.c) continue;
+      out.push([[edge.a.x, edge.a.y], [edge.b.x, edge.b.y]]);
+    }
+  });
+  return out;
+}
+
+export function boardModel(source: Step | { readonly position: Position; readonly analysis: Analysis }): BoardModel {
+  const isStep = "after" in source;
+  const position = isStep ? source.after : source.position;
+  const analysis = source.analysis;
+  const land: Record<Color, Polyline[]> = { B: [], W: [] };
+  analysis.cells.forEach((cell, i) => {
+    land[position.stones[i]!.c].push(cell.polygon.map((p) => [p.x, p.y] as const));
+  });
+  return {
+    position,
+    analysis,
+    front: joinSegments(frontSegments(position, analysis)),
+    settled: settledLoops(position, analysis, analysis.legalSetEmpty),
+    land,
+    last: isStep ? { move: source.move, removed: source.removed } : null,
+  };
+}
+
+type Segment = readonly [readonly [number, number], readonly [number, number]];
+
+/** A move aimed but not played: where it would go, what the rules would make of it, and how the front would change. */
+export interface Aim {
+  /** The snapped centre: where the stone would actually go. */
+  readonly at: { readonly x: number; readonly y: number };
+  /** The move as the rules would play it. */
+  readonly step: Step;
+  /** Front after the move that was not front before. */
+  readonly frontAdded: readonly Polyline[];
+  /** Front before the move that is gone after. */
+  readonly frontRemoved: readonly Polyline[];
+}
+
+/** Two front pieces count as the same line when their ends are this close to it, in board units. */
+const COLLINEAR = 1e-9;
+/** A piece of a changed front shorter than this is rounding, not a change. */
+const MIN_PIECE = 1e-7;
+
+/**
+ * The parts of `segments` no segment of `cover` lies along. Front edges lie on bisectors, so an edge that
+ * survives a move keeps its line and only its ends move; comparing collinear overlap finds exactly what changed.
+ */
+export function uncovered(segments: readonly Segment[], cover: readonly Segment[]): Segment[] {
+  const out: Segment[] = [];
+  for (const [p, q] of segments) {
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (length < MIN_PIECE) continue;
+    const dx = (q[0] - p[0]) / length, dy = (q[1] - p[1]) / length;
+    const off = (c: readonly [number, number]) => Math.abs(-dy * (c[0] - p[0]) + dx * (c[1] - p[1]));
+    const along = (c: readonly [number, number]) => dx * (c[0] - p[0]) + dy * (c[1] - p[1]);
+    const spans: [number, number][] = [];
+    for (const [a, b] of cover) {
+      if (off(a) > COLLINEAR || off(b) > COLLINEAR) continue;
+      const lo = Math.max(0, Math.min(along(a), along(b))), hi = Math.min(length, Math.max(along(a), along(b)));
+      if (hi > lo) spans.push([lo, hi]);
+    }
+    spans.sort((s, t) => s[0] - t[0]);
+    let from = 0;
+    const piece = (lo: number, hi: number) => {
+      if (hi - lo >= MIN_PIECE) out.push([[p[0] + dx * lo, p[1] + dy * lo], [p[0] + dx * hi, p[1] + dy * hi]]);
+    };
+    for (const [lo, hi] of spans) {
+      if (lo > from) piece(from, lo);
+      from = Math.max(from, hi);
+    }
+    piece(from, length);
+  }
+  return out;
+}
+
+function segmentsOf(lines: readonly Polyline[]): Segment[] {
+  return lines.flatMap((line) => line.slice(1).map((b, k) => [line[k]!, b] as const));
+}
+
+/** The move the pointer aims at in `model`, or null where nothing can be played (no room left, or the game is over). */
+export function aim(rules: Rules, model: BoardModel, pointer: { readonly x: number; readonly y: number }): Aim | null {
+  const at = rules.snap(model.position, pointer);
+  if (!at) return null;
+  const result = rules.play(model.position, { kind: "place", x: at.x, y: at.y });
+  if (!isStep(result)) return null;
+  const before = segmentsOf(model.front);
+  const after = frontSegments(result.after, result.analysis);
+  return {
+    at,
+    step: result,
+    frontAdded: joinSegments(uncovered(after, before)),
+    frontRemoved: joinSegments(uncovered(before, after)),
+  };
+}

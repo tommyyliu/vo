@@ -1,8 +1,8 @@
 .DS_Store
 .idea
 
-# Server
-/server/target
+# Rust
+/target
 
 # Client
 /client/.svelte-kit

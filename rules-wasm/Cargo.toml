@@ -1,0 +1,17 @@
+[package]
+name = "rules-wasm"
+version = "0.1.0"
+edition = "2024"
+
+# The rules for the browser: `rules` compiled to WebAssembly, as stateless calls over plain data.
+# The server referees with the same `rules` crate, so the board and the referee run the same code.
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rules = { path = "../rules" }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+# Must match the wasm-bindgen tool that dev.sh runs, exactly.
+wasm-bindgen = "=0.2.127"
