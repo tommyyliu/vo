@@ -6,7 +6,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"prebuild": "../build-rules.sh",
+		"prebuild": "../rules/wasm/build.sh",
 		"build": "vite build"
 	},
 	"devDependencies": {

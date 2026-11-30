@@ -1,6 +1,6 @@
 // The rules door: the only place the client learns a rule.
 //
-// Everything here is the `rules` crate, compiled to WebAssembly from rules-wasm by build-rules.sh:
+// Everything here is the `rules` crate, compiled to WebAssembly by rules/wasm/build.sh:
 // the same code the server referees with. The functions are stateless and take and return
 // plain data, so a position can be cached with nothing held in wasm memory.
 

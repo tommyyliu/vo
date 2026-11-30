@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build the rules for the browser: the `rules` crate compiled to WebAssembly (rules-wasm), with its
-# JavaScript glue, into client/src/lib/board/wasm, which is not committed. The client's build runs
-# this first (npm's prebuild), so `npm run build` works from a clean checkout. Takes a moment when
-# nothing has changed.
+# Build the rules for the browser: the `rules` crate compiled to WebAssembly through this crate,
+# with its JavaScript glue, into client/src/lib/board/wasm, which is not committed. The client's
+# build runs this first (npm's prebuild), so `npm run build` works from a clean checkout. Takes a
+# moment when nothing has changed.
 #
-# Needs, besides Rust, the wasm32 target and wasm-bindgen-cli at exactly the version rules-wasm
+# Needs, besides Rust, the wasm32 target and wasm-bindgen-cli at exactly the version this crate
 # pins. Both are installed below if missing (the CLI compiles from source, which takes minutes).
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 
 BINDGEN=0.2.127
 

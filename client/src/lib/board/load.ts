@@ -1,6 +1,6 @@
 // Where a page gets the rules, and the two settings a board's size decides.
 //
-// The rules are rules-wasm, built by build-rules.sh into `./wasm` and reached only through the rules
+// The rules are rules/wasm, built by its build.sh into `./wasm` and reached only through the rules
 // door (`rules.ts`). Vite emits the wasm as one content-hashed file; it is fetched once per page load
 // and instantiated from its bytes.
 

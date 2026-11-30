@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the client, with the rules it plays by (build-rules.sh, run by npm's prebuild), then run the
-# server, which serves it on http://localhost:3000 (VO_ADDR=0.0.0.0:3000 ./dev.sh to reach it from a phone).
+# Build the client, with the rules it plays by (rules/wasm/build.sh, run by npm's prebuild), then
+# run the server, which serves it on http://localhost:3000 (VO_ADDR=0.0.0.0:3000 ./dev.sh to reach
+# it from a phone).
 set -euo pipefail
 cd "$(dirname "$0")"
 
