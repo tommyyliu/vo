@@ -25,6 +25,8 @@
 
 <h1>Vo</h1>
 
+<p><a href="/play/local">Play on this device</a></p>
+
 {#if name}
 	<p>Signed in as {name} · <button onclick={logOut}>Log out</button></p>
 {:else if checked}

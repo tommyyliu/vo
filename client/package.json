@@ -6,6 +6,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
+		"prebuild": "../build-rules.sh",
 		"build": "vite build"
 	},
 	"devDependencies": {

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the client, then run the server, which serves it on http://localhost:3000.
+# Build the client, with the rules it plays by (build-rules.sh, run by npm's prebuild), then run the
+# server, which serves it on http://localhost:3000 (VO_ADDR=0.0.0.0:3000 ./dev.sh to reach it from a phone).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -8,4 +9,4 @@ pg_isready -q || { echo "Postgres isn't running: start Postgres.app"; exit 1; }
 psql -d vo -c '' >/dev/null 2>&1 || createdb vo
 
 (cd client && npm install && npm run build)
-cargo run --manifest-path server/Cargo.toml
+cargo run -p vo-server

@@ -1,7 +1,8 @@
 // The board model: everything paint reads, reshaped from the rules door's output.
 // It decides nothing; an aim asks the rules what a move would do.
 
-import { isStep, type Analysis, type Color, type PlayedMove, type Position, type Rules, type Stone, type Step } from "./rules";
+import { isStep, type Analysis, type Color, type PlayedMove, type Point, type Position, type Rules, type Stone, type Step } from "./rules";
+import type { AimMarks, BoardScene } from "./scene";
 import { settledLoops, type Loop } from "./settled";
 
 export type Polyline = readonly (readonly [number, number])[];
@@ -136,10 +137,8 @@ function segmentsOf(lines: readonly Polyline[]): Segment[] {
   return lines.flatMap((line) => line.slice(1).map((b, k) => [line[k]!, b] as const));
 }
 
-/** The move the pointer aims at in `model`, or null where nothing can be played (no room left, or the game is over). */
-export function aim(rules: Rules, model: BoardModel, pointer: { readonly x: number; readonly y: number }): Aim | null {
-  const at = rules.snap(model.position, pointer);
-  if (!at) return null;
+/** The move placed at `at`, a point `rules.snap` gave for `model`, or null if the rules refuse it (the game is over). */
+export function aim(rules: Rules, model: BoardModel, at: Point): Aim | null {
   const result = rules.play(model.position, { kind: "place", x: at.x, y: at.y });
   if (!isStep(result)) return null;
   const before = segmentsOf(model.front);
@@ -150,4 +149,39 @@ export function aim(rules: Rules, model: BoardModel, pointer: { readonly x: numb
     frontAdded: joinSegments(uncovered(after, before)),
     frontRemoved: joinSegments(uncovered(before, after)),
   };
+}
+
+// ---- For the painter ----
+
+/** The scene the painter draws for `model`. */
+export function boardScene(model: BoardModel): BoardScene {
+  const { position, last } = model;
+  return {
+    radius: position.radius,
+    stones: position.stones,
+    land: model.land,
+    front: model.front,
+    settled: model.settled,
+    last: standing(last?.move ?? null, model),
+    removed: last?.removed ?? [],
+  };
+}
+
+/** What to mark for the aimed move `a`, drawn over the scene of the board it would leave, `after`. */
+export function aimMarks(a: Aim, before: BoardModel, after: BoardModel): AimMarks {
+  return {
+    at: a.at,
+    color: a.step.move.color,
+    takes: a.step.removed,
+    frontMoved: a.frontAdded,
+    // The board's last move stays ringed while aiming, unless this move would take it.
+    last: standing(before.last?.move ?? null, after),
+  };
+}
+
+/** The stone `move` placed, if `on` still holds it: a stone taken as it landed has nothing to ring. */
+function standing(move: PlayedMove | null, on: BoardModel): Stone | null {
+  if (move?.kind !== "place") return null;
+  const { x, y, color: c } = move;
+  return on.position.stones.some((s) => s.x === x && s.y === y) ? { x, y, c } : null;
 }

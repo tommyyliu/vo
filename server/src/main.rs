@@ -21,10 +21,10 @@ async fn main() {
         .with_state(db)
         .fallback_service(pages);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")
-        .await
-        .unwrap();
-    println!("Vo is on http://localhost:3000");
+    // Loopback unless VO_ADDR says otherwise, e.g. VO_ADDR=0.0.0.0:3000 to try it from a phone.
+    let addr = std::env::var("VO_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+    println!("Vo is on http://{addr}");
     axum::serve(listener, app).await.unwrap();
 }
 

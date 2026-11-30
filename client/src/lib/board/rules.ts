@@ -1,10 +1,10 @@
 // The rules door: the only place the client learns a rule.
 //
-// Everything here is vgo-core, compiled to WebAssembly from crates/vgo-wasm/src/rules.rs:
-// the same code self-play runs. The functions are stateless and take and return plain
-// data, so a position can be cached by game-tree node with nothing held in wasm memory.
+// Everything here is the `rules` crate, compiled to WebAssembly from rules-wasm by build-rules.sh:
+// the same code the server referees with. The functions are stateless and take and return
+// plain data, so a position can be cached with nothing held in wasm memory.
 
-import { initSync, rulesAnalyze, rulesPlay, rulesSnap } from "../vendor/vgo_wasm.js";
+import { initSync, rulesAnalyze, rulesPlay, rulesSnap } from "./wasm/rules_wasm.js";
 
 export type Color = "B" | "W";
 export type Ruleset = "vgo" | "official";

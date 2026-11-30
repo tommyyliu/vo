@@ -8,3 +8,5 @@
 /client/.svelte-kit
 /client/build
 /client/node_modules
+/client/src/lib/board/wasm
+/.playwright-mcp

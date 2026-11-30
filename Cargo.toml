@@ -2,9 +2,9 @@
 members = ["server", "rules", "rules-wasm"]
 resolver = "3"
 
-# The browser's copy of the rules (rules-wasm), built by dev.sh. Size matters more than speed here:
-# it is downloaded by people who came to play. `panic = "abort"` is safe because every entry point
-# returns a Result to JavaScript rather than panicking. From vgo's workspace.
+# The browser's copy of the rules (rules-wasm), built by build-rules.sh. Size matters more than speed
+# here: it is downloaded by people who came to play. `panic = "abort"` is safe because every entry
+# point returns a Result to JavaScript rather than panicking. From vgo's workspace.
 [profile.wasm-release]
 inherits = "release"
 strip = true
