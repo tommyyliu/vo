@@ -1,15 +1,45 @@
 //! Games as the database keeps them: two players, a board size, komi and clock, the moves in
-//! order, and a result once the game ends. Nothing here referees; `rooms` does, with the rules.
+//! order, and a result once the game ends; and a finished game's record, for reviewing it.
+//! Nothing here referees; `rooms` does, with the rules.
 
 use std::time::Duration;
 
+use axum::extract::{Path, State};
+use axum::routing::get;
+use axum::{Json, Router};
 use rules::Color;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgExecutor, PgPool};
 use ts_rs::TS;
 
+use crate::App;
 use crate::auth::Player;
+use crate::errors::{ApiError, ApiResult, internal};
 use crate::random;
+use crate::wire::GameRecord;
+
+pub fn routes() -> Router<App> {
+    Router::new().route("/games/{id}", get(record))
+}
+
+/// A finished game's record, for the analysis board. A game still being played has none yet, so
+/// nobody can go over it there while it's on.
+async fn record(State(db): State<PgPool>, Path(id): Path<i64>) -> ApiResult<Json<GameRecord>> {
+    let game = load(&db, id)
+        .await
+        .map_err(internal)?
+        .ok_or(ApiError::NoSuchGame)?;
+    let result = game.result.ok_or(ApiError::GameNotOver)?;
+    Ok(Json(GameRecord {
+        black: game.black.shown(),
+        white: game.white.shown(),
+        size: game.size,
+        radius: radius(game.size),
+        komi: game.komi,
+        moves: game.moves.iter().map(|saved| saved.chosen).collect(),
+        result,
+    }))
+}
 
 /// The board sizes a game can have: stones across the board.
 pub const SIZES: [i32; 3] = [9, 13, 19];

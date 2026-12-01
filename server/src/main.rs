@@ -64,7 +64,12 @@ async fn main() {
         .layer(map_request(add_html));
 
     let routes = Router::new()
-        .nest("/api", auth::routes().merge(challenges::routes()))
+        .nest(
+            "/api",
+            auth::routes()
+                .merge(challenges::routes())
+                .merge(games::routes()),
+        )
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))
         .route("/ws/game/{id}", get(rooms::socket))

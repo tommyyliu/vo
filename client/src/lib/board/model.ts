@@ -84,7 +84,7 @@ export function boardModel(source: Step | { readonly position: Position; readonl
 
 type Segment = readonly [readonly [number, number], readonly [number, number]];
 
-/** A move aimed but not played: where it would go, what the rules would make of it, and how the front would change. */
+/** A move aimed but not played: where it would go, what the rules would make of it, and where the front would move. */
 export interface Aim {
   /** The snapped centre: where the stone would actually go. */
   readonly at: { readonly x: number; readonly y: number };
@@ -92,8 +92,6 @@ export interface Aim {
   readonly step: Step;
   /** Front after the move that was not front before. */
   readonly frontAdded: readonly Polyline[];
-  /** Front before the move that is gone after. */
-  readonly frontRemoved: readonly Polyline[];
 }
 
 /** Two front pieces count as the same line when their ends are this close to it, in board units. */
@@ -143,12 +141,7 @@ export function aim(rules: Rules, model: BoardModel, at: Point): Aim | null {
   if (!isStep(result)) return null;
   const before = segmentsOf(model.front);
   const after = frontSegments(result.after, result.analysis);
-  return {
-    at,
-    step: result,
-    frontAdded: joinSegments(uncovered(after, before)),
-    frontRemoved: joinSegments(uncovered(before, after)),
-  };
+  return { at, step: result, frontAdded: joinSegments(uncovered(after, before)) };
 }
 
 // ---- For the painter ----

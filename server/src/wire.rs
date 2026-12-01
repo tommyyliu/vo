@@ -94,6 +94,19 @@ pub struct Clocks {
     pub running: Option<Side>,
 }
 
+/// A finished game as a review opens it: who played, on what board, every move, and how it ended.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct GameRecord {
+    pub black: PlayerName,
+    pub white: PlayerName,
+    pub size: i32,
+    pub radius: f64,
+    pub komi: f64,
+    pub moves: Vec<Move>,
+    pub result: GameResult,
+}
+
 /// Why a move or resignation wasn't played.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]

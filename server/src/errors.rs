@@ -38,6 +38,9 @@ pub enum ApiError {
     NotWaiting,
     /// Only a challenge's maker can cancel it, and only while it's open.
     NotCancellable,
+    NoSuchGame,
+    /// The game is still being played, so it can't be reviewed yet.
+    GameNotOver,
     /// Something went wrong on the server. What, is in its log.
     Internal,
 }
@@ -49,14 +52,15 @@ impl ApiError {
                 StatusCode::BAD_REQUEST
             }
             ApiError::WrongLogin | ApiError::NotSignedIn => StatusCode::UNAUTHORIZED,
-            ApiError::NoSuchChallenge => StatusCode::NOT_FOUND,
+            ApiError::NoSuchChallenge | ApiError::NoSuchGame => StatusCode::NOT_FOUND,
             ApiError::NameTaken
             | ApiError::EmailTaken
             | ApiError::OwnChallenge
             | ApiError::AcceptedByOther
             | ApiError::Cancelled
             | ApiError::NotWaiting
-            | ApiError::NotCancellable => StatusCode::CONFLICT,
+            | ApiError::NotCancellable
+            | ApiError::GameNotOver => StatusCode::CONFLICT,
             ApiError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

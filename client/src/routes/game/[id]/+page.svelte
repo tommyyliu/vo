@@ -313,7 +313,11 @@
 				</p>
 			{/each}
 			{#if result}
-				<p><strong>{resultText(result, toMove)}</strong> <a href="/">Play again</a></p>
+				<p><strong>{resultText(result, toMove)}</strong></p>
+				<div class="actions">
+					<a class="button primary" href="/analysis?game={gameId}">Review</a>
+					<a class="button" href="/">Play again</a>
+				</div>
 			{:else}
 				<p>
 					{#if players.you === toMove}Your move{:else if players.you}Waiting for {who(toMove)}{:else}{who(toMove)} to play{/if}{#if position.passes > 0}, after {who(other)} passed{/if}.

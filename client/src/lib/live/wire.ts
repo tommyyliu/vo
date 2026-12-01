@@ -10,6 +10,7 @@ export type { ColorChoice } from "./bindings/ColorChoice";
 export type { EndedBy } from "./bindings/EndedBy";
 export type { FromBrowser } from "./bindings/FromBrowser";
 export type { FromPlay } from "./bindings/FromPlay";
+export type { GameRecord } from "./bindings/GameRecord";
 export type { GameResult } from "./bindings/GameResult";
 export type { LobbyRefusal } from "./bindings/LobbyRefusal";
 export type { Move } from "./bindings/Move";

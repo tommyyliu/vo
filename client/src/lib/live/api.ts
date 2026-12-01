@@ -1,4 +1,4 @@
-// Calls to this site's API: server/src/auth.rs and server/src/challenges.rs. When it says no, it says
+// Calls to this site's API: server/src/auth.rs, server/src/challenges.rs and server/src/games.rs. When it says no, it says
 // why as a kind (server/src/errors.rs), and this puts the kind into words, as the pages do for the
 // refusals that come over sockets.
 
@@ -20,6 +20,8 @@ export const API_ERRORS: Record<ApiError, string> = {
   cancelled: "This challenge was cancelled.",
   notWaiting: "They aren't waiting right now. The link works again once they reopen it.",
   notCancellable: "This challenge can't be cancelled now.",
+  noSuchGame: "There's no such game.",
+  gameNotOver: "This game is still being played. It can be reviewed once it's over.",
   internal: "Something went wrong on the server. Try again.",
 };
 
