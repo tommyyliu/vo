@@ -1,0 +1,194 @@
+// A game as a page follows it, with its socket, clock and rules stood in for (the rules by
+// ../board/standInRules.ts): what it sends, and what it does with what it hears. See
+// ./liveGame.svelte.ts.
+
+import { describe, expect, it } from "vitest";
+import type { Aim } from "../board/model";
+import { emptyPosition, isStep, type Move, type Position } from "../board/rules";
+import { standInRules } from "../board/standInRules";
+import { LiveGame, REFUSED } from "./liveGame.svelte";
+import type { LiveHandlers, LiveSocket } from "./socket";
+import type { Clocks, FromBrowser, Presence, ToBrowser } from "./wire";
+
+type GameMessage = Extract<ToBrowser, { type: "game" }>;
+
+const rules = standInRules();
+const RADIUS = 1 / 18;
+const KOMI = 0.09;
+const CENTRE: Move = { kind: "place", x: 0.5, y: 0.5 };
+const CORNER: Move = { kind: "place", x: 0.2, y: 0.2 };
+const CLOCKS: Clocks = { blackMs: 600_000, whiteMs: 600_000, running: null };
+const BOTH_HERE: Presence = { blackAwayMs: null, whiteAwayMs: null, claimable: null };
+
+/** The position after these moves, from an empty board. */
+function after(moves: Move[]): Position {
+  let position = emptyPosition(RADIUS, KOMI);
+  for (const move of moves) {
+    const step = rules.play(position, move);
+    if (!isStep(step)) throw new Error("a test's moves are legal");
+    position = step.after;
+  }
+  return position;
+}
+
+/** The game as the server sends it, with these moves played, to Black's page unless told otherwise. */
+function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser {
+  return {
+    type: "game",
+    black: { name: "Odd Otter", guest: true },
+    white: { name: "Bold Bee", guest: true },
+    size: 9,
+    radius: RADIUS,
+    komi: KOMI,
+    you: "B",
+    first: 0,
+    moves,
+    fingerprint: rules.fingerprint(after(moves)),
+    result: null,
+    clocks: CLOCKS,
+    presence: BOTH_HERE,
+    rematch: null,
+    ...more,
+  };
+}
+
+/** A game whose socket is a stand-in, which records what it sends and lets the test be the server. */
+function gameFor() {
+  const sent: FromBrowser[] = [];
+  const started: number[] = [];
+  let asked = 0;
+  let handlers!: LiveHandlers<ToBrowser>;
+  let clock = 1000;
+  const game = new LiveGame(7, rules, {
+    rematchStarted: (rematch) => started.push(rematch),
+    rematchAsked: () => asked++,
+    clock: () => clock,
+    openSocket: <In, Out>(_path: string, given: LiveHandlers<In>): LiveSocket<Out> => {
+      handlers = given as LiveHandlers<ToBrowser>;
+      return { send: (message) => sent.push(message as FromBrowser), close: () => {} };
+    },
+  });
+  game.connect();
+  const open = (): void => handlers.onopen!();
+  const hear = (message: ToBrowser): void => handlers.onmessage(message);
+  const tick = (ms: number): void => void (clock += ms);
+  return { game, sent, started, asked: () => asked, open, hear, tick, now: () => clock };
+}
+
+describe("LiveGame", () => {
+  it("asks for the whole game on connecting, and takes it in", () => {
+    const t = gameFor();
+    t.open();
+    expect(t.sent).toEqual([{ type: "join", rules: rules.version, seen: 0 }]);
+    t.hear(gameMessage([]));
+    expect(t.game.players?.you).toBe("B");
+    expect(t.game.myMove).toBe(true);
+  });
+
+  it("sends a move with its number, and keeps it as sent until the server plays it", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([]));
+    // Of an aim, a game uses only where the stone goes.
+    const aimed = { at: { x: 0.5, y: 0.5 } } as Aim;
+    t.game.place(aimed);
+    expect(t.sent.at(-1)).toEqual({ type: "move", number: 1, move: CENTRE });
+    expect(t.game.sent).toBe(aimed);
+    expect(t.game.myMove).toBe(false);
+
+    t.hear({ type: "moved", number: 1, move: CENTRE, fingerprint: rules.fingerprint(after([CENTRE])), clocks: CLOCKS });
+    expect(t.game.played).toBe(1);
+    expect(t.game.sent).toBeNull();
+    expect(t.game.position?.toMove).toBe("W");
+  });
+
+  it("asks for only the moves it lacks on reconnecting", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE]));
+    t.open();
+    expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 1 });
+  });
+
+  it("starts over on a move out of order, or a board that differs from the server's", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE]));
+    t.hear({ type: "moved", number: 3, move: CORNER, fingerprint: "", clocks: CLOCKS });
+    expect(t.game.board).toBeNull();
+    expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 0 });
+
+    t.hear(gameMessage([CENTRE]));
+    t.hear({ type: "moved", number: 2, move: CORNER, fingerprint: "0000000000000000", clocks: CLOCKS });
+    expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 0 });
+  });
+
+  it("stops when the whole game, from the start, still disagrees with the server", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE], { fingerprint: "0000000000000000" }));
+    expect(t.game.stopped).toEqual({ text: "This board disagrees with the server's.", reload: true });
+  });
+
+  it("says why the server refused, and catches up when it was behind", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([]));
+    t.game.pass();
+    t.hear({ type: "refused", reason: "notSaved" });
+    expect(t.game.notice).toEqual({ text: REFUSED.notSaved });
+    expect(t.game.sent).toBeNull();
+    t.hear({ type: "refused", reason: "outOfDate" });
+    expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 0 });
+  });
+
+  it("counts the running clock down from when it was told, and a player's time away up", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE, CORNER], { clocks: { ...CLOCKS, running: "B" } }));
+    t.tick(1500);
+    expect(t.game.timeLeft("B", t.now())).toBe(598_500);
+    expect(t.game.timeLeft("W", t.now())).toBe(600_000);
+
+    t.hear({ type: "presence", presence: { blackAwayMs: null, whiteAwayMs: 4000, claimable: null } });
+    t.tick(2000);
+    expect(t.game.awayFor("W", t.now())).toBe(6000);
+    expect(t.game.awayFor("B", t.now())).toBeNull();
+  });
+
+  it("takes the end of the game, after which it isn't anyone's move", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([]));
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "W", margin: null }, clocks: CLOCKS });
+    expect(t.game.result?.winner).toBe("W");
+    expect(t.game.myMove).toBe(false);
+  });
+
+  it("tells its player of a rematch asked for, and goes to one started", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([], { result: { endedBy: "time", winner: "W", margin: null } }));
+    t.hear({ type: "rematch", rematch: { state: "asked", by: "B" } });
+    expect(t.asked()).toBe(0);
+    t.hear({ type: "rematch", rematch: { state: "asked", by: "W" } });
+    expect(t.asked()).toBe(1);
+    t.hear({ type: "rematch", rematch: { state: "started", game: 8 } });
+    expect(t.started).toEqual([8]);
+  });
+
+  it("goes nowhere for a rematch that started while it was away, or one it's only watching", () => {
+    const started = { state: "started", game: 8 } as const;
+    const returning = gameFor();
+    returning.open();
+    returning.hear(gameMessage([], { rematch: started }));
+    expect(returning.game.rematch).toEqual(started);
+    expect(returning.started).toEqual([]);
+
+    const watching = gameFor();
+    watching.open();
+    watching.hear(gameMessage([], { you: null }));
+    watching.hear({ type: "rematch", rematch: started });
+    expect(watching.started).toEqual([]);
+  });
+});

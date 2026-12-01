@@ -145,6 +145,21 @@ export async function host(page, link) {
   await page.getByText("Waiting for your friend").waitFor();
 }
 
+/** A game by link between two new guests, Black's maker, with both on the game's page and Black to move. */
+export async function guestGame() {
+  const black = await newPage("black"), white = await newPage("white");
+  await black.goto(`${SITE}/`);
+  await white.goto(`${SITE}/`);
+  const blackName = (await becomeGuest(black)).me.name, whiteName = (await becomeGuest(white)).me.name;
+  const { id } = JSON.parse((await api(black, "POST", "/challenges", { size: 9, color: "B" })).text);
+  await host(black, id);
+  const { game } = JSON.parse((await api(white, "POST", `/challenges/${id}/accept`)).text);
+  await black.goto(`${SITE}/game/${game}`);
+  await white.goto(`${SITE}/game/${game}`);
+  await black.getByText("Your move").waitFor();
+  return { black, white, game, blackName, whiteName };
+}
+
 /** Asks ./run.mjs to restart the server, and waits until it's back up. */
 export function restartServer() {
   if (!process.send) throw new Error("only ./run.mjs can restart the server");

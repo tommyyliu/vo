@@ -3,10 +3,12 @@ import type { Clocks } from "./Clocks";
 import type { GameResult } from "./GameResult";
 import type { Move } from "./Move";
 import type { PlayerName } from "./PlayerName";
+import type { Presence } from "./Presence";
 import type { Refusal } from "./Refusal";
+import type { Rematch } from "./Rematch";
 import type { Side } from "./Side";
 
 /**
  * To a tab on a game's page.
  */
-export type ToBrowser = { "type": "game", black: PlayerName, white: PlayerName, size: number, radius: number, komi: number, you: Side | null, first: number, moves: Array<Move>, fingerprint: string, result: GameResult | null, clocks: Clocks, } | { "type": "moved", number: number, move: Move, fingerprint: string, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };
+export type ToBrowser = { "type": "game", black: PlayerName, white: PlayerName, size: number, radius: number, komi: number, you: Side | null, first: number, moves: Array<Move>, fingerprint: string, result: GameResult | null, clocks: Clocks, presence: Presence, rematch: Rematch | null, } | { "type": "moved", number: number, move: Move, fingerprint: string, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };

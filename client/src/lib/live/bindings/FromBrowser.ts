@@ -4,4 +4,4 @@ import type { Move } from "./Move";
 /**
  * From a tab on a game's page, over `/ws/game/<id>`.
  */
-export type FromBrowser = { "type": "join", rules: string, seen: number, } | { "type": "move", number: number, move: Move, } | { "type": "resign" };
+export type FromBrowser = { "type": "join", rules: string, seen: number, } | { "type": "move", number: number, move: Move, } | { "type": "resign" } | { "type": "claimWin" } | { "type": "rematch" } | { "type": "noRematch" };

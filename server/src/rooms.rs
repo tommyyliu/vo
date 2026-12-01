@@ -15,10 +15,20 @@
 //! time: a move counts when it gets here, and a clock that runs out here has run out. Every tab is
 //! told both clocks, and whose is running, with every move, and counts that one down itself.
 //!
-//! A game ends one of five ways, each saved before anyone hears of it: its last pass is saved
-//! with its result (`play`); a resignation, a game called off, and a clock run out are saved by
-//! `finish`; and a game interrupted by a restart is ended in the database before any room opens
-//! (`games::interrupt_unfinished`).
+//! The room knows which players have the game open (`attendance`). A player whose last tab leaves
+//! is away, and every tab is told how long; their clock keeps running. Once both first moves are
+//! made, a player left alone for `CLAIM_AFTER` may claim the win, and the room says when they
+//! may: it keeps that time as it keeps the clocks.
+//!
+//! A game ends one of six ways, each saved before anyone hears of it: its last pass is saved
+//! with its result (`play`); a resignation, a game called off, a clock run out and a win claimed
+//! from an absent player are saved by `finish`; and a game interrupted by a restart is ended in
+//! the database before any room opens (`games::interrupt_unfinished`).
+//!
+//! Once it's over, either player may ask for a rematch, and the other may agree: the same board,
+//! colours swapped. The asking lives in the room alone, since it only matters while both are here.
+
+mod attendance;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as SyncMutex};
@@ -38,10 +48,14 @@ use crate::auth;
 use crate::errors::internal;
 use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
 use crate::sockets::{self, Connection};
-use crate::wire::{Clocks, FromBrowser, Refusal, ToBrowser};
+use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, ToBrowser};
+use attendance::Attendance;
 
 /// How long each side has to make its first move before the game is called off.
 const FIRST_MOVE: Duration = Duration::from_secs(20);
+
+/// How long a player must be away from a game being played before the other may claim the win.
+const CLAIM_AFTER: Duration = Duration::from_secs(60);
 
 /// How soon to try again to end a game whose time ran out, when its result couldn't be saved.
 const RETRY_SAVE: Duration = Duration::from_secs(1);
@@ -73,7 +87,8 @@ impl Rooms {
 /// Opens the room of a game that has just started, and keeps its time until it ends: it's called
 /// off if a side doesn't make its first move in time (Black within `FIRST_MOVE` of the start,
 /// White within `FIRST_MOVE` of Black's first move), which frees a player whose opponent never
-/// arrives, and it's lost by whoever's clock runs out.
+/// arrives, and it's lost by whoever's clock runs out. A player left alone is told as soon as
+/// they may claim the win.
 pub async fn keep_time(app: &App, game: i64) {
     let room = match app.rooms.open(&app.db, game).await {
         Ok(Some(room)) => room,
@@ -90,19 +105,17 @@ pub async fn keep_time(app: &App, game: i64) {
             let (wait, deadline_moved) = {
                 let mut room = room.lock().await;
                 let now = Instant::now();
-                match room.deadline_in(now) {
-                    None => return,
-                    Some(wait) if wait.is_zero() => {
-                        if room.out_of_time(&db, now).await {
-                            return;
-                        }
-                        // Not saved: tried again shortly, so the game doesn't stay open at zero.
-                        (RETRY_SAVE, room.deadline_moved.clone())
-                    }
-                    Some(wait) => (wait, room.deadline_moved.clone()),
-                }
+                let wait = match room.next_wait(now) {
+                    Wait::Over => return,
+                    Wait::OutOfTime if room.out_of_time(&db, now).await => return,
+                    // Not saved: tried again shortly, so the game doesn't stay open at zero.
+                    Wait::OutOfTime => RETRY_SAVE,
+                    Wait::For(wait) => wait,
+                };
+                (wait, room.deadline_moved.clone())
             };
-            // A move gives the other side the turn, whose deadline may come sooner.
+            // A move gives the other side the turn, whose deadline may come sooner, and a player
+            // leaving or coming back starts or ends the wait to claim the win.
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 () = deadline_moved.notified() => {}
@@ -144,13 +157,32 @@ async fn serve(app: App, game: i64, player: Option<i64>, mut socket: WebSocket) 
     while let Some(text) = tab.next_text().await {
         // Anything else isn't from a page of ours, and is ignored.
         if let Ok(message) = serde_json::from_str::<FromBrowser>(&text) {
-            room.lock()
-                .await
-                .handle(&app.db, &me, player, message)
-                .await;
+            room.lock().await.handle(&app, &me, player, message).await;
         }
     }
-    room.lock().await.leave(me.id);
+    room.lock().await.leave(me.id, player, Instant::now());
+}
+
+/// What keeping a game's time comes to at a moment: see `Room::next_wait`.
+#[derive(Debug, PartialEq, Eq)]
+enum Wait {
+    /// The game is over, so there's no more time to keep.
+    Over,
+    /// The side to move is out of time: the game is to be ended.
+    OutOfTime,
+    /// Nothing falls due for this long.
+    For(Duration),
+}
+
+/// What a player asking for a rematch does.
+#[derive(Debug, PartialEq, Eq)]
+enum Asking {
+    /// Asks the other player.
+    Ask,
+    /// Agrees to what the other player asked for, so the rematch starts.
+    Agree,
+    /// Nothing: they've asked already, or it has started.
+    Nothing,
 }
 
 pub struct Room {
@@ -160,13 +192,18 @@ pub struct Room {
     /// The move from which the rules no longer replay the game as it was played, if they don't.
     /// Such a game can't be shown, or played on.
     unreadable_from: Option<usize>,
-    /// The tabs that have joined, playing or watching.
-    connections: Vec<Connection>,
+    /// Every tab that has joined, playing or watching, and who's away.
+    attendance: Attendance,
+    /// The side tabs were last told may claim the win, so they're told again when that changes.
+    claim_told: Option<Side>,
+    /// The rematch, once one is asked for.
+    rematch: Option<Rematch>,
     /// When the side to move got the turn.
     turn_started: Instant,
     /// Each side's time left when the turn started, or when the game ended.
     left: TimeLeft,
-    /// Told when the side to move's deadline may have changed: a move, or the game's end.
+    /// Told when a deadline may have changed: a move, a player leaving or coming back, or the
+    /// game's end.
     deadline_moved: Arc<Notify>,
 }
 
@@ -201,7 +238,9 @@ impl Room {
             game,
             position,
             unreadable_from,
-            connections: Vec::new(),
+            attendance: Attendance::new(Instant::now()),
+            claim_told: None,
+            rematch: None,
             turn_started: Instant::now(),
             deadline_moved: Arc::new(Notify::new()),
         }
@@ -211,11 +250,12 @@ impl Room {
     /// signed in there).
     async fn handle(
         &mut self,
-        db: &PgPool,
+        app: &App,
         me: &Connection,
         player: Option<i64>,
         message: FromBrowser,
     ) {
+        let db = &app.db;
         let done = match message {
             FromBrowser::Join { rules, seen } => {
                 self.join(me, player, &rules, seen);
@@ -223,6 +263,9 @@ impl Room {
             }
             FromBrowser::Move { number, chosen } => self.play(db, player, number, chosen).await,
             FromBrowser::Resign => self.resign(db, player).await,
+            FromBrowser::ClaimWin => self.claim_win(db, player).await,
+            FromBrowser::Rematch => self.ask_rematch(app, player).await,
+            FromBrowser::NoRematch => self.no_rematch(player),
         };
         if let Err(reason) = done {
             me.send(&ToBrowser::Refused { reason });
@@ -241,13 +284,9 @@ impl Room {
             me.send(&ToBrowser::Unreadable { from });
             return;
         }
-        if !self
-            .connections
-            .iter()
-            .any(|connection| connection.id == me.id)
-        {
-            self.connections.push(me.clone());
-        }
+        let now = Instant::now();
+        // A player coming back is here again before they're sent the game.
+        let back = self.attendance.join(me, self.game.side_of(player));
         // A tab claiming more moves than there are is confused; it starts over.
         let first = if seen <= self.game.moves.len() {
             seen
@@ -269,7 +308,14 @@ impl Room {
             fingerprint: fingerprint(&self.position),
             result: self.game.result.clone(),
             clocks: self.clocks(),
+            presence: self.presence(now),
+            rematch: self.rematch,
         });
+        // The others are told; this tab has it in the game it was just sent.
+        if back {
+            self.tell_presence(now, Some(me.id));
+            self.deadline_moved.notify_one();
+        }
     }
 
     /// Plays `player`'s move as move `number`, if it's theirs to play and the rules allow it.
@@ -357,6 +403,82 @@ impl Room {
             margin: None,
         };
         self.finish(db, resigned, now).await
+    }
+
+    /// Ends the game with `player`'s claim of the win, their opponent having left it.
+    async fn claim_win(&mut self, db: &PgPool, player: Option<i64>) -> Result<(), Refusal> {
+        let now = Instant::now();
+        self.unless_out_of_time(db, now).await?;
+        let side = self.may_act(player)?;
+        if self.claimable(now) != Some(side) {
+            return Err(Refusal::NotClaimable);
+        }
+        let claimed = GameResult {
+            ended_by: EndedBy::Abandonment,
+            winner: Some(side),
+            margin: None,
+        };
+        self.finish(db, claimed, now).await
+    }
+
+    /// Asks for a rematch for `player`, or agrees to the one their opponent asked for, which
+    /// starts it.
+    async fn ask_rematch(&mut self, app: &App, player: Option<i64>) -> Result<(), Refusal> {
+        let side = self.may_rematch(player)?;
+        match self.asking(side) {
+            Asking::Nothing => return Ok(()),
+            Asking::Ask => self.rematch = Some(Rematch::Asked { by: side }),
+            Asking::Agree => {
+                let game = self.start_rematch(app).await?;
+                self.rematch = Some(Rematch::Started { game });
+            }
+        }
+        self.broadcast(&ToBrowser::Rematch {
+            rematch: self.rematch,
+        });
+        Ok(())
+    }
+
+    /// What `side` asking for a rematch does now.
+    fn asking(&self, side: Side) -> Asking {
+        match self.rematch {
+            None => Asking::Ask,
+            Some(Rematch::Asked { by }) if by != side => Asking::Agree,
+            Some(_) => Asking::Nothing,
+        }
+    }
+
+    /// Starts the rematch: the same players on the same board and clock, colours swapped.
+    async fn start_rematch(&self, app: &App) -> Result<i64, Refusal> {
+        let (black, white) = (self.game.white.id, self.game.black.id);
+        let game = games::create(&app.db, black, white, self.game.size, self.game.clock)
+            .await
+            .map_err(|error| {
+                tracing::error!(game = self.game.id, %error, "couldn't start a rematch");
+                Refusal::NotSaved
+            })?;
+        keep_time(app, game).await;
+        Ok(game)
+    }
+
+    /// Declines the rematch `player`'s opponent asked for, or takes back their own asking.
+    fn no_rematch(&mut self, player: Option<i64>) -> Result<(), Refusal> {
+        self.may_rematch(player)?;
+        if matches!(self.rematch, Some(Rematch::Asked { .. })) {
+            self.rematch = None;
+            self.broadcast(&ToBrowser::Rematch { rematch: None });
+        }
+        Ok(())
+    }
+
+    /// The side `player` plays, if they may ask for a rematch: they play in this game, and it's
+    /// over.
+    fn may_rematch(&self, player: Option<i64>) -> Result<Side, Refusal> {
+        let side = self.game.side_of(player).ok_or(Refusal::Watching)?;
+        if self.going_on() {
+            return Err(Refusal::NotOver);
+        }
+        Ok(side)
     }
 
     /// Ends the game if the side to move has run out of time by `now`, as `out_of_time` does,
@@ -477,24 +599,96 @@ impl Room {
     /// Both clocks as they stand, for a tab.
     fn clocks(&self) -> Clocks {
         let left = self.time_left_at(Instant::now());
-        let millis = |side| u32::try_from(left.of(side).as_millis()).unwrap_or(u32::MAX);
         Clocks {
-            black_ms: millis(Side::B),
-            white_ms: millis(Side::W),
+            black_ms: millis(left.of(Side::B)),
+            white_ms: millis(left.of(Side::W)),
             running: self.running(),
         }
     }
 
-    /// Sends a message to every tab in the room, and forgets the tabs that have gone.
-    fn broadcast(&mut self, message: &ToBrowser) {
-        let json = sockets::to_json(message);
-        self.connections
-            .retain(|connection| connection.send_json(json.clone()));
+    /// The side left alone in the game, and for how long by `now`: the one player with a tab
+    /// on it, while the game goes on and both first moves are made. Before then, an absent player
+    /// is seen to by the first-move deadline instead.
+    fn left_alone(&self, now: Instant) -> Option<(Side, Duration)> {
+        self.running()?;
+        self.attendance.alone(now)
     }
 
-    fn leave(&mut self, id: u64) {
-        self.connections.retain(|connection| connection.id != id);
+    /// The side that may claim the win at `now`: one left alone for `CLAIM_AFTER`.
+    fn claimable(&self, now: Instant) -> Option<Side> {
+        self.left_alone(now)
+            .filter(|&(_, alone)| alone >= CLAIM_AFTER)
+            .map(|(side, _)| side)
     }
+
+    /// How long from `now` until the side left alone may claim the win. None when nobody is
+    /// waiting for that.
+    fn until_claimable(&self, now: Instant) -> Option<Duration> {
+        self.left_alone(now)
+            .map(|(_, alone)| CLAIM_AFTER.saturating_sub(alone))
+            .filter(|until| !until.is_zero())
+    }
+
+    /// Who has the game open, as it stands at `now`, for a tab.
+    fn presence(&self, now: Instant) -> Presence {
+        let away = |side| self.attendance.away_for(side, now).map(millis);
+        Presence {
+            black_away_ms: away(Side::B),
+            white_away_ms: away(Side::W),
+            claimable: self.claimable(now),
+        }
+    }
+
+    /// What keeping the game's time comes to at `now`: the game is over, or its side to move is
+    /// out of time, or else how long until something falls due. A claim that has fallen due is
+    /// told to every tab here, as it does.
+    fn next_wait(&mut self, now: Instant) -> Wait {
+        let Some(deadline) = self.deadline_in(now) else {
+            return Wait::Over;
+        };
+        if deadline.is_zero() {
+            return Wait::OutOfTime;
+        }
+        if self.claimable(now) != self.claim_told {
+            self.tell_presence(now, None);
+        }
+        let claim = self.until_claimable(now);
+        Wait::For(claim.map_or(deadline, |claim| claim.min(deadline)))
+    }
+
+    /// Tells every tab but `except`, if one is named, who has the game open, and who may claim the
+    /// win, at `now`.
+    fn tell_presence(&mut self, now: Instant, except: Option<u64>) {
+        self.claim_told = self.claimable(now);
+        let presence = self.presence(now);
+        self.broadcast_except(&ToBrowser::Presence { presence }, except);
+    }
+
+    /// Sends a message to every tab in the room, and forgets the tabs that have gone.
+    fn broadcast(&mut self, message: &ToBrowser) {
+        self.broadcast_except(message, None);
+    }
+
+    /// Sends a message to every tab in the room but `except`, if one is named, and forgets the
+    /// tabs that have gone.
+    fn broadcast_except(&mut self, message: &ToBrowser, except: Option<u64>) {
+        self.attendance.send_all(&sockets::to_json(message), except);
+    }
+
+    /// The tab `id`, whose player is `player`, has gone at `now`. If it was their last, they're
+    /// away, and every tab is told.
+    fn leave(&mut self, id: u64, player: Option<i64>, now: Instant) {
+        if self.attendance.leave(id, self.game.side_of(player), now) {
+            self.tell_presence(now, None);
+            self.deadline_moved.notify_one();
+        }
+    }
+}
+
+/// A duration in whole milliseconds, for a tab: a game's times are far below `u32::MAX`, which is
+/// over seven weeks.
+fn millis(duration: Duration) -> u32 {
+    u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
 }
 
 /// A game's board before any move.
@@ -526,11 +720,13 @@ mod tests {
 
     use tokio::time::Instant;
 
-    use super::{FIRST_MOVE, Room, apply, fingerprint, starting_position};
+    use super::{
+        Asking, CLAIM_AFTER, FIRST_MOVE, Room, Wait, apply, fingerprint, starting_position,
+    };
     use crate::auth::Player;
     use crate::games::{self, Clock, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
     use crate::sockets::test_connection;
-    use crate::wire::Refusal;
+    use crate::wire::{Refusal, Rematch};
 
     const BLACK: i64 = 1;
     const WHITE: i64 = 2;
@@ -607,7 +803,7 @@ mod tests {
         let said: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
         assert_eq!(said["type"], "unreadable");
         assert_eq!(said["from"], 1);
-        assert!(room.connections.is_empty(), "nobody joins it");
+        assert_eq!(room.attendance.tabs(), 0, "nobody joins it");
         assert_eq!(
             room.check_move(Some(WHITE), 2, CORNER).err(),
             Some(Refusal::GameOver)
@@ -804,5 +1000,144 @@ mod tests {
         room.join(&tab, None, "other rules", 0);
         let stale: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
         assert_eq!(stale["type"], "reload");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_player_left_alone_for_a_minute_may_claim_the_win() {
+        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let (black, _) = test_connection();
+        let (white, _) = test_connection();
+        let (watcher, _) = test_connection();
+        room.join(&black, Some(BLACK), rules::VERSION, 2);
+        room.join(&white, Some(WHITE), rules::VERSION, 2);
+        room.join(&watcher, None, rules::VERSION, 2);
+        room.leave(watcher.id, None, Instant::now());
+        assert_eq!(room.until_claimable(Instant::now()), None, "both are here");
+
+        room.leave(white.id, Some(WHITE), Instant::now());
+        assert_eq!(room.until_claimable(Instant::now()), Some(CLAIM_AFTER));
+        tokio::time::advance(CLAIM_AFTER - SECOND).await;
+        assert_eq!(room.claimable(Instant::now()), None, "not yet");
+        assert_eq!(room.until_claimable(Instant::now()), Some(SECOND));
+        tokio::time::advance(SECOND).await;
+        let now = Instant::now();
+        assert_eq!(room.claimable(now), Some(Side::B));
+        assert_eq!(room.until_claimable(now), None, "nothing more to wait for");
+        let presence = room.presence(now);
+        assert_eq!(presence.black_away_ms, None);
+        assert_eq!(presence.white_away_ms, Some(60_000));
+
+        room.join(&white, Some(WHITE), rules::VERSION, 2);
+        assert_eq!(room.claimable(Instant::now()), None, "White came back");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_may_claim_before_both_first_moves_nor_when_both_are_away() {
+        // White never came: the first-move deadline calls it off instead.
+        let mut one_move = Room::new(game(&[CENTRE]));
+        let (black, _) = test_connection();
+        one_move.join(&black, Some(BLACK), rules::VERSION, 1);
+        tokio::time::advance(2 * CLAIM_AFTER).await;
+        assert_eq!(one_move.claimable(Instant::now()), None);
+
+        let nobody = Room::new(game(&[CENTRE, CORNER]));
+        tokio::time::advance(2 * CLAIM_AFTER).await;
+        assert_eq!(nobody.claimable(Instant::now()), None);
+    }
+
+    #[test]
+    fn a_rematch_one_side_asks_for_starts_when_the_other_agrees() {
+        let mut room = Room::new(game(&[CENTRE]));
+        assert_eq!(room.asking(Side::B), Asking::Ask);
+        room.rematch = Some(Rematch::Asked { by: Side::B });
+        assert_eq!(room.asking(Side::B), Asking::Nothing, "asked already");
+        assert_eq!(room.asking(Side::W), Asking::Agree);
+        room.rematch = Some(Rematch::Started { game: 8 });
+        assert_eq!(room.asking(Side::W), Asking::Nothing, "started already");
+    }
+
+    #[test]
+    fn a_rematch_is_for_the_players_once_the_game_is_over_and_can_be_declined() {
+        let mut room = Room::new(game(&[CENTRE]));
+        assert_eq!(room.may_rematch(Some(BLACK)).err(), Some(Refusal::NotOver));
+        room.game.result = Some(GameResult {
+            ended_by: EndedBy::Resignation,
+            winner: Some(Side::B),
+            margin: None,
+        });
+        assert_eq!(room.may_rematch(None).err(), Some(Refusal::Watching));
+        assert_eq!(room.may_rematch(Some(WHITE)), Ok(Side::W));
+
+        room.rematch = Some(Rematch::Asked { by: Side::B });
+        assert_eq!(room.no_rematch(Some(WHITE)), Ok(()));
+        assert_eq!(room.rematch, None);
+    }
+
+    /// Every message a tab has been sent since last asked, each as JSON.
+    fn heard(sent: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<Value> {
+        std::iter::from_fn(|| sent.try_recv().ok())
+            .map(|text| serde_json::from_str(&text).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_player_arriving_is_told_to_the_others_and_not_back_to_them() {
+        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let (black, mut told_black) = test_connection();
+        let (white, mut told_white) = test_connection();
+        room.join(&black, Some(BLACK), rules::VERSION, 2);
+        room.join(&white, Some(WHITE), rules::VERSION, 2);
+        let to_white: Vec<_> = heard(&mut told_white)
+            .into_iter()
+            .map(|m| m["type"].clone())
+            .collect();
+        assert_eq!(to_white, ["game"]);
+        let to_black = heard(&mut told_black);
+        assert_eq!(to_black.last().unwrap()["type"], "presence");
+        assert_eq!(
+            to_black.last().unwrap()["presence"]["whiteAwayMs"],
+            Value::Null
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeping_time_tells_a_claim_as_it_falls_due_and_waits_for_it() {
+        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let (black, mut told_black) = test_connection();
+        let (white, _) = test_connection();
+        room.join(&black, Some(BLACK), rules::VERSION, 2);
+        room.join(&white, Some(WHITE), rules::VERSION, 2);
+        room.leave(white.id, Some(WHITE), Instant::now());
+        heard(&mut told_black);
+        assert_eq!(
+            room.next_wait(Instant::now()),
+            Wait::For(CLAIM_AFTER),
+            "the claim comes before Black's clock runs out"
+        );
+
+        tokio::time::advance(CLAIM_AFTER).await;
+        assert_eq!(
+            room.next_wait(Instant::now()),
+            Wait::For(BASE - CLAIM_AFTER),
+            "then Black's clock"
+        );
+        let told = heard(&mut told_black);
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0]["presence"]["claimable"], "B");
+        room.next_wait(Instant::now());
+        assert!(heard(&mut told_black).is_empty(), "told once");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keeping_time_ends_with_the_game_or_the_clock() {
+        let mut overdue = Room::new(game(&[CENTRE, CORNER]));
+        tokio::time::advance(BASE).await;
+        assert_eq!(overdue.next_wait(Instant::now()), Wait::OutOfTime);
+        overdue.game.result = Some(GameResult {
+            ended_by: EndedBy::Time,
+            winner: Some(Side::W),
+            margin: None,
+        });
+        assert_eq!(overdue.next_wait(Instant::now()), Wait::Over);
     }
 }

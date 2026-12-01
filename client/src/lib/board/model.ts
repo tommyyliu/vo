@@ -1,7 +1,7 @@
 // The board model: everything paint reads, reshaped from the rules door's output.
 // It decides nothing; an aim asks the rules what a move would do.
 
-import { isStep, type Analysis, type Color, type PlayedMove, type Point, type Position, type Rules, type Stone, type Step } from "./rules";
+import { isStep, type Analysis, type Board, type Color, type PlayedMove, type Point, type Position, type Rules, type Stone, type Step } from "./rules";
 import type { AimMarks, BoardScene } from "./scene";
 import { settledLoops, type Loop } from "./settled";
 
@@ -64,7 +64,7 @@ export function frontSegments(position: Position, analysis: Analysis) {
   return out;
 }
 
-export function boardModel(source: Step | { readonly position: Position; readonly analysis: Analysis }): BoardModel {
+export function boardModel(source: Board): BoardModel {
   const isStep = "after" in source;
   const position = isStep ? source.after : source.position;
   const analysis = source.analysis;

@@ -1,0 +1,276 @@
+// A game being played between two people on different devices, as one page follows it: its
+// socket, and what comes over it. The server referees: a move goes to it, and the board moves
+// only when the server sends the move back, checked against the server's fingerprint of the
+// position each time. The server keeps the time too: with each move it says how long each side
+// has left, and the page counts the running clock down from there. It says who has the game open,
+// and when the one still here may claim the win from one who left. Once the game is over, either
+// player may ask for a rematch.
+//
+// Kept apart from the game's page, which only shows it, so it can be tested without a page: the
+// socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the board
+// as the rules left it; drawing it is the page's.
+
+import type { Aim } from "../board/model";
+import { emptyPosition, isStep, positionOf, type Board, type Color, type Move, type Position, type Rules } from "../board/rules";
+import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
+import type { Clocks, FromBrowser, GameResult, PlayerName, Presence, Refusal, Rematch, ToBrowser } from "./wire";
+
+type GameMessage = Extract<ToBrowser, { type: "game" }>;
+type MovedMessage = Extract<ToBrowser, { type: "moved" }>;
+
+/** Why the server didn't do what this page sent, in words. */
+export const REFUSED: Record<Refusal, string> = {
+  gameOver: "The game is over.",
+  watching: "You're watching this game.",
+  notYourMove: "It's not your move.",
+  outOfDate: "Your board was behind. It has caught up.",
+  illegal: "The rules don't allow that move.",
+  notSaved: "The server couldn't save that move. Try again.",
+  notClaimable: "Your opponent is back, or hasn't been away a minute yet.",
+  notOver: "The game isn't over yet.",
+};
+
+export interface LiveGameOptions {
+  /** A rematch of this game has started, with this page's player in it: the page goes to it. */
+  rematchStarted(game: number): void;
+  /** The opponent asked this page's player for a rematch. */
+  rematchAsked?(): void;
+  /** Opens a socket that reconnects by itself; `liveSocket` unless stood in for. */
+  openSocket?: <In, Out>(path: string, handlers: LiveHandlers<In>) => LiveSocket<Out>;
+  /** This page's clock, in milliseconds: `performance.now` unless stood in for. */
+  clock?: () => number;
+}
+
+/** What a game uses of the rules: to play the moves the server sends, and check where they lead. */
+export type GameRules = Pick<Rules, "version" | "analyze" | "play" | "fingerprint">;
+
+/** What the server last said of something that runs on, and when that arrived, by this page's clock. */
+interface Told<T> {
+  readonly told: T;
+  readonly at: number;
+}
+
+export class LiveGame {
+  /** The players, and the side this page plays, or null when it's watching. */
+  players = $state.raw<{ B: PlayerName; W: PlayerName; you: Color | null } | null>(null);
+  /** The board after every move the server has sent. */
+  board = $state.raw<Board | null>(null);
+  /** How many moves `board` has had. */
+  played = $state(0);
+  result = $state.raw<GameResult | null>(null);
+  clocks = $state.raw<Told<Clocks> | null>(null);
+  presence = $state.raw<Told<Presence> | null>(null);
+  rematch = $state.raw<Rematch | null>(null);
+  connected = $state(false);
+  /** Why the page can't go on, when it can't: shown in place of the game. */
+  stopped = $state.raw<{ text: string; reload: boolean } | null>(null);
+  /** What this page sent and the server hasn't answered yet. A placement stays drawn until then. */
+  sent = $state.raw<Aim | "pass" | null>(null);
+  /** Something to tell the player over the board, such as why a move wasn't played. */
+  notice = $state.raw<{ text: string } | null>(null);
+
+  readonly #id: number;
+  readonly #rules: GameRules;
+  readonly #options: LiveGameOptions;
+  readonly #clock: () => number;
+  #socket: LiveSocket<FromBrowser> | null = null;
+
+  constructor(id: number, rules: GameRules, options: LiveGameOptions) {
+    this.#id = id;
+    this.#rules = rules;
+    this.#options = options;
+    this.#clock = options.clock ?? (() => performance.now());
+  }
+
+  /** The position after every move the server has sent. */
+  get position(): Position | null {
+    return this.board && positionOf(this.board);
+  }
+
+  /** Whether this page may move now: it plays the side to move, and nothing it sent is unanswered. */
+  get myMove(): boolean {
+    const you = this.players?.you;
+    return this.connected && !this.result && !this.sent && !!you && this.position?.toMove === you;
+  }
+
+  /** Opens the game's socket. */
+  connect(): void {
+    const open = this.#options.openSocket ?? liveSocket;
+    this.#socket = open<ToBrowser, FromBrowser>(`/ws/game/${this.#id}`, {
+      onopen: () => {
+        this.connected = true;
+        this.#join();
+      },
+      onmessage: (message) => this.#receive(message),
+      ondrop: () => (this.connected = false),
+    });
+  }
+
+  close(): void {
+    this.#socket?.close();
+  }
+
+  /** Tells the player something over the board, such as why a press played nothing. */
+  tell(text: string): void {
+    this.notice = { text };
+  }
+
+  /** Plays the move aimed at, if it's this page's move. */
+  place(aim: Aim): void {
+    if (!this.myMove) return;
+    this.#send({ kind: "place", x: aim.at.x, y: aim.at.y });
+    this.sent = aim;
+  }
+
+  pass(): void {
+    if (!this.myMove) return;
+    this.#send({ kind: "pass" });
+    this.sent = "pass";
+  }
+
+  resign(): void {
+    this.#socket?.send({ type: "resign" });
+  }
+
+  claimWin(): void {
+    this.#socket?.send({ type: "claimWin" });
+  }
+
+  /** Asks for a rematch, or agrees to the one the opponent asked for. */
+  askRematch(): void {
+    this.#socket?.send({ type: "rematch" });
+  }
+
+  /** Declines the rematch the opponent asked for, or takes back this player's asking. */
+  noRematch(): void {
+    this.#socket?.send({ type: "noRematch" });
+  }
+
+  /** A side's time left at `now`, by this page's clock, in milliseconds: as told, less the time since if theirs is running. */
+  timeLeft(side: Color, now: number): number {
+    if (!this.clocks) return 0;
+    const { told, at } = this.clocks;
+    const left = side === "B" ? told.blackMs : told.whiteMs;
+    return told.running === side ? Math.max(0, left - (now - at)) : left;
+  }
+
+  /** How long a player has been away at `now`, by this page's clock, in milliseconds, or null while they have the game open. */
+  awayFor(side: Color, now: number): number | null {
+    if (!this.presence) return null;
+    const { told, at } = this.presence;
+    const away = side === "B" ? told.blackAwayMs : told.whiteAwayMs;
+    return away === null ? null : away + (now - at);
+  }
+
+  /** Asks for the game, saying how many of its moves this page already has. */
+  #join(): void {
+    this.#socket?.send({ type: "join", rules: this.#rules.version, seen: this.board ? this.played : 0 });
+  }
+
+  #send(move: Move): void {
+    this.#socket?.send({ type: "move", number: this.played + 1, move });
+  }
+
+  #receive(message: ToBrowser): void {
+    switch (message.type) {
+      case "game":
+        return this.#start(message);
+      case "moved":
+        return this.#moved(message);
+      case "ended":
+        this.result = message.result;
+        this.clocks = this.#told(message.clocks);
+        return;
+      case "presence":
+        this.presence = this.#told(message.presence);
+        return;
+      case "rematch":
+        return this.#rematchSaid(message.rematch);
+      case "refused":
+        this.sent = null;
+        this.tell(REFUSED[message.reason]);
+        if (message.reason === "outOfDate") this.#startOver();
+        return;
+      case "reload":
+        return this.#stop("This page is out of date: the rules have changed since it was loaded.", true);
+      case "missing":
+        return this.#stop("There's no such game.", false);
+      case "unreadable":
+        return this.#stop(
+          `This game can't be shown: the rules have changed since it was played, and from move ${message.from} they no longer replay it as it went.`,
+          false,
+        );
+    }
+  }
+
+  /** Takes in the game: the players, and the moves this page doesn't have yet. */
+  #start(game: GameMessage): void {
+    this.players = { B: game.black, W: game.white, you: game.you };
+    this.result = game.result;
+    this.clocks = this.#told(game.clocks);
+    this.presence = this.#told(game.presence);
+    // Taken as it stands: a rematch that started while this page was away isn't gone to.
+    this.rematch = game.rematch;
+    this.sent = null; // a move sent before a reconnection is among `game.moves` if it was played
+    const fromScratch = game.first === 0;
+    if (fromScratch) {
+      const position = emptyPosition(game.radius, game.komi);
+      this.board = { position, analysis: this.#rules.analyze(position) };
+      this.played = 0;
+    }
+    if (game.first !== this.played || !game.moves.every((move) => this.#apply(move))) return this.#startOver();
+    if (this.#rules.fingerprint(this.position!) !== game.fingerprint) {
+      // Behind is mended by starting over. A board that differs even then disagrees with the
+      // server's rules, and playing on would only show a game the server isn't refereeing.
+      if (fromScratch) this.#stop("This board disagrees with the server's.", true);
+      else this.#startOver();
+    }
+  }
+
+  /** Takes in a move the server played: this page's own, its opponent's, or one it's watching. */
+  #moved({ number, move, fingerprint, clocks }: MovedMessage): void {
+    this.clocks = this.#told(clocks);
+    // While starting over, the game asked for will include this move.
+    if (!this.board) return;
+    if (number !== this.played + 1 || !this.#apply(move) || this.#rules.fingerprint(this.position!) !== fingerprint) {
+      return this.#startOver();
+    }
+    this.sent = null;
+  }
+
+  /** Plays a move the server played on this board. False if the rules here refuse it. */
+  #apply(move: Move): boolean {
+    if (!this.board) return false;
+    const step = this.#rules.play(positionOf(this.board), move);
+    if (!isStep(step)) return false;
+    this.board = step;
+    this.played += 1;
+    return true;
+  }
+
+  /** Takes in what the server says of the rematch, as it happens. */
+  #rematchSaid(said: Rematch | null): void {
+    this.rematch = said;
+    const you = this.players?.you;
+    if (!you) return;
+    if (said?.state === "started") this.#options.rematchStarted(said.game);
+    else if (said?.state === "asked" && said.by !== you) this.#options.rematchAsked?.();
+  }
+
+  #told<T>(told: T): Told<T> {
+    return { told, at: this.#clock() };
+  }
+
+  /** Forgets the board and asks for the whole game again. */
+  #startOver(): void {
+    this.board = null;
+    this.played = 0;
+    this.sent = null;
+    this.#join();
+  }
+
+  #stop(text: string, reload: boolean): void {
+    this.stopped = { text, reload };
+    this.#socket?.close();
+  }
+}

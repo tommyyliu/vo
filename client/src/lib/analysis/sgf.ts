@@ -115,7 +115,7 @@ export function parse(text: string): SgfNode {
 export interface GameInfo {
   readonly black?: string | undefined;
   readonly white?: string | undefined;
-  /** In SGF's words: "B+0.27", "W+R" (resigned), "B+T" (on time), "0" (a tie), "Void". */
+  /** In SGF's words: "B+0.27", "W+R" (resigned), "B+T" (on time), "B+F" (forfeit), "0" (a tie), "Void". */
   readonly result?: string | undefined;
 }
 
@@ -280,13 +280,16 @@ export function resultForRecord({ endedBy, winner, margin }: GameResult): string
       return `${winner}+R`;
     case "time":
       return `${winner}+T`;
+    // SGF's forfeit: the loser left the game.
+    case "abandonment":
+      return `${winner}+F`;
     case "interrupted":
     case "aborted":
       return "Void";
   }
 }
 
-/** A result in SGF's words, as Vo's own, or null for one Vo has no words for: "Void", "B+F", "?". */
+/** A result in SGF's words, as Vo's own, or null for one Vo has no words for: "Void", "?". */
 export function readResult(text: string): GameResult | null {
   if (text === "0" || text === "Draw") return { endedBy: "passes", winner: null, margin: 0 };
   const match = /^([BW])\+(.+)$/.exec(text);
@@ -295,6 +298,7 @@ export function readResult(text: string): GameResult | null {
   const how = match[2]!;
   if (how === "R" || how === "Resign") return { endedBy: "resignation", winner, margin: null };
   if (how === "T" || how === "Time") return { endedBy: "time", winner, margin: null };
+  if (how === "F" || how === "Forfeit") return { endedBy: "abandonment", winner, margin: null };
   const margin = Number(how);
   return Number.isFinite(margin) ? { endedBy: "passes", winner, margin } : null;
 }

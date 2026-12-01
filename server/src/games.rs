@@ -16,10 +16,23 @@ use crate::App;
 use crate::auth::Player;
 use crate::errors::{ApiError, ApiResult, internal};
 use crate::random;
-use crate::wire::GameRecord;
+use crate::wire::PlayerName;
 
 pub fn routes() -> Router<App> {
     Router::new().route("/games/{id}", get(record))
+}
+
+/// A finished game as a review opens it: who played, on what board, every move, and how it ended.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct GameRecord {
+    pub black: PlayerName,
+    pub white: PlayerName,
+    pub size: i32,
+    pub radius: f64,
+    pub komi: f64,
+    pub moves: Vec<Move>,
+    pub result: GameResult,
 }
 
 /// A finished game's record, for the analysis board. A game still being played has none yet, so
@@ -73,28 +86,31 @@ impl Clock {
     };
 }
 
-/// Each side's time left.
+/// Something each side has one of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TimeLeft {
-    pub black: Duration,
-    pub white: Duration,
+pub struct BySide<T> {
+    pub black: T,
+    pub white: T,
 }
 
-impl TimeLeft {
-    pub fn of(&self, side: Side) -> Duration {
+impl<T: Copy> BySide<T> {
+    pub fn of(&self, side: Side) -> T {
         match side {
             Side::B => self.black,
             Side::W => self.white,
         }
     }
 
-    pub fn set(&mut self, side: Side, left: Duration) {
+    pub fn set(&mut self, side: Side, value: T) {
         match side {
-            Side::B => self.black = left,
-            Side::W => self.white = left,
+            Side::B => self.black = value,
+            Side::W => self.white = value,
         }
     }
 }
+
+/// Each side's time left.
+pub type TimeLeft = BySide<Duration>;
 
 /// A side of the board, written "B" or "W" in the database and on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -209,6 +225,8 @@ pub enum EndedBy {
     Aborted,
     /// A side's clock ran out.
     Time,
+    /// A side left the game, and the other claimed the win.
+    Abandonment,
 }
 
 impl EndedBy {
@@ -219,6 +237,7 @@ impl EndedBy {
             EndedBy::Interrupted => "interrupted",
             EndedBy::Aborted => "aborted",
             EndedBy::Time => "time",
+            EndedBy::Abandonment => "abandonment",
         }
     }
 
@@ -229,6 +248,7 @@ impl EndedBy {
             "interrupted" => Some(EndedBy::Interrupted),
             "aborted" => Some(EndedBy::Aborted),
             "time" => Some(EndedBy::Time),
+            "abandonment" => Some(EndedBy::Abandonment),
             _ => None,
         }
     }

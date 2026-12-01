@@ -29,7 +29,7 @@ export function outcome(result: GameResult, side: Side): string {
   return `${result.winner === side ? "Won" : "Lost"}${how(result)}`;
 }
 
-/** How a win came about, after "won": " by 6.7%", " by resignation", " on time", or nothing when not known. */
+/** How a win came about, after "won": " by 6.7%", " by resignation", " on time", " by abandonment", or nothing when not known. */
 function how({ endedBy, margin }: GameResult): string {
   switch (endedBy) {
     case "passes":
@@ -38,6 +38,8 @@ function how({ endedBy, margin }: GameResult): string {
       return " by resignation";
     case "time":
       return " on time";
+    case "abandonment":
+      return " by abandonment";
     default:
       return "";
   }

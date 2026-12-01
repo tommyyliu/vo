@@ -165,6 +165,7 @@ describe("readResult", () => {
       { endedBy: "passes", winner: null, margin: 0 },
       { endedBy: "resignation", winner: "W", margin: null },
       { endedBy: "time", winner: "B", margin: null },
+      { endedBy: "abandonment", winner: "W", margin: null },
     ] as const) {
       expect(readResult(resultForRecord(result))).toEqual(result);
     }
@@ -173,6 +174,7 @@ describe("readResult", () => {
   it("reads other programs' spellings, and has nothing for what Vo has no words for", () => {
     expect(readResult("W+Resign")).toEqual({ endedBy: "resignation", winner: "W", margin: null });
     expect(readResult("Draw")).toEqual({ endedBy: "passes", winner: null, margin: 0 });
-    for (const text of ["Void", "B+F", "?", "B+", "W+x"]) expect(readResult(text)).toBeNull();
+    expect(readResult("B+Forfeit")).toEqual({ endedBy: "abandonment", winner: "B", margin: null });
+    for (const text of ["Void", "?", "B+", "W+x"]) expect(readResult(text)).toBeNull();
   });
 });

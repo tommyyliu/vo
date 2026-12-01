@@ -21,6 +21,7 @@ describe("ending", () => {
     expect(ending(won("passes", 0.067), NAMES)).toBe("Odd Otter won by 6.7%");
     expect(ending(won("resignation"), NAMES)).toBe("Odd Otter won by resignation");
     expect(ending(won("time"), NAMES)).toBe("Odd Otter won on time");
+    expect(ending(won("abandonment"), NAMES)).toBe("Odd Otter won by abandonment");
     expect(ending(won("passes"), NAMES)).toBe("Odd Otter won");
   });
 

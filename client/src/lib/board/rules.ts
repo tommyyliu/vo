@@ -68,6 +68,14 @@ export interface Step {
   readonly analysis: Analysis;
 }
 
+/** A board as the rules left it: a game's start, or what a move made of the board before it. */
+export type Board = Step | { readonly position: Position; readonly analysis: Analysis };
+
+/** The position on a board. */
+export function positionOf(board: Board): Position {
+  return "after" in board ? board.after : board.position;
+}
+
 export type Refusal = "finished" | "invalid-position" | "illegal-placement";
 
 export interface Rules {

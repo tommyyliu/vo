@@ -3,4 +3,4 @@
 /**
  * How a game ended.
  */
-export type EndedBy = "passes" | "resignation" | "interrupted" | "aborted" | "time";
+export type EndedBy = "passes" | "resignation" | "interrupted" | "aborted" | "time" | "abandonment";

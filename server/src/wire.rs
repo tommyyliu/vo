@@ -37,6 +37,12 @@ pub enum FromBrowser {
         chosen: Move,
     },
     Resign,
+    /// Wins the game: the opponent has left it, and been away long enough (see `Presence`).
+    ClaimWin,
+    /// Once the game is over: asks for a rematch, or agrees to the one the opponent asked for.
+    Rematch,
+    /// Declines the rematch the opponent asked for, or takes back one this side asked for.
+    NoRematch,
 }
 
 /// To a tab on a game's page.
@@ -59,6 +65,8 @@ pub enum ToBrowser {
         fingerprint: String,
         result: Option<GameResult>,
         clocks: Clocks,
+        presence: Presence,
+        rematch: Option<Rematch>,
     },
     /// Move `number` was played, by whichever side was to move; `fingerprint` is the position
     /// after it.
@@ -71,6 +79,10 @@ pub enum ToBrowser {
     },
     /// The game is over, the clocks stopped where they were.
     Ended { result: GameResult, clocks: Clocks },
+    /// A player left or came back, or the one still here may now claim the win.
+    Presence { presence: Presence },
+    /// A rematch was asked for, declined or taken back, or started.
+    Rematch { rematch: Option<Rematch> },
     /// The move or resignation this tab sent was not played.
     Refused { reason: Refusal },
     /// This tab runs other rules than the server: it was loaded before a deploy, and has to reload.
@@ -94,20 +106,34 @@ pub struct Clocks {
     pub running: Option<Side>,
 }
 
-/// A finished game as a review opens it: who played, on what board, every move, and how it ended.
-#[derive(Serialize, TS)]
+/// Whether the players have the game open: how long each has been away, in milliseconds, or
+/// None while they have a tab on it, as the message is sent. A page counts the time away on from
+/// when the message arrives. While the game is being played, once a player has been away long
+/// enough, the other may claim the win: `claimable` is the side that may, as the server says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
-pub struct GameRecord {
-    pub black: PlayerName,
-    pub white: PlayerName,
-    pub size: i32,
-    pub radius: f64,
-    pub komi: f64,
-    pub moves: Vec<Move>,
-    pub result: GameResult,
+#[serde(rename_all = "camelCase")]
+pub struct Presence {
+    pub black_away_ms: Option<u32>,
+    pub white_away_ms: Option<u32>,
+    pub claimable: Option<Side>,
 }
 
-/// Why a move or resignation wasn't played.
+/// A rematch, once the game is over: asked for by one side, or started as a new game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Rematch {
+    Asked {
+        by: Side,
+    },
+    Started {
+        #[ts(type = "number")]
+        game: i64,
+    },
+}
+
+/// Why what a tab sent wasn't done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
@@ -122,6 +148,10 @@ pub enum Refusal {
     Illegal,
     /// The server couldn't save it.
     NotSaved,
+    /// The win can't be claimed: the opponent is here, or hasn't been away long enough.
+    NotClaimable,
+    /// A rematch is for once the game is over.
+    NotOver,
 }
 
 /// From the Play page, over `/ws/lobby`.
