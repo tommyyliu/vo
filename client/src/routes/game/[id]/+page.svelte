@@ -12,11 +12,12 @@
 	import { loadRules } from '#lib/board/load.ts';
 	import { defaultLook, followSystemLook } from '#lib/board/looks.ts';
 	import { aimMarks, boardModel, boardScene, type Aim, type BoardModel } from '#lib/board/model.ts';
-	import { SIDE_NAME, percent, pressed } from '#lib/board/play.ts';
+	import { pressed } from '#lib/board/play.ts';
 	import { emptyPosition, isStep, type Color, type Move, type Point, type Rules } from '#lib/board/rules.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { liveSocket, type LiveSocket } from '#lib/live/socket.ts';
 	import type { Clocks, FromBrowser, GameResult, PlayerName, Refusal, ToBrowser } from '#lib/live/wire.ts';
+	import { SIDE_NAME, ending, percent } from '#lib/words.ts';
 
 	type GameMessage = Extract<ToBrowser, { type: 'game' }>;
 	type MovedMessage = Extract<ToBrowser, { type: 'moved' }>;
@@ -256,19 +257,10 @@
 
 	/** How the game ended, in words. `toMove` is the side whose turn it was. */
 	function resultText(ended: GameResult, toMove: Color): string {
-		const winner = ended.winner;
-		switch (ended.endedBy) {
-			case 'passes':
-				return winner ? `${who(winner)} wins by ${percent(ended.margin ?? 0)}.` : 'A tie.';
-			case 'resignation':
-				return winner ? `${who(winner)} wins: ${who(winner === 'B' ? 'W' : 'B')} resigned.` : '';
-			case 'interrupted':
-				return 'The game was interrupted when the server restarted.';
-			case 'aborted':
-				return `${who(toMove)} didn't make a first move in time, so the game was called off.`;
-			case 'time':
-				return winner ? `${who(winner)} wins: ${who(winner === 'B' ? 'W' : 'B')} ran out of time.` : '';
-		}
+		const said = ending(ended, { B: who('B'), W: who('W') });
+		// The players are told who didn't move: the side whose turn it was.
+		if (ended.endedBy === 'aborted') return `${said}: ${who(toMove)} didn't make a first move in time.`;
+		return `${said}.`;
 	}
 </script>
 
@@ -289,7 +281,8 @@
 	{@const toMove = position.toMove}
 	{@const other = toMove === 'B' ? 'W' : 'B'}
 	{#snippet player(side: Color)}
-		<Name player={players![side]} />{#if players!.you === side}&nbsp;(you){/if}
+		<!-- A link only once the game is over: following it mid-game would leave the game. -->
+		<Name player={players![side]} link={!!result} />{#if players!.you === side}&nbsp;(you){/if}
 	{/snippet}
 	<h1>{@render player('B')} <span class="vs">vs</span> {@render player('W')}</h1>
 	<div class="game">

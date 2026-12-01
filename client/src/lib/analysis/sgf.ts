@@ -16,6 +16,7 @@
 
 import type { Color, Move } from "../board/rules";
 import type { GameResult } from "../live/wire";
+import { SIDE_NAME } from "../words";
 import { type MoveTree, type TreeNode } from "./tree";
 
 /** A file that can't be read as a record, and why. */
@@ -206,8 +207,6 @@ export function readRecord(text: string): SgfRecord {
   };
 }
 
-const SIDE = { B: "Black", W: "White" } as const;
-
 /**
  * Plays a record's moves into `tree`, from its root, and answers what wasn't played, in words. A
  * move the rules refuse, or one that isn't its side's turn, ends its line there. `toMove` says
@@ -220,7 +219,7 @@ export function replay<S>(tree: MoveTree<S>, record: SgfRecord, toMove: (state: 
     for (const { color, move, comment, children } of moves) {
       const turn = toMove(from.state);
       if (color !== turn) {
-        problems.push(`Move ${number} is ${SIDE[color]}'s, but it was ${SIDE[turn]}'s turn: its line stops before it.`);
+        problems.push(`Move ${number} is ${SIDE_NAME[color]}'s, but it was ${SIDE_NAME[turn]}'s turn: its line stops before it.`);
         continue;
       }
       const node = tree.play(from, move);
@@ -285,4 +284,17 @@ export function resultForRecord({ endedBy, winner, margin }: GameResult): string
     case "aborted":
       return "Void";
   }
+}
+
+/** A result in SGF's words, as Vo's own, or null for one Vo has no words for: "Void", "B+F", "?". */
+export function readResult(text: string): GameResult | null {
+  if (text === "0" || text === "Draw") return { endedBy: "passes", winner: null, margin: 0 };
+  const match = /^([BW])\+(.+)$/.exec(text);
+  if (!match) return null;
+  const winner = match[1] as Color;
+  const how = match[2]!;
+  if (how === "R" || how === "Resign") return { endedBy: "resignation", winner, margin: null };
+  if (how === "T" || how === "Time") return { endedBy: "time", winner, margin: null };
+  const margin = Number(how);
+  return Number.isFinite(margin) ? { endedBy: "passes", winner, margin } : null;
 }

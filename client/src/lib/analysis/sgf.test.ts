@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Color, Move } from "../board/rules";
-import { SgfError, parse, readRecord, replay, resultForRecord, writeRecord } from "./sgf";
+import { SgfError, parse, readRecord, readResult, replay, resultForRecord, writeRecord } from "./sgf";
 import { MoveTree, sameMove, type TreeNode } from "./tree";
 import selfPlay from "./fixtures/vgo-self-play.sgf?raw";
 
@@ -155,5 +155,24 @@ describe("resultForRecord", () => {
     expect(resultForRecord({ endedBy: "resignation", winner: "W", margin: null })).toBe("W+R");
     expect(resultForRecord({ endedBy: "time", winner: "B", margin: null })).toBe("B+T");
     expect(resultForRecord({ endedBy: "aborted", winner: null, margin: null })).toBe("Void");
+  });
+});
+
+describe("readResult", () => {
+  it("reads back what resultForRecord writes", () => {
+    for (const result of [
+      { endedBy: "passes", winner: "B", margin: 0.273 },
+      { endedBy: "passes", winner: null, margin: 0 },
+      { endedBy: "resignation", winner: "W", margin: null },
+      { endedBy: "time", winner: "B", margin: null },
+    ] as const) {
+      expect(readResult(resultForRecord(result))).toEqual(result);
+    }
+  });
+
+  it("reads other programs' spellings, and has nothing for what Vo has no words for", () => {
+    expect(readResult("W+Resign")).toEqual({ endedBy: "resignation", winner: "W", margin: null });
+    expect(readResult("Draw")).toEqual({ endedBy: "passes", winner: null, margin: 0 });
+    for (const text of ["Void", "B+F", "?", "B+", "W+x"]) expect(readResult(text)).toBeNull();
   });
 });

@@ -4,7 +4,7 @@
 	// ./playLobby.svelte.ts). This page is where you wait, so the lobby lives as long as it does.
 	import { goto } from '$app/navigation';
 	import { onMount, type Snippet } from 'svelte';
-	import { SIDE_NAME } from '#lib/board/play.ts';
+	import { SIDE_NAME } from '#lib/words.ts';
 	import { chime, primeChime } from './chime';
 	import { me } from './me.svelte';
 	import { PlayLobby } from './playLobby.svelte';

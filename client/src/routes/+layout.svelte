@@ -30,10 +30,10 @@
 		<a href="/" class="home">Vo</a>
 		<nav aria-label="Account">
 			{#if me.player && !me.player.guest}
-				<span class="who">Signed in as <strong><Name player={me.player} /></strong></span>
+				<span class="who">Signed in as <strong><Name player={me.player} link /></strong></span>
 				<button class="plain" onclick={leave}>Log out</button>
 			{:else if me.known}
-				{#if me.player}<span class="who">Playing as <strong><Name player={me.player} /></strong></span>{/if}
+				{#if me.player}<span class="who">Playing as <strong><Name player={me.player} link /></strong></span>{/if}
 				<a href="/login">Log in</a>
 				<a class="button" href="/signup">Sign up</a>
 			{/if}

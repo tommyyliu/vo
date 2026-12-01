@@ -119,7 +119,7 @@ impl Side {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         match text {
             "B" => Some(Side::B),
             "W" => Some(Side::W),
@@ -222,7 +222,7 @@ impl EndedBy {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         match text {
             "passes" => Some(EndedBy::Passes),
             "resignation" => Some(EndedBy::Resignation),
@@ -243,6 +243,22 @@ pub struct GameResult {
     pub winner: Option<Side>,
     /// How far ahead the winner was, komi included, when the board was scored.
     pub margin: Option<f64>,
+}
+
+impl GameResult {
+    /// A result as a game's row keeps it, in `ended_by`, `winner` and `margin`: None while the game
+    /// goes on.
+    pub fn from_columns(
+        ended_by: Option<&str>,
+        winner: Option<&str>,
+        margin: Option<f64>,
+    ) -> Option<Self> {
+        Some(GameResult {
+            ended_by: EndedBy::parse(ended_by?)?,
+            winner: winner.and_then(Side::parse),
+            margin,
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -342,13 +358,11 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     let row: Option<Row> = sqlx::query_as(
         "select game.size, game.komi, game.base_ms, game.increment_ms,
                 game.ended_by, game.winner, game.margin, game.black_left_ms, game.white_left_ms,
-                black.id as black_id, black.name as black_name,
-                not exists (select 1 from identity where player = black.id) as black_guest,
-                white.id as white_id, white.name as white_name,
-                not exists (select 1 from identity where player = white.id) as white_guest
+                black.id as black_id, black.name as black_name, black.guest as black_guest,
+                white.id as white_id, white.name as white_name, white.guest as white_guest
          from game
-         join player black on black.id = game.black
-         join player white on white.id = game.white
+         join player_shown black on black.id = game.black
+         join player_shown white on white.id = game.white
          where game.id = $1",
     )
     .bind(id)
@@ -376,15 +390,8 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         })
         .collect();
 
-    let result = row
-        .ended_by
-        .as_deref()
-        .and_then(EndedBy::parse)
-        .map(|ended_by| GameResult {
-            ended_by,
-            winner: row.winner.as_deref().and_then(Side::parse),
-            margin: row.margin,
-        });
+    let result =
+        GameResult::from_columns(row.ended_by.as_deref(), row.winner.as_deref(), row.margin);
 
     Ok(Some(Game {
         id,

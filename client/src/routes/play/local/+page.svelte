@@ -7,8 +7,9 @@
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
 	import { defaultLook, followSystemLook } from '#lib/board/looks.ts';
 	import { aimMarks, boardModel, boardScene, type Aim, type BoardModel } from '#lib/board/model.ts';
-	import { SIDE_NAME, percent, pressed } from '#lib/board/play.ts';
+	import { pressed } from '#lib/board/play.ts';
 	import { emptyPosition, isStep, type Point, type Rules, type Step } from '#lib/board/rules.ts';
+	import { SIDE_NAME, ending, percent } from '#lib/words.ts';
 
 	const SIZES = [9, 13, 19];
 
@@ -107,7 +108,7 @@
 			<p>Black {percent(analysis.score.B)} · White {percent(analysis.score.W)} + {percent(position.komi)} komi</p>
 			{#if finished}
 				<p>
-					<strong>{analysis.winner ? `${SIDE_NAME[analysis.winner]} wins by ${percent(analysis.margin)}.` : 'A tie.'}</strong>
+					<strong>{ending({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }, SIDE_NAME)}.</strong>
 					<button class="primary" onclick={newGame}>New game</button>
 				</p>
 			{:else}

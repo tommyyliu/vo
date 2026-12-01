@@ -43,11 +43,10 @@ impl Challenge {
     /// The challenge with this id, locked until the transaction ends when `lock` is set.
     async fn find(db: impl PgExecutor<'_>, id: &str, lock: bool) -> sqlx::Result<Option<Self>> {
         let select = "select challenge.challenger, player.name as challenger_name,
-                             not exists (select 1 from identity
-                                         where identity.player = player.id) as challenger_guest,
+                             player.guest as challenger_guest,
                              challenge.size, challenge.color,
                              challenge.cancelled is not null as cancelled, challenge.game
-                      from challenge join player on player.id = challenge.challenger
+                      from challenge join player_shown player on player.id = challenge.challenger
                       where challenge.id = $1";
         let query = if lock {
             format!("{select} for update of challenge")

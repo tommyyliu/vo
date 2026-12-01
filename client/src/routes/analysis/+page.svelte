@@ -9,14 +9,14 @@
 	import { onMount } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import TreeView from '#lib/analysis/TreeView.svelte';
-	import { SgfError, readRecord, replay, resultForRecord, writeRecord, type GameInfo } from '#lib/analysis/sgf.ts';
+	import { SgfError, readRecord, readResult, replay, resultForRecord, writeRecord, type GameInfo } from '#lib/analysis/sgf.ts';
 	import { MoveTree, endOfLine, everyNode, moveNumber, onMainLine, sibling, type TreeNode } from '#lib/analysis/tree.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { createAimer, type Aimer } from '#lib/board/aimer.ts';
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
 	import { defaultLook, followSystemLook } from '#lib/board/looks.ts';
 	import { aimMarks, boardModel, boardScene, type Aim } from '#lib/board/model.ts';
-	import { SIDE_NAME, percent, pressed } from '#lib/board/play.ts';
+	import { pressed } from '#lib/board/play.ts';
 	import {
 		emptyPosition,
 		isStep,
@@ -30,6 +30,7 @@
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
 	import type { GameRecord } from '#lib/live/wire.ts';
+	import { SIDE_NAME, ending, percent } from '#lib/words.ts';
 
 	/** A board in the tree: the start, or what a move made of the board before it. */
 	type Board = Step | { readonly position: Position; readonly analysis: Analysis };
@@ -291,45 +292,12 @@
 		return `Move ${number}: ${side} ${what}${off}`;
 	}
 
-	/** How the game behind a review ended, in words. */
-	function ending(record: GameRecord): string {
-		const { endedBy, winner, margin } = record.result;
-		const winnerName = winner ? record[winner === 'B' ? 'black' : 'white'].name : '';
-		switch (endedBy) {
-			case 'passes':
-				return winner ? `${winnerName} won by ${percent(margin ?? 0)}` : 'A tie';
-			case 'resignation':
-				return `${winnerName} won by resignation`;
-			case 'time':
-				return `${winnerName} won on time`;
-			case 'interrupted':
-				return 'Interrupted by a restart';
-			case 'aborted':
-				return 'Called off';
-		}
-	}
-
 	/** Who played the game in a file, and how it ended, in words: as much as the file says. */
 	function aboutFile({ black, white, result }: GameInfo): string {
 		const players = black || white ? `${black ?? 'Unnamed'} (Black) vs ${white ?? 'Unnamed'} (White)` : '';
-		return [players, result && fileEnding(result, { black, white })].filter(Boolean).join(' · ');
-	}
-
-	/** A file's result, from SGF's words for it, or as the file has it when it isn't one SGF defines. */
-	function fileEnding(result: string, names: GameInfo): string {
-		if (result === '0' || result === 'Draw') return 'A tie';
-		if (result === 'Void') return 'No result';
-		const match = /^([BW])\+(.*)$/.exec(result);
-		if (!match) return result;
-		const side = match[1] as 'B' | 'W';
-		const winner = (side === 'B' ? names.black : names.white) ?? SIDE_NAME[side];
-		const how = match[2]!;
-		if (how === 'R' || how === 'Resign') return `${winner} won by resignation`;
-		if (how === 'T' || how === 'Time') return `${winner} won on time`;
-		if (how === 'F' || how === 'Forfeit') return `${winner} won by forfeit`;
-		if (how === '') return `${winner} won`;
-		const margin = Number(how);
-		return Number.isFinite(margin) ? `${winner} won by ${percent(margin)}` : result;
+		const ended = result && readResult(result);
+		const said = ended ? ending(ended, { B: black ?? 'Black', W: white ?? 'White' }) : result && `Result: ${result}`;
+		return [players, said].filter(Boolean).join(' · ');
 	}
 </script>
 
@@ -362,7 +330,7 @@
 				{@const { record } = game}
 				<h1>Review</h1>
 				<p>
-					<Name player={record.black} /> (Black) vs <Name player={record.white} /> (White) · {ending(record)}.
+					<Name player={record.black} link /> (Black) vs <Name player={record.white} link /> (White) · {ending(record.result, { B: record.black.name, W: record.white.name })}.
 					<a href="/game/{game.id}">The game</a>
 				</p>
 			{:else if file}
@@ -389,7 +357,7 @@
 			<p>
 				<strong>{whichMove(current)}.</strong>
 				{#if over}
-					{analysis.winner ? `${SIDE_NAME[analysis.winner]} wins by ${percent(analysis.margin)}.` : 'A tie.'}
+					{ending({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }, SIDE_NAME)}.
 				{:else}
 					{SIDE_NAME[position.toMove]} to play.
 				{/if}

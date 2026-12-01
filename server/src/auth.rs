@@ -190,9 +190,8 @@ pub async fn signed_in(db: &PgPool, headers: &HeaderMap) -> sqlx::Result<Option<
         return Ok(None);
     };
     let found: Option<(i64, String, bool)> = sqlx::query_as(
-        "select player.id, player.name,
-                not exists (select 1 from identity where identity.player = player.id) as guest
-         from session join player on player.id = session.player
+        "select player.id, player.name, player.guest
+         from session join player_shown player on player.id = session.player
          where session.token_hash = $1 and session.created > now() - make_interval(days => $2)",
     )
     .bind(token_hash(token))

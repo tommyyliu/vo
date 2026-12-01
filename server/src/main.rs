@@ -4,6 +4,7 @@ mod errors;
 mod games;
 mod lobby;
 mod names;
+mod players;
 mod random;
 mod rooms;
 mod sockets;
@@ -68,13 +69,18 @@ async fn main() {
             "/api",
             auth::routes()
                 .merge(challenges::routes())
-                .merge(games::routes()),
+                .merge(games::routes())
+                .merge(players::routes()),
         )
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))
         .route("/ws/game/{id}", get(rooms::socket))
         .route("/c/{id}", get_service(ServeFile::new(CLIENT_FALLBACK)))
         .route("/game/{id}", get_service(ServeFile::new(CLIENT_FALLBACK)))
+        .route(
+            "/player/{name}",
+            get_service(ServeFile::new(CLIENT_FALLBACK)),
+        )
         .with_state(app)
         .fallback_service(pages);
 

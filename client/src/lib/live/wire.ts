@@ -1,4 +1,5 @@
-// What a page and the server say over sockets: every message is a JSON object whose `type` names it.
+// What a page and the server say over sockets, where every message is a JSON object whose `type`
+// names it, and what the API answers.
 // The types are the server's own (server/src/wire.rs and server/src/games.rs), written to ./bindings by
 // `cargo test` (see .cargo/config.toml), so the two sides can't drift apart. Never edit those by hand:
 // change the Rust, and run the tests. This file names the ones the client uses. Besides these
@@ -12,12 +13,15 @@ export type { FromBrowser } from "./bindings/FromBrowser";
 export type { FromPlay } from "./bindings/FromPlay";
 export type { GameRecord } from "./bindings/GameRecord";
 export type { GameResult } from "./bindings/GameResult";
+export type { GameSummary } from "./bindings/GameSummary";
 export type { LobbyRefusal } from "./bindings/LobbyRefusal";
 export type { Move } from "./bindings/Move";
 export type { Notice } from "./bindings/Notice";
 export type { PlayerName } from "./bindings/PlayerName";
+export type { Profile } from "./bindings/Profile";
 export type { Refusal } from "./bindings/Refusal";
 export type { Searching } from "./bindings/Searching";
 export type { Side } from "./bindings/Side";
+export type { SizeRecord } from "./bindings/SizeRecord";
 export type { ToBrowser } from "./bindings/ToBrowser";
 export type { ToPlay } from "./bindings/ToPlay";

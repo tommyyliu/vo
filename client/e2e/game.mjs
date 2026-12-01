@@ -106,8 +106,8 @@ async function linkGame() {
   await bob.getByText("after").waitFor();
   await bob.getByRole("button", { name: "Pass" }).click();
   for (const [who, page] of [["challenger", alice], ["friend", bob], ["watcher", carol]]) {
-    await page.getByText(/wins by|A tie/).waitFor({ timeout: 3000 }).catch(() => {});
-    const line = (await text(page)).split("\n").find((l) => /wins by|A tie/.test(l));
+    await page.getByText(/won by|A tie/).waitFor({ timeout: 3000 }).catch(() => {});
+    const line = (await text(page)).split("\n").find((l) => /won by|A tie/.test(l));
     check(!!line, `two passes end the game, and the ${who} sees the result: "${line}"`);
   }
   check((await alice.getByRole("button", { name: "Pass" }).count()) === 0, "no Pass once the game is over");
@@ -147,9 +147,9 @@ async function linkGame() {
   await white.getByText("Your move").waitFor();
   white.once("dialog", (dialog) => dialog.accept());
   await white.getByRole("button", { name: "Resign" }).click();
-  await black.getByText("resigned").waitFor();
-  const line = (await text(black)).split("\n").find((l) => l.includes("resigned"));
-  check(/^[A-Z][\w ]+ \(you\) wins: [A-Z][\w ]+ resigned\./.test(line ?? ""), `resignation reaches the other player: "${line}"`);
+  await black.getByText("won by resignation").waitFor();
+  const line = (await text(black)).split("\n").find((l) => l.includes("won by resignation"));
+  check(/^[A-Z][\w ]+ \(you\) won by resignation\./.test(line ?? ""), `resignation reaches the other player: "${line}"`);
   check((await refusals(black, game, [{ type: "resign" }])).join() === "gameOver", "nothing more is played once it's over");
 
   const nowhere = await newPage("anyone");
@@ -174,7 +174,7 @@ async function linkGame() {
   await clickBoard(both.white, 0.3, 0.3);
   await both.black.getByText("Your move").waitFor();
 
-  const calledOff = "so the game was called off";
+  const calledOff = "Called off:";
   for (const page of [idle.black, idle.white]) await page.getByText(calledOff).waitFor({ timeout: 30000 });
   const seconds = (Date.now() - idle.started) / 1000;
   const blacksLine = (await text(idle.black)).split("\n").find((l) => l.includes(calledOff));

@@ -21,6 +21,7 @@ export const API_ERRORS: Record<ApiError, string> = {
   notWaiting: "They aren't waiting right now. The link works again once they reopen it.",
   notCancellable: "This challenge can't be cancelled now.",
   noSuchGame: "There's no such game.",
+  noSuchPlayer: "There's no player by that name.",
   gameNotOver: "This game is still being played. It can be reviewed once it's over.",
   internal: "Something went wrong on the server. Try again.",
 };

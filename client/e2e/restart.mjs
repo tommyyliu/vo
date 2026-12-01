@@ -51,7 +51,7 @@ await quitter.getByText("Your move").waitFor();
 await quitter.waitForTimeout(2500);
 quitter.once("dialog", (dialog) => dialog.accept());
 await quitter.getByRole("button", { name: "Resign" }).click();
-await quitter.getByText("resigned").waitFor();
+await quitter.getByText("won by resignation").waitFor();
 const clocksBefore = (await quitter.locator(".clock").allInnerTexts()).join(" ");
 
 // And a search.
@@ -61,9 +61,9 @@ await lookFor(searcher, 13);
 await restartServer();
 
 for (const [who, page] of [["black", black], ["white", white]]) {
-  await page.getByText("interrupted").waitFor({ timeout: 30_000 });
-  const line = (await page.locator("body").innerText()).split("\n").find((l) => l.includes("interrupted"));
-  check(line.startsWith("The game was interrupted when the server restarted"), `${who}'s page says the game was interrupted: "${line}"`);
+  await page.getByText("Interrupted by a restart").waitFor({ timeout: 30_000 });
+  const line = (await page.locator("body").innerText()).split("\n").find((l) => l.includes("Interrupted by a restart"));
+  check(line.startsWith("Interrupted by a restart."), `${who}'s page says the game was interrupted: "${line}"`);
 }
 check((await stones(black)) === 1, "the board keeps its stone");
 
@@ -77,7 +77,7 @@ check(paired, "and it searched again: someone searching the same size is paired 
 
 const later = await newPage("later");
 await later.goto(`${SITE}/game/${resigned}`);
-await later.getByText("resigned").waitFor({ timeout: 10_000 });
+await later.getByText("won by resignation").waitFor({ timeout: 10_000 });
 const clocksAfter = (await later.locator(".clock").allInnerTexts()).join(" ");
 check(clocksAfter === clocksBefore && clocksBefore !== "10:00 10:00", `a finished game's clocks are as they stopped, after a restart too (${clocksAfter})`);
 

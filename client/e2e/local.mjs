@@ -33,7 +33,7 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
   await play.getByRole("button", { name: "Pass" }).click();
   check((await status()).includes("after White passed"), "White's pass is noted");
   await play.getByRole("button", { name: "Pass" }).click();
-  check(/wins by|A tie/.test(await status()) && (await play.locator(".board.playable").count()) === 0, `two passes end it, and the board takes no more: "${await status()}"`);
+  check(/won by|A tie/.test(await status()) && (await play.locator(".board.playable").count()) === 0, `two passes end it, and the board takes no more: "${await status()}"`);
   await play.getByRole("button", { name: "New game" }).click();
   check((await status()).startsWith("Black 0% · White 0%"), "New game starts over");
 }

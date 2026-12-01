@@ -5,7 +5,6 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { SIDE_NAME } from '#lib/board/play.ts';
 	import {
 		acceptChallenge,
 		cancelChallenge,
@@ -16,6 +15,7 @@
 	import { chime } from '#lib/live/chime.ts';
 	import { liveSocket } from '#lib/live/socket.ts';
 	import type { Notice } from '#lib/live/wire.ts';
+	import { SIDE_NAME } from '#lib/words.ts';
 
 	const id = page.params.id ?? '';
 	const link = `${page.url.origin}/c/${id}`;
