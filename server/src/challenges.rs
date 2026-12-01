@@ -13,7 +13,7 @@ use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use crate::App;
 use crate::auth::{self, Player};
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::games;
+use crate::games::{self, ColorChoice, Side};
 use crate::random;
 use crate::rooms;
 use crate::wire::PlayerName;
@@ -24,34 +24,6 @@ pub fn routes() -> Router<App> {
         .route("/challenges/{id}", get(show))
         .route("/challenges/{id}/accept", post(accept_route))
         .route("/challenges/{id}/cancel", post(cancel))
-}
-
-/// The side the challenger takes, written "random", "B" or "W".
-#[derive(Clone, Copy, Serialize, Deserialize)]
-enum ColorChoice {
-    #[serde(rename = "random")]
-    Random,
-    B,
-    W,
-}
-
-impl ColorChoice {
-    fn as_str(self) -> &'static str {
-        match self {
-            ColorChoice::Random => "random",
-            ColorChoice::B => "B",
-            ColorChoice::W => "W",
-        }
-    }
-
-    fn parse(text: &str) -> Option<Self> {
-        match text {
-            "random" => Some(ColorChoice::Random),
-            "B" => Some(ColorChoice::B),
-            "W" => Some(ColorChoice::W),
-            _ => None,
-        }
-    }
 }
 
 /// A challenge as the database keeps it.
@@ -293,15 +265,9 @@ async fn begin_game(
     challenge: &Challenge,
     player: i64,
 ) -> ApiResult<i64> {
-    let challenger_plays_black = match challenge.color()? {
-        ColorChoice::B => true,
-        ColorChoice::W => false,
-        ColorChoice::Random => random::coin().map_err(internal)?,
-    };
-    let (black, white) = if challenger_plays_black {
-        (challenge.challenger, player)
-    } else {
-        (player, challenge.challenger)
+    let (black, white) = match challenge.color()?.side().map_err(internal)? {
+        Side::B => (challenge.challenger, player),
+        Side::W => (player, challenge.challenger),
     };
     let game = games::create(&mut *tx, black, white, challenge.size)
         .await

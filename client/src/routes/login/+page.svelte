@@ -38,7 +38,7 @@
 				<input type="password" bind:value={password} required autocomplete="current-password" />
 			</label>
 		</div>
-		<div class="actions"><button>Log in</button></div>
+		<div class="actions"><button class="primary">Log in</button></div>
 		{#if error}<p role="alert">{error}</p>{/if}
 	</form>
 

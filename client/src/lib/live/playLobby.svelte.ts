@@ -1,18 +1,19 @@
-// The Play page's lobby: its socket, and what comes over it. You wait on this page: a search lives
-// only as long as the page's socket, so leaving or reloading ends it (see server/src/lobby.rs). The
-// socket brings the open games as they change, and the news when this page's game begins. If that
-// news is lost with a dropped connection, the server tells the page again when it reconnects, by the
-// page's own id.
+// The Play page's lobby: its socket, and what comes over it. Play online is automatch: the page asks
+// for a size and a side, and the server pairs it with a search that fits, or it waits. You wait on this
+// page: a search lives only as long as the page's socket, so leaving or reloading ends it (see
+// server/src/lobby.rs). The socket brings this page's own search as it starts and stops, and the news
+// when its game begins. If that news is lost with a dropped connection, the server tells the page
+// again when it reconnects, by the page's own id.
 //
 // Kept apart from PlayOnline.svelte, which only shows it, so it can be tested without a page: the
 // socket and the step that makes a browser a player are passed in, and stood in for in the tests.
 
 import { ensurePlayer } from "./me.svelte";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
-import type { FromPlay, LobbyRefusal, Notice, OpenGame, PlayerName, Searching, ToPlay } from "./wire";
+import type { ColorChoice, FromPlay, LobbyRefusal, Notice, Searching, ToPlay } from "./wire";
 
 type Hello = Extract<ToPlay, { type: "hello" }>;
-type Join = Extract<FromPlay, { type: "search" | "take" }>;
+type Join = Extract<FromPlay, { type: "search" }>;
 
 interface JoinAttempt {
   request: Join;
@@ -35,7 +36,7 @@ export interface PlayLobbyOptions {
 export const REFUSED: Record<LobbyRefusal, string> = {
   notSignedIn: "You weren't signed in, so nothing was searched for. Reload and try again.",
   badSize: "A board is 9, 13 or 19 stones across.",
-  gone: "That game has gone: someone else took it, or its player left.",
+  gone: "The connection to the server was lost. Try again.",
   notSaved: "The server couldn't start the game. Try again.",
 };
 
@@ -47,16 +48,12 @@ const SESSION_MISSING = "Couldn't sign in to online play. Check that cookies are
 export class PlayLobby {
   /** This tab's search, if it has one. */
   yours = $state.raw<Searching | null>(null);
-  /** Everyone else's searches, the longest waiting first. */
-  open = $state.raw<readonly OpenGame[]>([]);
-  /** How many people have the Play page open. */
-  here = $state(0);
-  /** When the lobby last arrived, by this page's clock: each wait counts on from there. */
+  /** When the page last heard of its search, by its own clock: the wait counts on from there. */
   arrived = $state(Date.now());
   connected = $state(true);
   error = $state("");
 
-  /** The action waiting for the lobby to respond. */
+  /** The search waiting for the lobby to confirm it. */
   get joining(): Join | null {
     return this.#attempt?.request ?? null;
   }
@@ -82,7 +79,7 @@ export class PlayLobby {
    * What this player was searching for. The server's search went with the old connection,
    * so the page can search again if it reconnects as the same player.
    */
-  #wanted: { size: number; player: string } | null = null;
+  #wanted: { size: number; color: ColorChoice; player: string } | null = null;
   /** The browser's player when the socket was opened. */
   #socketFor: string | null = null;
   /** Who the socket speaks for, or undefined while waiting for its hello. */
@@ -131,37 +128,31 @@ export class PlayLobby {
     this.#finishJoin();
   }
 
-  playOnline(size: number): Promise<void> {
-    return this.#join({ type: "search", size });
+  playOnline(size: number, color: ColorChoice): Promise<void> {
+    return this.#join({ type: "search", size, color });
   }
 
   cancel(): void {
     this.#wanted = null;
-    if (this.joining?.type === "search") this.#finishJoin();
+    this.#finishJoin();
     this.#send({ type: "cancel" });
-  }
-
-  take(game: OpenGame): Promise<void> {
-    return this.#join({ type: "take", search: game.search });
   }
 
   #received(message: ToPlay | Notice): void {
     switch (message.type) {
       case "hello":
         return this.#hello(message);
-      case "lobby":
+      case "lobby": {
         this.yours = message.yours;
-        this.open = message.open;
-        this.here = message.here;
         this.arrived = Date.now();
-        if (this.#attempt?.sent && this.joining?.type === "search" && this.joining.size === message.yours?.size) {
-          this.#finishJoin();
-        }
+        // The search this page sent is confirmed once the server says it's waiting on it.
+        const sent = this.#attempt?.sent ? this.#attempt.request : null;
+        if (sent && sent.size === message.yours?.size && sent.color === message.yours?.color) this.#finishJoin();
         return;
+      }
       case "refused":
-        // Only taking a game can find it gone; anything else refused a search, which isn't
-        // tried again.
-        if (message.reason !== "gone") this.#wanted = null;
+        // A refused search isn't tried again.
+        this.#wanted = null;
         if (this.#attempt?.sent) this.#finishJoin();
         this.error = REFUSED[message.reason];
         return;
@@ -184,7 +175,7 @@ export class PlayLobby {
       this.error = CALLED_OFF;
     }
     if (this.#wanted && this.#wanted.player === this.#socketPlayer) {
-      this.#send({ type: "search", size: this.#wanted.size });
+      this.#send({ type: "search", size: this.#wanted.size, color: this.#wanted.color });
     } else {
       this.#wanted = null;
     }
@@ -209,7 +200,7 @@ export class PlayLobby {
       sent: false,
       controller: new AbortController(),
       timer: setTimeout(() => {
-        if (attempt.sent && request.type === "search") this.cancel();
+        if (attempt.sent) this.cancel();
         this.#failJoin(JOIN_TIMED_OUT);
       }, JOIN_TIMEOUT_MS),
     };
@@ -234,11 +225,9 @@ export class PlayLobby {
     if (this.#socketPlayer !== attempt.player) return this.#failJoin(JOIN_TIMED_OUT);
 
     attempt.sent = true;
-    const request = attempt.request;
-    if (request.type === "search") this.#wanted = { size: request.size, player: attempt.player };
-    this.#send(request);
-    // A take either opens the game or gets a refusal. Keep other open games available meanwhile.
-    if (request.type === "take") this.#finishJoin();
+    const { size, color } = attempt.request;
+    this.#wanted = { size, color, player: attempt.player };
+    this.#send(attempt.request);
   }
 
   #failJoin(message: string): void {

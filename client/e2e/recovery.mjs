@@ -1,9 +1,9 @@
 // Recovering a game whose "game started" was lost with a dropped connection, by the tab that was paired:
-// a searcher and a taker both get to their game, even when the message that recovers it is lost too;
+// both searchers get to their game, even when the message that recovers it is lost too;
 // another tab of the same player isn't pulled into a game it didn't make; and a tab back too late hears
 // its game was called off. The losses are staged by routing a page's lobby socket through a proxy.
 
-import { check, done, lookFor, newPage, pathOf, person, SITE, wait } from "./lib.mjs";
+import { check, done, lookFor, newPage, pathOf, person, play, SITE, wait } from "./lib.mjs";
 
 /**
  * A page on Play whose lobby socket runs through a proxy the test steers: it can swallow the next
@@ -32,11 +32,11 @@ async function steered(name, context) {
     });
   });
   await page.goto(`${SITE}/`);
-  await page.getByText("on this page now").waitFor();
+  await page.getByRole("button", { name: "Play online" }).waitFor();
   return { page, proxy };
 }
 
-// ---- A searcher whose news is lost finds the game on reconnecting ----
+// ---- The one who waited, their news lost, finds the game on reconnecting ----
 {
   const { page: ann, proxy } = await steered("ann");
   await lookFor(ann, 9);
@@ -48,19 +48,18 @@ async function steered(name, context) {
   check(proxy.swallowed.length === 1 && ann.url() === ben.url(), "a searcher whose news was lost reaches the game on reconnecting");
 }
 
-// ---- A taker too, even when the message that recovers it is lost as well ----
+// ---- The one who pressed second too, even when the message that recovers it is lost as well ----
 {
   const cal = await person("cal");
   const { page: dee, proxy } = await steered("dee");
   await lookFor(cal, 9);
-  await dee.locator("li", { hasText: "board 9" }).waitFor();
   proxy.swallow = ["gameStarted", "hello"];
-  await dee.locator("li", { hasText: "board 9" }).getByRole("button", { name: "Play" }).click();
+  await play(dee, 9);
   await cal.waitForURL(/\/game\/\d+$/);
   await dee.waitForURL(cal.url(), { timeout: 12000 }).catch(() => {});
   check(
     proxy.swallowed.join() === "gameStarted,hello" && dee.url() === cal.url(),
-    `with both the start and the recovering hello lost, the taker still reaches the game (${proxy.connections} connections)`,
+    `with both the start and the recovering hello lost, the second still reaches the game (${proxy.connections} connections)`,
   );
 }
 
@@ -77,7 +76,7 @@ async function steered(name, context) {
   proxy.cut();
   await wait(2000);
   check(
-    pathOf(nine) === "/" && (await nine.getByText("Looking for a game on a board 9").isVisible()),
+    pathOf(nine) === "/" && (await nine.getByText("Looking for a size 9 game").isVisible()),
     "after a drop, the tab searching for 9 stays and searches again, rather than opening the other tab's 13 game",
   );
   await nine.context().close();
@@ -88,16 +87,15 @@ async function steered(name, context) {
   const { page: fay, proxy } = await steered("fay");
   await lookFor(fay, 19);
   const gil = await person("gil");
-  await gil.locator("li", { hasText: "board 19" }).waitFor();
   proxy.swallow = ["gameStarted"];
   proxy.refuseUntil = Date.now() + 25_000;
-  await gil.locator("li", { hasText: "board 19" }).getByRole("button", { name: "Play" }).click();
+  await play(gil, 19);
   await gil.waitForURL(/\/game\/\d+$/);
   await gil.getByText("so the game was called off").waitFor({ timeout: 30_000 });
   check(true, "the game is called off while its searcher is away");
   const told = await fay.getByText("Your game was called off").waitFor({ timeout: 15_000 }).then(() => true, () => false);
   check(
-    told && pathOf(fay) === "/" && !(await fay.getByText("Looking for a game").isVisible()),
+    told && pathOf(fay) === "/" && !(await fay.getByText("Looking for a size").isVisible()),
     "back too late, the page says its game was called off, and doesn't search again",
   );
 }

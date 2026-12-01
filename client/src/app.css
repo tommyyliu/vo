@@ -1,6 +1,32 @@
-/* The site's structure: spacing, widths, and the few layouts pages share. No colors or fonts yet. */
+/* The site's look: its colours and type, the parts every page is built from, and the few layouts
+   pages share. Light or dark follows the system. */
 
 :root {
+	color-scheme: light dark;
+
+	/* Colours. The light ones come from the board's Slate and sand look, the dark ones from Night
+	   (lib/board/looks.ts), so the page and the board agree. */
+	--page: light-dark(#f5f5f2, #0d1016);
+	/* A raised surface: a panel, a pill, a group of choices. */
+	--panel: light-dark(#e9e8e3, #161b24);
+	--panel-hover: light-dark(#dedcd6, #202634);
+	--line: light-dark(#d6d5cf, #283040);
+	--ink: light-dark(#1d2430, #f2eee5);
+	/* Labels, notes and anything said in passing. */
+	--ink-quiet: light-dark(#5f6672, #8b93a3);
+	/* What to press first. */
+	--primary: light-dark(#1d2430, #f2eee5);
+	--on-primary: light-dark(#f5f5f2, #11151c);
+	--field: light-dark(#ffffff, #10141c);
+	--alert: light-dark(#a3460d, #ec9f58);
+	/* The two sides' stones, as the board draws them. */
+	--black-stone: light-dark(#1f232a, #0b0d11);
+	--white-stone: light-dark(#fffdf8, #f6f2e9);
+
+	/* Type. Space Grotesk for titles and big numbers, Figtree for everything else. */
+	--display: 'Space Grotesk Variable', system-ui, sans-serif;
+	--text: 'Figtree Variable', system-ui, sans-serif;
+
 	/* Spacing, one scale for gaps and padding. */
 	--space-1: 0.25rem;
 	--space-2: 0.5rem;
@@ -8,9 +34,17 @@
 	--space-4: 1.5rem;
 	--space-5: 2.5rem;
 
-	/* The widest a page gets, and the width of a page of text and forms. */
+	/* A pill's corners: fully round. */
+	--round: 999px;
+
+	/* The widest a page gets, and the width of a column of text and forms. */
 	--page-width: 64rem;
-	--text-width: 32rem;
+	--text-width: 24rem;
+
+	background: var(--page);
+	color: var(--ink);
+	font: 400 1rem/1.5 var(--text);
+	-webkit-text-size-adjust: 100%;
 }
 
 *,
@@ -23,58 +57,123 @@ body {
 	margin: 0;
 }
 
-/* Pushes the footer to the bottom of a short page. */
-.site {
-	display: flex;
-	flex-direction: column;
-	min-height: 100dvh;
-}
-
-.site > main {
-	flex: 1;
-}
-
-/* The header, the main part and the footer all line up on the same column. */
-.site > * {
-	width: 100%;
-	max-width: var(--page-width);
-	margin-inline: auto;
-	padding-inline: var(--space-3);
-}
-
-main {
-	padding-block: var(--space-4);
-}
-
-/* A page of text and forms: front page, log in, sign up, a challenge. */
-.narrow {
-	max-width: var(--text-width);
-}
-
-section {
-	margin-block: var(--space-4);
-}
+/* ---- Text ---- */
 
 h1,
-h2,
-h3 {
-	margin-block: 0 var(--space-2);
+h2 {
+	font-family: var(--display);
+	font-weight: 700;
+}
+
+h1 {
+	margin-block: 0 var(--space-4);
+	font-size: clamp(2.25rem, 1.5rem + 3vw, 3rem);
+	line-height: 1.05;
+	letter-spacing: -0.035em;
+}
+
+h2 {
+	margin-block: 0 var(--space-3);
+	font-size: 1.5rem;
+	line-height: 1.15;
+	letter-spacing: -0.02em;
 }
 
 p {
 	margin-block: 0 var(--space-2);
 }
 
-fieldset {
-	margin: 0 0 var(--space-3);
-	padding: var(--space-2) var(--space-3);
+a {
+	color: inherit;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.2em;
 }
 
-/* Radio buttons side by side. */
-fieldset.choices {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-3);
+a:hover {
+	text-decoration-thickness: 2px;
+}
+
+[role='alert'] {
+	color: var(--alert);
+}
+
+/* For screen readers only: words the page says to the eye another way, by a drawing or its layout. */
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+:focus-visible {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+
+/* ---- Buttons: a pill. Panel-filled by default; `primary` for what to press first; `plain` for
+   a lesser one, filled only under the pointer. A link can wear any of them with the class
+   `button`. ---- */
+
+button,
+a.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 2.5rem;
+	padding: 0.4rem 1.1rem;
+	border: 0;
+	border-radius: var(--round);
+	background: var(--panel);
+	color: var(--ink);
+	font: inherit;
+	font-weight: 500;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+button:hover,
+a.button:hover {
+	background: var(--panel-hover);
+}
+
+button.primary,
+a.button.primary {
+	min-height: 2.75rem;
+	padding-inline: 1.4rem;
+	background: var(--primary);
+	color: var(--on-primary);
+}
+
+button.primary:hover,
+a.button.primary:hover {
+	background: color-mix(in oklab, var(--primary) 85%, var(--page));
+}
+
+button.plain {
+	background: none;
+}
+
+button.plain:hover {
+	background: var(--panel);
+}
+
+button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* ---- Fields ---- */
+
+input:not([type='radio'], [type='checkbox']) {
+	min-height: 2.75rem;
+	padding: 0.5rem 0.85rem;
+	border: 1px solid var(--line);
+	border-radius: 0.75rem;
+	background: var(--field);
+	color: inherit;
+	font: inherit;
 }
 
 /* A form: fields one above the other, then a row of buttons. */
@@ -82,11 +181,23 @@ form.stack {
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-3);
+	margin-bottom: var(--space-4);
 }
 
 .field label {
 	display: grid;
 	gap: var(--space-1);
+	font-weight: 500;
+}
+
+.field input {
+	width: 100%;
+	font-weight: 400;
+}
+
+/* A form's buttons span it, like its fields. */
+form.stack .actions > button {
+	flex: 1;
 }
 
 .actions {
@@ -96,10 +207,101 @@ form.stack {
 	gap: var(--space-2);
 }
 
+/* ---- A choice of a few: radio buttons drawn as a row of segments, the chosen one filled. The
+   radio button itself stays, unseen, over its segment, so the keyboard and screen readers work as
+   for any radio group. Markup: fieldset.choices > legend + .segments > label > input + text. ---- */
+
+fieldset.choices {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+/* The choices share the row in equal parts. */
+.segments {
+	display: flex;
+	gap: 2px;
+	padding: 4px;
+	border-radius: var(--round);
+	background: var(--panel);
+}
+
+.segments label {
+	position: relative;
+	flex: 1;
+	padding: 0.4rem 1.1rem;
+	text-align: center;
+	border-radius: var(--round);
+	color: var(--ink-quiet);
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.segments label:hover {
+	color: var(--ink);
+}
+
+.segments label:has(:checked) {
+	background: var(--primary);
+	color: var(--on-primary);
+}
+
+.segments label:has(:focus-visible) {
+	outline: 2px solid var(--ink);
+	outline-offset: 2px;
+}
+
+.segments input {
+	position: absolute;
+	inset: 0;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+/* Choices that can't be changed for now. */
+fieldset:disabled .segments {
+	opacity: 0.5;
+	pointer-events: none;
+}
+
+/* Choices drawn rather than written, such as a stone for each side: the chosen one is ringed, so
+   what's drawn keeps its own colours. Each label keeps its words for screen readers. */
+.segments.drawn label {
+	display: flex;
+	justify-content: center;
+	padding: 0.4rem 0.7rem;
+}
+
+.segments.drawn label:has(:checked) {
+	background: var(--page);
+	box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+/* ---- Layout ---- */
+
+/* The header and the page line up on the same column. */
+.site > * {
+	width: 100%;
+	max-width: var(--page-width);
+	margin-inline: auto;
+	padding-inline: var(--space-3);
+}
+
+main {
+	padding-block: var(--space-4) var(--space-5);
+}
+
+/* A page of text and forms, in the middle of the page: log in, sign up, a challenge. */
+.narrow {
+	max-width: var(--text-width);
+	margin-inline: auto;
+}
+
 /* A game: the board, and beside it (below it on a narrow screen) who is to play and what to press. */
 .game {
 	display: grid;
-	gap: var(--space-3);
+	gap: var(--space-4);
 	grid-template-columns: minmax(0, 1fr);
 }
 
@@ -109,7 +311,7 @@ form.stack {
 
 @media (min-width: 50rem) {
 	.game {
-		grid-template-columns: minmax(0, 75vh) minmax(12rem, 1fr);
+		grid-template-columns: minmax(0, 75vh) minmax(14rem, 1fr);
 		align-items: start;
 	}
 }

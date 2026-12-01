@@ -108,7 +108,7 @@
 			{#if finished}
 				<p>
 					<strong>{analysis.winner ? `${SIDE_NAME[analysis.winner]} wins by ${percent(analysis.margin)}.` : 'A tie.'}</strong>
-					<button onclick={newGame}>New game</button>
+					<button class="primary" onclick={newGame}>New game</button>
 				</p>
 			{:else}
 				<p>

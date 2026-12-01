@@ -7,6 +7,7 @@ use sqlx::{PgExecutor, PgPool};
 use ts_rs::TS;
 
 use crate::auth::Player;
+use crate::random;
 
 /// The board sizes a game can have: stones across the board.
 pub const SIZES: [i32; 3] = [9, 13, 19];
@@ -51,6 +52,54 @@ impl Side {
         match text {
             "B" => Some(Side::B),
             "W" => Some(Side::W),
+            _ => None,
+        }
+    }
+}
+
+/// The side a player asks for, written "B", "W", or "random" for either, in the database and on
+/// the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum ColorChoice {
+    B,
+    W,
+    #[serde(rename = "random")]
+    Random,
+}
+
+impl ColorChoice {
+    /// Whether two players' choices can meet in one game: unless both asked for the same side.
+    pub fn fits(self, other: Self) -> bool {
+        !matches!(
+            (self, other),
+            (ColorChoice::B, ColorChoice::B) | (ColorChoice::W, ColorChoice::W)
+        )
+    }
+
+    /// The side this choice comes to: the one chosen, or for either, one drawn at random.
+    pub fn side(self) -> Result<Side, getrandom::Error> {
+        Ok(match self {
+            ColorChoice::B => Side::B,
+            ColorChoice::W => Side::W,
+            ColorChoice::Random if random::coin()? => Side::B,
+            ColorChoice::Random => Side::W,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ColorChoice::B => "B",
+            ColorChoice::W => "W",
+            ColorChoice::Random => "random",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "B" => Some(ColorChoice::B),
+            "W" => Some(ColorChoice::W),
+            "random" => Some(ColorChoice::Random),
             _ => None,
         }
     }

@@ -54,7 +54,7 @@ export async function newPage(name, { options, context } = {}) {
 export async function person(name, { site = SITE, options, context } = {}) {
   const page = await newPage(name, { options, context });
   await page.goto(`${site}/`);
-  await page.getByText("on this page now").waitFor();
+  await page.getByRole("button", { name: "Play online" }).waitFor();
   return page;
 }
 
@@ -62,20 +62,27 @@ export const text = (page) => page.locator("body").innerText();
 export const pathOf = (page) => new URL(page.url()).pathname;
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Picks a board size and presses Play online, then waits until the page says it's looking. */
-export async function lookFor(page, size) {
+/** Picks a board size and a side, and presses Play online. */
+export async function play(page, size, side = "Don't care") {
   await page.getByLabel(String(size), { exact: true }).check();
+  await page.getByLabel(side, { exact: true }).check();
   await page.getByRole("button", { name: "Play online" }).click();
-  await page.getByText(`Looking for a game on a board ${size} stones across`).waitFor();
 }
 
-/** The Open games list, as it reads. */
-export const openGames = async (page) =>
-  (await page.locator("li").allInnerTexts()).map((line) => line.replace(/\s*Play$/, ""));
+/** Like `play`, for when nobody fits: waits until the page says it's looking. */
+export async function lookFor(page, size, side) {
+  await play(page, size, side);
+  await page.getByText(`Looking for a size ${size} game`).waitFor();
+}
 
-/** Whether a page's Open games empties within a few seconds. */
-export const emptied = (page) =>
-  page.getByText("Nobody else is waiting right now.").waitFor({ timeout: 3000 }).then(() => true, () => false);
+/**
+ * Whether a page that's looking is still looking a second later, unpaired. Searches are never shown
+ * to anyone else, so this is how a test sees that a search it expected to pair with has gone.
+ */
+export async function stillLooking(page) {
+  await wait(1000);
+  return pathOf(page) === "/" && (await page.getByText(/^Looking for a size/).isVisible());
+}
 
 /** Clicks a point of a page's board, given as a share of its width and height. */
 export async function clickBoard(page, x, y) {

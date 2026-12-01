@@ -5,6 +5,7 @@
 // messages, every socket carries a heartbeat, kept in ./socket.ts.
 
 export type { ApiError } from "./bindings/ApiError";
+export type { ColorChoice } from "./bindings/ColorChoice";
 export type { EndedBy } from "./bindings/EndedBy";
 export type { FromBrowser } from "./bindings/FromBrowser";
 export type { FromPlay } from "./bindings/FromPlay";
@@ -12,7 +13,6 @@ export type { GameResult } from "./bindings/GameResult";
 export type { LobbyRefusal } from "./bindings/LobbyRefusal";
 export type { Move } from "./bindings/Move";
 export type { Notice } from "./bindings/Notice";
-export type { OpenGame } from "./bindings/OpenGame";
 export type { PlayerName } from "./bindings/PlayerName";
 export type { Refusal } from "./bindings/Refusal";
 export type { Searching } from "./bindings/Searching";

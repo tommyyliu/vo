@@ -40,7 +40,7 @@ const settle = (page) => page.waitForTimeout(300);
 async function linkGame() {
   const black = await person("black"), white = await person("white");
   await black.getByLabel("Black").check();
-  await black.getByRole("button", { name: "Make a link" }).click();
+  await black.getByRole("button", { name: "Play a friend" }).click();
   await black.waitForURL(/\/c\/[0-9a-f]{12}$/);
   await black.getByText("Waiting for your friend").waitFor();
   await white.goto(black.url());
@@ -56,7 +56,7 @@ async function linkGame() {
 {
   const alice = await person("challenger");
   await alice.getByLabel("Black").check();
-  await alice.getByRole("button", { name: "Make a link" }).click();
+  await alice.getByRole("button", { name: "Play a friend" }).click();
   await alice.waitForURL(/\/c\/[0-9a-f]{12}$/);
   const link = alice.url();
   await alice.getByText("Waiting for your friend").waitFor();
@@ -91,7 +91,7 @@ async function linkGame() {
 
   await bob.reload();
   await bob.getByText("Waiting for").waitFor();
-  check((await stones(bob)) === moves.length, "the friend's page catches up after a reload");
+  check((await stonesSoon(bob, moves.length)) === moves.length, "the friend's page catches up after a reload");
   await clickBoard(alice, 0.85, 0.5);
   await bob.getByText("Your move").waitFor();
   await clickBoard(bob, 0.15, 0.5);

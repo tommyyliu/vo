@@ -2,15 +2,13 @@
 
 import { call } from "./api";
 import { ensurePlayer } from "./me.svelte";
-import type { PlayerName } from "./wire";
-
-/** The side the challenger takes. */
-export type ColorChoice = "random" | "B" | "W";
+import type { ColorChoice, PlayerName } from "./wire";
 
 export interface Challenge {
   readonly id: string;
   readonly challenger: PlayerName;
   readonly size: number;
+  /** The side the challenger takes. */
   readonly color: ColorChoice;
   readonly status: "open" | "accepted" | "cancelled";
   /** The game it became, once accepted. */

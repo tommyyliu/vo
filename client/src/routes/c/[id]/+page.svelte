@@ -126,7 +126,7 @@
 			<strong><Name player={challenge.challenger} /></strong> invites you to a game on a board {challenge.size} stones
 			across. {sides(challenge, 'friend')}
 		</p>
-		<p><button onclick={accept} disabled={busy}>Accept</button></p>
+		<p><button class="primary" onclick={accept} disabled={busy}>Accept</button></p>
 	{/if}
 	{#if error}<p role="alert">{error}</p>{/if}
 </div>

@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::games::{GameResult, Move, Side};
+use crate::games::{ColorChoice, GameResult, Move, Side};
 
 /// A player as others see them: their name, and whether they're a guest, so a page can mark it.
 #[derive(Clone, Serialize, TS)]
@@ -102,16 +102,11 @@ pub enum Refusal {
 #[ts(export)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FromPlay {
-    /// Look for a game on a board this size: take someone's search, or list this tab's,
-    /// replacing any it had.
-    Search { size: i32 },
+    /// Look for a game on a board this size, as this side: pair with someone's search that fits,
+    /// or wait for one, replacing any search this tab had.
+    Search { size: i32, color: ColorChoice },
     /// Stop this tab's search.
     Cancel,
-    /// Take this search from Open games.
-    Take {
-        #[ts(type = "number")]
-        search: u64,
-    },
 }
 
 /// To the Play page, over `/ws/lobby`.
@@ -130,13 +125,9 @@ pub enum ToPlay {
         #[ts(type = "Array<number>")]
         called_off: Vec<i64>,
     },
-    /// Sent whenever the lobby changes: this tab's search, if it has one, everyone else's, the
-    /// longest waiting first, and how many people have the Play page open.
-    Lobby {
-        yours: Option<Searching>,
-        open: Vec<OpenGame>,
-        here: usize,
-    },
+    /// This tab's search, if it has one: sent when the tab arrives, and whenever its search
+    /// starts or stops. Nobody else's searches are ever sent.
+    Lobby { yours: Option<Searching> },
     /// What the page asked for couldn't be done.
     Refused { reason: LobbyRefusal },
 }
@@ -146,18 +137,7 @@ pub enum ToPlay {
 #[ts(export)]
 pub struct Searching {
     pub size: i32,
-    /// Seconds waited so far.
-    pub waited: f64,
-}
-
-/// Someone else's search, waiting for anyone to take it.
-#[derive(Serialize, TS)]
-#[ts(export)]
-pub struct OpenGame {
-    #[ts(type = "number")]
-    pub search: u64,
-    pub player: PlayerName,
-    pub size: i32,
+    pub color: ColorChoice,
     /// Seconds waited so far.
     pub waited: f64,
 }
@@ -171,7 +151,7 @@ pub enum LobbyRefusal {
     NotSignedIn,
     /// Not a board size games can have.
     BadSize,
-    /// The search was taken, or its page left, before this got there.
+    /// The page had already left the lobby, and whatever it asked went with it.
     Gone,
     /// The server couldn't save the game.
     NotSaved,

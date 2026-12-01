@@ -17,7 +17,7 @@ const role = async (page) => {
   check((await ann.evaluate(() => window.isSecureContext)) === false, "the page isn't a secure one, as on a phone, and loads without errors");
   const ben = await phone("ben");
   await ann.getByRole("button", { name: "Play online" }).click();
-  await ann.getByText("Looking for a game").waitFor();
+  await ann.getByText("Looking for a size").waitFor();
   const cookie = (await ann.context().cookies()).find((c) => c.name === "vo_session");
   check(cookie && !cookie.secure, "a guest's session cookie is kept over plain HTTP");
   await ben.getByRole("button", { name: "Play online" }).click();
@@ -29,7 +29,7 @@ const role = async (page) => {
 
 {
   const cal = await phone("cal"), dee = await phone("dee");
-  await cal.getByRole("button", { name: "Make a link" }).click();
+  await cal.getByRole("button", { name: "Play a friend" }).click();
   await cal.waitForURL(/\/c\//);
   await cal.getByText("Waiting for your friend").waitFor();
   check(!(await cal.getByRole("button", { name: "Copy" }).isVisible()), "the link page hides Copy, since the clipboard needs a secure page");

@@ -1,7 +1,7 @@
 // Accounts and guests: an account plays as itself, a guest gets an alliterative name and a name tag,
 // and a Play tab's search ends when another tab signs up as a different player.
 
-import { SITE, api, becomeGuest, check, done, emptied, lookFor, newPage, person, refusal } from "./lib.mjs";
+import { SITE, api, becomeGuest, check, done, lookFor, newPage, person, play, refusal, stillLooking } from "./lib.mjs";
 
 /** A guest's name: two capitalized words that start with the same letter, maybe with a number. */
 const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
@@ -39,12 +39,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
 {
   const mine = await newPage("play tab");
   await mine.goto(`${SITE}/`);
-  await mine.getByText("on this page now").waitFor();
   await lookFor(mine, 13);
-  const guest = (await mine.getByText("Playing as").innerText()).match(/Playing as (.+?) ·/)[1];
-  const other = await person("someone else");
-  await other.locator("li", { hasText: guest }).waitFor();
-  check(true, `someone else sees the guest's search: ${guest}`);
 
   const name = `acct${Date.now() % 1e6}`;
   const signup = await newPage("sign-up tab", { context: mine.context() });
@@ -56,11 +51,14 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   await signup.waitForURL(`${SITE}/`);
 
   await mine.getByText(`Signed in as ${name}`).waitFor();
-  check(await emptied(other), "signing up removes the guest's search without starting one for the new account");
   await mine.getByRole("button", { name: "Play online" }).waitFor();
-  await lookFor(mine, 13);
-  await other.locator("li", { hasText: name }).waitFor();
-  check((await other.locator("li").count()) === 1, "the new account is listed after it explicitly starts a search");
+  const other = await person("someone else");
+  await lookFor(other, 13);
+  check(await stillLooking(other), "signing up ends the guest's search without starting one for the new account");
+  await play(mine, 13);
+  await mine.waitForURL(/\/game\/\d+$/);
+  await other.waitForURL(mine.url(), { timeout: 5000 });
+  check(true, "the new account searches once it presses Play online, and is paired");
 }
 
 await done();

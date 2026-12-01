@@ -11,7 +11,7 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
 // ---- A game, played and passed ----
 {
   const play = await person("player");
-  await play.getByRole("link", { name: "Start a game" }).click();
+  await play.getByRole("link", { name: "Same device" }).click();
   await play.waitForURL(/\/play\/local/);
   await play.locator(".board").waitFor();
   const status = async () => (await play.locator(".game p").allInnerTexts()).join(" | ");
@@ -42,7 +42,7 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
 {
   const play = await person("player");
   await play.getByLabel("13", { exact: true }).check();
-  await play.getByRole("link", { name: "Start a game" }).click();
+  await play.getByRole("link", { name: "Same device" }).click();
   await play.waitForURL("**/play/local?size=13");
   await play.getByText("komi").waitFor();
   check((await play.locator(".game p").first().innerText()).includes("+ 4% komi"), "a size 13 game has 4% komi");

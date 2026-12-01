@@ -1,18 +1,25 @@
 <script lang="ts">
-	// Playing whoever's around: shows the Play page's lobby, which does the talking (see
+	// Playing whoever's around: Play online, beside the page's other ways to start a game, which
+	// give way to the search while there is one. The lobby does the talking (see
 	// ./playLobby.svelte.ts). This page is where you wait, so the lobby lives as long as it does.
 	import { goto } from '$app/navigation';
-	import { onMount } from 'svelte';
-	import Name from './Name.svelte';
+	import { onMount, type Snippet } from 'svelte';
+	import { SIDE_NAME } from '#lib/board/play.ts';
 	import { chime, primeChime } from './chime';
 	import { me } from './me.svelte';
 	import { PlayLobby } from './playLobby.svelte';
-	import type { OpenGame } from './wire';
+	import type { ColorChoice, Searching } from './wire';
 
 	let {
-		/** The board size quick play looks for. */
-		size
-	}: { size: number } = $props();
+		/** The board size to look for. */
+		size,
+		/** The side to ask for. */
+		color,
+		/** The page's other ways to start a game, shown beside Play online. */
+		children,
+		/** Whether this page is searching, or about to: what it searches for is fixed meanwhile. */
+		searching = $bindable(false)
+	}: { size: number; color: ColorChoice; children: Snippet; searching?: boolean } = $props();
 
 	const lobby = new PlayLobby({
 		// This page's game has begun: it goes there, with a sound if nobody's looking.
@@ -32,6 +39,10 @@
 		lobby.connect(playingAs);
 	});
 
+	$effect(() => {
+		searching = lobby.yours !== null || lobby.busy;
+	});
+
 	onMount(() => {
 		const ticking = setInterval(() => (now = Date.now()), 1000);
 		return () => {
@@ -43,52 +54,87 @@
 	// Each press readies the chime too: browsers let a page play sound only after a press.
 	function playOnline(): void {
 		primeChime();
-		lobby.playOnline(size);
+		lobby.playOnline(size, color);
 	}
 
-	function take(game: OpenGame): void {
-		primeChime();
-		lobby.take(game);
+	/** What a search is for, in words. */
+	function lookingFor(search: Searching): string {
+		const side = search.color === 'random' ? '' : ` as ${SIDE_NAME[search.color]}`;
+		return `Looking for a size ${search.size} game${side}`;
 	}
 
 	/** How long a search has waited, as minutes and seconds. */
-	function waited(search: { waited: number }): string {
+	function waited(search: Searching): string {
 		const seconds = Math.max(0, Math.floor(search.waited + (now - lobby.arrived) / 1000));
 		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 	}
 </script>
 
-<h2>Play online</h2>
 {#if lobby.yours}
-	<p>
-		Looking for a game on a board {lobby.yours.size} stones across… {waited(lobby.yours)}
+	<div class="looking">
+		<h2>{lookingFor(lobby.yours)}</h2>
+		<p>Waiting {waited(lobby.yours)}. Leaving this page ends the search.</p>
 		<button onclick={() => lobby.cancel()}>Cancel</button>
-	</p>
-	<p>Stay on this page while you wait: leaving it ends the search.</p>
+	</div>
 {:else}
-	<p>
-		<button onclick={playOnline} disabled={lobby.busy}>
-			{lobby.joining?.type === 'search' ? 'Joining…' : 'Play online'}
+	<div class="ways">
+		<button class="primary" onclick={playOnline} disabled={lobby.busy}>
+			{lobby.joining ? 'Joining…' : 'Play online'}
 		</button>
-		Plays whoever is waiting for a game of this size, or waits for someone.
-	</p>
+		{@render children()}
+	</div>
 {/if}
-{#if !lobby.connected}<p>Reconnecting…</p>{/if}
+{#if !lobby.connected}<p class="quiet">Reconnecting…</p>{/if}
 {#if lobby.error}<p role="alert">{lobby.error}</p>{/if}
 
-<h3>Open games</h3>
-{#if lobby.open.length === 0}
-	<p>Nobody else is waiting right now.</p>
-{:else}
-	<ul>
-		{#each lobby.open as game (game.search)}
-			<li>
-				<Name player={game.player} /> · board {game.size} · waiting {waited(game)}
-			<button onclick={() => take(game)} disabled={lobby.busy}>
-				{lobby.joining?.type === 'take' && lobby.joining.search === game.search ? 'Joining…' : 'Play'}
-			</button>
-			</li>
-		{/each}
-	</ul>
-{/if}
-<p>{lobby.here === 1 ? '1 person' : `${lobby.here} people`} on this page now.</p>
+<style>
+	/* The ways to start a game: Play online across the row, the page's others sharing the next. */
+	.ways {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: var(--space-2);
+	}
+
+	.ways > :global(*) {
+		width: 100%;
+	}
+
+	.ways > :first-child {
+		grid-column: 1 / -1;
+	}
+
+	/* While searching, this stands where the ways to start a game were. */
+	.looking {
+		padding: var(--space-4);
+		border-radius: 1.25rem;
+		background: var(--panel);
+	}
+
+	.looking h2 {
+		margin-bottom: var(--space-2);
+		font-size: 1.25rem;
+	}
+
+	.looking p {
+		margin-bottom: var(--space-3);
+		color: var(--ink-quiet);
+	}
+
+	/* Cancel, set off from the panel it's on. */
+	.looking button {
+		background: var(--page);
+	}
+
+	.looking button:hover {
+		background: var(--panel-hover);
+	}
+
+	.quiet {
+		color: var(--ink-quiet);
+	}
+
+	[role='alert'],
+	.quiet {
+		margin-top: var(--space-3);
+	}
+</style>

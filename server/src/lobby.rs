@@ -1,6 +1,10 @@
 //! The lobby: everyone with the Play page open, the games they're searching for, and the links
 //! whose makers are waiting on them. The design is the doc "Finding a game: the clean flow".
 //!
+//! Play online is automatch. A search pairs with the oldest search that fits it, on the same size
+//! of board and not asking for the same side, or waits until one does. Nobody else sees it: a page
+//! is told only about its own search.
+//!
 //! You wait on the page that shows you're waiting. A search lives in memory, tied to the
 //! connection of the Play page that made it, and goes the moment that page does: leaving it,
 //! reloading or losing the connection ends the search. Each tab searches on its own. A link is a
@@ -33,11 +37,10 @@ use crate::App;
 use crate::auth::{self, Player};
 use crate::challenges::{self, Acceptance, LinkState};
 use crate::errors::{ApiResult, internal};
-use crate::games::{self, EndedBy};
-use crate::random;
+use crate::games::{self, ColorChoice, EndedBy, Side};
 use crate::rooms;
 use crate::sockets::{self, Connection};
-use crate::wire::{FromPlay, LobbyRefusal, Notice, OpenGame, Searching, ToPlay};
+use crate::wire::{FromPlay, LobbyRefusal, Notice, Searching, ToPlay};
 
 /// How long the lobby remembers which tab it paired into which game.
 const REMEMBERED: Duration = Duration::from_secs(60);
@@ -55,8 +58,6 @@ struct Waiting {
     links: Vec<LinkPage>,
     /// The games started here lately, for tabs whose news of them was lost.
     paired: Vec<Paired>,
-    /// The id the last search got.
-    last_search: u64,
 }
 
 struct PlayPage {
@@ -84,8 +85,8 @@ enum PlayStatus {
 }
 
 struct Search {
-    id: u64,
     size: i32,
+    color: ColorChoice,
     since: Instant,
 }
 
@@ -107,11 +108,13 @@ struct LinkPage {
 enum Decision {
     /// Nothing more to do: it's done, or answered.
     Done,
-    /// Start a game between the page whose search was taken and the page that took it.
+    /// Start a game between the page that was waiting and the page whose search fits it.
     Pair {
         waiter: usize,
         taker: usize,
         size: i32,
+        /// The side the waiter takes. Either, when neither of them minded.
+        waiter_plays: ColorChoice,
     },
 }
 
@@ -120,7 +123,7 @@ pub struct PlayPageId {
     tab: Option<String>,
 }
 
-/// Opens a Play page's socket. Anyone may watch the open games; searching needs a player.
+/// Opens a Play page's socket. Anyone may open one; searching needs a player.
 pub async fn play_socket(
     ws: WebSocketUpgrade,
     State(app): State<App>,
@@ -218,9 +221,10 @@ impl Lobby {
                 waiter,
                 taker,
                 size,
+                waiter_plays,
             } => {
-                let game = start_game(app, lobby.player_at(waiter)?, lobby.player_at(taker)?, size)
-                    .await?;
+                let (waiter_id, taker_id) = (lobby.player_at(waiter)?, lobby.player_at(taker)?);
+                let game = start_game(app, waiter_id, taker_id, size, waiter_plays).await?;
                 lobby.record_pairing(waiter, taker, game);
                 Ok(())
             }
@@ -265,18 +269,22 @@ impl Lobby {
     }
 }
 
-/// Starts a game between two players on a board this size, with colours drawn at random, and
-/// opens its room so the first moves fall due.
-async fn start_game(app: &App, waiter: i64, taker: i64, size: i32) -> Result<i64, LobbyRefusal> {
+/// Starts a game between two players on a board this size, the waiter on the side given (drawn
+/// at random for either), and opens its room so the first moves fall due.
+async fn start_game(
+    app: &App,
+    waiter: i64,
+    taker: i64,
+    size: i32,
+    waiter_plays: ColorChoice,
+) -> Result<i64, LobbyRefusal> {
     let not_saved = |error: &dyn std::fmt::Display| {
         tracing::error!(%error, "couldn't start a game");
         LobbyRefusal::NotSaved
     };
-    let waiter_plays_black = random::coin().map_err(|error| not_saved(&error))?;
-    let (black, white) = if waiter_plays_black {
-        (waiter, taker)
-    } else {
-        (taker, waiter)
+    let (black, white) = match waiter_plays.side().map_err(|error| not_saved(&error))? {
+        Side::B => (waiter, taker),
+        Side::W => (taker, waiter),
     };
     let game = games::create(&app.db, black, white, size)
         .await
@@ -293,13 +301,12 @@ impl Waiting {
             player,
             status: PlayStatus::Idle,
         });
-        self.refresh();
+        self.tell(self.play.len() - 1);
     }
 
     /// The page has gone, and its search with it.
     fn leave(&mut self, page: u64) {
         self.play.retain(|play| play.connection.id != page);
-        self.refresh();
     }
 
     /// The games the lobby lately paired this tab into, for this player. Each is told on every
@@ -324,70 +331,56 @@ impl Waiting {
             return Ok(Decision::Done);
         }
         match message {
-            FromPlay::Search { size } => {
+            FromPlay::Search { size, color } => {
                 if !games::SIZES.contains(&size) {
                     return Err(LobbyRefusal::BadSize);
                 }
                 let player = self.player_at(me)?;
-                if let Some(waiter) = self.oldest_search(size, player) {
+                if let Some((waiter, asked)) = self.oldest_fitting(size, color, player) {
                     return Ok(Decision::Pair {
                         waiter,
                         taker: me,
                         size,
+                        waiter_plays: waiters_side(asked, color),
                     });
                 }
-                // Nobody to play: this page's search is listed, replacing any it had.
-                self.last_search += 1;
+                // Nobody to play: this page waits, its search replacing any it had.
                 self.play[me].status = PlayStatus::Searching(Search {
-                    id: self.last_search,
                     size,
+                    color,
                     since: Instant::now(),
                 });
-                self.refresh();
+                self.tell(me);
                 Ok(Decision::Done)
             }
             FromPlay::Cancel => {
                 self.play[me].status = PlayStatus::Idle;
-                self.refresh();
+                self.tell(me);
                 Ok(Decision::Done)
-            }
-            FromPlay::Take { search } => {
-                let player = self.player_at(me)?;
-                let (waiter, size) = self
-                    .play
-                    .iter()
-                    .enumerate()
-                    .find_map(|(other, play)| {
-                        let taken = play.search().filter(|taken| taken.id == search)?;
-                        Some((other, taken.size))
-                    })
-                    .ok_or(LobbyRefusal::Gone)?;
-                // Open games never offers your own searches, so as far as you know, this one
-                // has gone.
-                if self.player_at(waiter)? == player {
-                    return Err(LobbyRefusal::Gone);
-                }
-                Ok(Decision::Pair {
-                    waiter,
-                    taker: me,
-                    size,
-                })
             }
         }
     }
 
-    /// The page with the oldest search of this size from anyone but `player`.
-    fn oldest_search(&self, size: i32, player: i64) -> Option<usize> {
+    /// The page with the oldest search that fits this one, from anyone but `player`, and the
+    /// side that search asked for.
+    fn oldest_fitting(
+        &self,
+        size: i32,
+        color: ColorChoice,
+        player: i64,
+    ) -> Option<(usize, ColorChoice)> {
         self.play
             .iter()
             .enumerate()
             .filter(|&(other, _)| self.player_at(other).is_ok_and(|id| id != player))
             .filter_map(|(other, play)| {
-                let search = play.search().filter(|search| search.size == size)?;
-                Some((other, search.since))
+                let search = play
+                    .search()
+                    .filter(|search| search.size == size && search.color.fits(color))?;
+                Some((other, search))
             })
-            .min_by_key(|&(_, since)| since)
-            .map(|(other, _)| other)
+            .min_by_key(|&(_, search)| search.since)
+            .map(|(other, search)| (other, search.color))
     }
 
     /// Two pages have been paired into a game: both are done searching, both are told, and the
@@ -409,41 +402,17 @@ impl Waiting {
                 });
             }
         }
-        self.refresh();
     }
 
-    /// Sends every Play page the lobby as it now stands: its own search, everyone else's, and
-    /// how many people are here. Called after anything that changes them.
-    fn refresh(&self) {
-        let mut searching: Vec<(&PlayPage, &Search)> = self
-            .play
-            .iter()
-            .filter_map(|play| play.search().map(|search| (play, search)))
-            .collect();
-        searching.sort_by_key(|&(_, search)| search.since);
-        let here = people_in(&self.play);
-
-        for page in &self.play {
-            let me = page.player.as_ref().map(|player| player.id);
-            let open = searching
-                .iter()
-                .filter_map(|&(other, search)| {
-                    let player = other.player.as_ref()?;
-                    // Your own searches, in any of your tabs, aren't yours to take.
-                    (Some(player.id) != me).then(|| OpenGame {
-                        search: search.id,
-                        player: player.shown(),
-                        size: search.size,
-                        waited: search.since.elapsed().as_secs_f64(),
-                    })
-                })
-                .collect();
-            let yours = page.search().map(|search| Searching {
-                size: search.size,
-                waited: search.since.elapsed().as_secs_f64(),
-            });
-            page.connection.send(&ToPlay::Lobby { yours, open, here });
-        }
+    /// Tells the Play page at `index` its search as it now stands.
+    fn tell(&self, index: usize) {
+        let page = &self.play[index];
+        let yours = page.search().map(|search| Searching {
+            size: search.size,
+            color: search.color,
+            waited: search.since.elapsed().as_secs_f64(),
+        });
+        page.connection.send(&ToPlay::Lobby { yours });
     }
 
     /// Where the Play page with this connection sits. A page sends only while it's connected,
@@ -455,7 +424,7 @@ impl Waiting {
             .ok_or(LobbyRefusal::Gone)
     }
 
-    /// The player at a Play page, who must be signed in to search or take a search.
+    /// The player at a Play page, who must be signed in to search.
     fn player_at(&self, index: usize) -> Result<i64, LobbyRefusal> {
         self.play[index]
             .player
@@ -481,17 +450,14 @@ impl Waiting {
     }
 }
 
-/// How many people have the Play page open: each player once, however many tabs they have,
-/// and each tab with nobody signed in as one more.
-fn people_in(pages: &[PlayPage]) -> usize {
-    let mut players: Vec<i64> = pages
-        .iter()
-        .filter_map(|page| page.player.as_ref().map(|player| player.id))
-        .collect();
-    players.sort_unstable();
-    players.dedup();
-    let anonymous = pages.iter().filter(|page| page.player.is_none()).count();
-    players.len() + anonymous
+/// The side a waiter takes against a search that fits theirs: the one they asked for, or if they
+/// didn't mind, the one the other's choice leaves them.
+fn waiters_side(waiter: ColorChoice, taker: ColorChoice) -> ColorChoice {
+    match (waiter, taker) {
+        (ColorChoice::Random, ColorChoice::B) => ColorChoice::W,
+        (ColorChoice::Random, ColorChoice::W) => ColorChoice::B,
+        (asked, _) => asked,
+    }
 }
 
 #[cfg(test)]
@@ -504,8 +470,9 @@ mod tests {
     use serde_json::Value;
     use tokio::sync::mpsc::UnboundedReceiver;
 
-    use super::{Decision, Waiting};
+    use super::{Decision, Waiting, waiters_side};
     use crate::auth::Player;
+    use crate::games::ColorChoice;
     use crate::sockets::test_connection;
     use crate::wire::{FromPlay, LobbyRefusal};
 
@@ -558,8 +525,18 @@ mod tests {
         Page { id, sent }
     }
 
+    /// A search from someone who doesn't mind which side they play.
     fn search(lobby: &mut Waiting, page: &Page, size: i32) -> Result<Decision, LobbyRefusal> {
-        lobby.handle_message(page.id, FromPlay::Search { size })
+        search_as(lobby, page, size, ColorChoice::Random)
+    }
+
+    fn search_as(
+        lobby: &mut Waiting,
+        page: &Page,
+        size: i32,
+        color: ColorChoice,
+    ) -> Result<Decision, LobbyRefusal> {
+        lobby.handle_message(page.id, FromPlay::Search { size, color })
     }
 
     fn index(lobby: &Waiting, page: &Page) -> usize {
@@ -572,7 +549,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_search_takes_the_oldest_of_its_size_from_someone_else() {
+    async fn a_search_pairs_with_the_oldest_of_its_size_from_someone_else() {
         // Two searches of one size wait side by side only when they're one player's, in two tabs.
         let mut lobby = Waiting::default();
         let (ann, ben, anns_other_tab, dee) = (
@@ -591,8 +568,52 @@ mod tests {
             waiter: index(&lobby, &ann),
             taker: index(&lobby, &dee),
             size: 9,
+            waiter_plays: ColorChoice::Random,
         };
         assert_eq!(search(&mut lobby, &dee, 9), Ok(expected));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn two_asking_for_the_same_side_wait_apart() {
+        let mut lobby = Waiting::default();
+        let (ann, ben, cal, dee) = (
+            arrive(&mut lobby, "a", Some(1)),
+            arrive(&mut lobby, "b", Some(2)),
+            arrive(&mut lobby, "c", Some(3)),
+            arrive(&mut lobby, "d", Some(4)),
+        );
+        let black = ColorChoice::B;
+        assert_eq!(search_as(&mut lobby, &ann, 9, black), Ok(Decision::Done));
+        a_moment().await;
+        assert_eq!(search_as(&mut lobby, &ben, 9, black), Ok(Decision::Done));
+        a_moment().await;
+        // White fits the oldest Black, and someone who doesn't mind fits the other.
+        let white_meets_ann = Decision::Pair {
+            waiter: index(&lobby, &ann),
+            taker: index(&lobby, &cal),
+            size: 9,
+            waiter_plays: black,
+        };
+        let cal_white = search_as(&mut lobby, &cal, 9, ColorChoice::W);
+        assert_eq!(cal_white, Ok(white_meets_ann));
+        lobby.record_pairing(index(&lobby, &ann), index(&lobby, &cal), 1);
+        let either_meets_ben = Decision::Pair {
+            waiter: index(&lobby, &ben),
+            taker: index(&lobby, &dee),
+            size: 9,
+            waiter_plays: black,
+        };
+        assert_eq!(search(&mut lobby, &dee, 9), Ok(either_meets_ben));
+    }
+
+    #[test]
+    fn a_waiter_who_doesnt_mind_takes_the_side_left_over() {
+        use ColorChoice::{B, Random, W};
+        assert_eq!(waiters_side(B, Random), B);
+        assert_eq!(waiters_side(W, B), W);
+        assert_eq!(waiters_side(Random, B), W);
+        assert_eq!(waiters_side(Random, W), B);
+        assert_eq!(waiters_side(Random, Random), Random);
     }
 
     #[tokio::test(start_paused = true)]
@@ -605,9 +626,8 @@ mod tests {
         assert_eq!(search(&mut lobby, &one_tab, 9), Ok(Decision::Done));
         a_moment().await;
         assert_eq!(search(&mut lobby, &other_tab, 9), Ok(Decision::Done));
-        let search_id = lobby.play[index(&lobby, &one_tab)].search().unwrap().id;
-        let take = lobby.handle_message(other_tab.id, FromPlay::Take { search: search_id });
-        assert_eq!(take, Err(LobbyRefusal::Gone));
+        assert!(lobby.play[index(&lobby, &one_tab)].search().is_some());
+        assert!(lobby.play[index(&lobby, &other_tab)].search().is_some());
     }
 
     #[tokio::test(start_paused = true)]
@@ -622,8 +642,6 @@ mod tests {
             Err(LobbyRefusal::NotSignedIn)
         );
         assert_eq!(search(&mut lobby, &ann, 10), Err(LobbyRefusal::BadSize));
-        let take = lobby.handle_message(ann.id, FromPlay::Take { search: 99 });
-        assert_eq!(take, Err(LobbyRefusal::Gone));
     }
 
     #[tokio::test(start_paused = true)]
@@ -641,10 +659,8 @@ mod tests {
         assert_eq!(ann.games_started(), [42]);
         assert_eq!(ben.games_started(), [42]);
 
-        // Ben asks for another game before hearing of his first: he's told it again instead.
-        let cal_search = lobby.play[index(&lobby, &cal)].search().unwrap().id;
-        let again = lobby.handle_message(ben.id, FromPlay::Take { search: cal_search });
-        assert_eq!(again, Ok(Decision::Done));
+        // Ben searches again before hearing of his first game: he's told it again instead.
+        assert_eq!(search(&mut lobby, &ben, 13), Ok(Decision::Done));
         assert_eq!(ben.games_started(), [42]);
         assert!(
             lobby.play[index(&lobby, &cal)].search().is_some(),
@@ -673,41 +689,41 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn open_games_leave_out_your_own_searches() {
+    async fn a_page_hears_only_of_its_own_search() {
         let mut lobby = Waiting::default();
-        let (mut ann, mut anns_other_tab, mut ben, mut nobody) = (
+        let (mut ann, mut ben) = (
             arrive(&mut lobby, "a", Some(1)),
-            arrive(&mut lobby, "b", Some(1)),
-            arrive(&mut lobby, "c", Some(2)),
-            arrive(&mut lobby, "d", None),
+            arrive(&mut lobby, "b", Some(2)),
         );
-        search(&mut lobby, &ann, 9).unwrap();
+        assert!(
+            ann.lobby()["yours"].is_null(),
+            "told on arrival it isn't searching"
+        );
+        ben.heard();
 
+        search_as(&mut lobby, &ann, 9, ColorChoice::B).unwrap();
         let anns = ann.lobby();
         assert_eq!(anns["yours"]["size"], 9);
-        assert_eq!(anns["open"].as_array().unwrap().len(), 0);
-        let other_tab = anns_other_tab.lobby();
-        assert!(other_tab["yours"].is_null());
-        assert_eq!(other_tab["open"].as_array().unwrap().len(), 0);
-        assert_eq!(nobody.lobby()["open"].as_array().unwrap().len(), 1);
-        let bens = ben.lobby();
-        assert_eq!(bens["open"][0]["player"]["name"], "Player 1");
-        // Ann counts once for her two tabs, and the tab with nobody signed in counts too.
-        assert_eq!(bens["here"], 3);
+        assert_eq!(anns["yours"]["color"], "B");
+        assert!(ben.heard().is_empty(), "nobody else hears of it");
     }
 
     #[tokio::test(start_paused = true)]
     async fn leaving_ends_a_search_and_cancel_withdraws_one() {
         let mut lobby = Waiting::default();
-        let (ann, ben, mut cal) = (
+        let (ann, mut ben, cal, dee) = (
             arrive(&mut lobby, "a", Some(1)),
             arrive(&mut lobby, "b", Some(2)),
             arrive(&mut lobby, "c", Some(3)),
+            arrive(&mut lobby, "d", Some(4)),
         );
         search(&mut lobby, &ann, 9).unwrap();
         search(&mut lobby, &ben, 13).unwrap();
         lobby.leave(ann.id);
         lobby.handle_message(ben.id, FromPlay::Cancel).unwrap();
-        assert_eq!(cal.lobby()["open"].as_array().unwrap().len(), 0);
+        assert!(ben.lobby()["yours"].is_null());
+        // Neither is there to pair with.
+        assert_eq!(search(&mut lobby, &cal, 9), Ok(Decision::Done));
+        assert_eq!(search(&mut lobby, &dee, 13), Ok(Decision::Done));
     }
 }

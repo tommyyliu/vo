@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CALLED_OFF, PlayLobby, REFUSED, type PlayLobbyOptions } from "./playLobby.svelte";
 import type { LiveHandlers, LiveSocket } from "./socket";
-import type { FromPlay, Notice, OpenGame, PlayerName, ToPlay } from "./wire";
+import type { FromPlay, Notice, PlayerName, ToPlay } from "./wire";
 
 type Hello = Extract<ToPlay, { type: "hello" }>;
 
@@ -45,8 +45,7 @@ function lobbyFor(player: PlayerName = ANN) {
   const hear = (message: ToPlay | Notice): void => socket().handlers.onmessage(message);
   const hello = (more: Partial<Hello> = {}): void =>
     hear({ type: "hello", player, started: [], calledOff: [], ...more });
-  const searching = (size: number): void =>
-    hear({ type: "lobby", yours: { size, waited: 0 }, open: [], here: 1 });
+  const searching = (size: number): void => hear({ type: "lobby", yours: { size, color: "random", waited: 0 } });
   /** Connected, as the player: where most tests begin. */
   const ready = (): void => {
     lobby.connect(player.name);
@@ -72,7 +71,7 @@ describe("PlayLobby", () => {
     const t = lobbyFor();
     t.lobby.connect(null);
     t.hello({ player: null });
-    await t.lobby.playOnline(9);
+    await t.lobby.playOnline(9, "random");
     expect(t.lobby.busy).toBe(true);
     expect(t.sockets).toHaveLength(2);
     expect(t.socket().sent).toEqual([]);
@@ -81,7 +80,7 @@ describe("PlayLobby", () => {
     t.lobby.connect(ANN.name);
     expect(t.sockets).toHaveLength(2);
     t.hello();
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9 }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }]);
     expect(t.lobby.busy).toBe(true);
     t.searching(9);
     expect(t.lobby.busy).toBe(false);
@@ -92,7 +91,7 @@ describe("PlayLobby", () => {
     vi.useFakeTimers();
     const t = lobbyFor();
     t.lobby.connect(ANN.name);
-    await t.lobby.playOnline(9);
+    await t.lobby.playOnline(9, "random");
 
     vi.advanceTimersByTime(2999);
     expect(t.lobby.busy).toBe(true);
@@ -105,7 +104,7 @@ describe("PlayLobby", () => {
     expect(t.socket().sent).toEqual([]);
 
     const expiredSocket = t.socket();
-    await t.lobby.playOnline(13);
+    await t.lobby.playOnline(13, "random");
     expect(t.ensurePlayer).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
     expect(expiredSocket.closed).toBe(true);
     expiredSocket.handlers.onmessage({ type: "hello", player: ANN, started: [], calledOff: [] });
@@ -113,14 +112,14 @@ describe("PlayLobby", () => {
     t.hello();
     t.searching(13);
     expect(t.lobby.error).toBe("");
-    expect(t.socket().sent).toEqual([{ type: "search", size: 13 }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 13, color: "random" }]);
   });
 
   it("explains a missing session as soon as the new socket answers anonymously", async () => {
     const t = lobbyFor();
     t.lobby.connect(null);
     t.hello({ player: null });
-    await t.lobby.playOnline(9);
+    await t.lobby.playOnline(9, "random");
     expect(t.lobby.busy).toBe(true);
 
     t.hello({ player: null });
@@ -135,7 +134,7 @@ describe("PlayLobby", () => {
     t.lobby.connect(null);
     const guest = Promise.withResolvers<PlayerName>();
     t.ensurePlayer.mockReturnValueOnce(guest.promise);
-    const pressed = t.lobby.playOnline(9);
+    const pressed = t.lobby.playOnline(9, "random");
 
     vi.advanceTimersByTime(3000);
     expect(t.lobby.busy).toBe(false);
@@ -150,26 +149,26 @@ describe("PlayLobby", () => {
     vi.useFakeTimers();
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9);
+    await t.lobby.playOnline(9, "random");
     vi.advanceTimersByTime(3000);
 
     expect(t.lobby.busy).toBe(false);
     expect(t.lobby.error).toMatch(/try again/i);
     t.hello();
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9 }, { type: "cancel" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }, { type: "cancel" }]);
   });
 
   it("searches again after a dropped connection", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(13);
+    await t.lobby.playOnline(13, "random");
     t.socket().handlers.ondrop?.();
     expect(t.lobby.connected).toBe(false);
     t.hello();
     expect(t.lobby.connected).toBe(true);
     expect(t.socket().sent).toEqual([
-      { type: "search", size: 13 },
-      { type: "search", size: 13 },
+      { type: "search", size: 13, color: "random" },
+      { type: "search", size: 13, color: "random" },
     ]);
   });
 
@@ -177,7 +176,7 @@ describe("PlayLobby", () => {
     const t = lobbyFor();
     const other = { name: "Calm Camel", guest: false };
     t.ready();
-    await t.lobby.playOnline(13);
+    await t.lobby.playOnline(13, "random");
     t.searching(13);
 
     t.lobby.connect(other.name);
@@ -192,10 +191,10 @@ describe("PlayLobby", () => {
   it("doesn't search again once cancelled", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9);
+    await t.lobby.playOnline(9, "random");
     t.lobby.cancel();
     t.hello();
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9 }, { type: "cancel" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }, { type: "cancel" }]);
   });
 
   it("goes to its game when the server says it has begun", () => {
@@ -208,19 +207,19 @@ describe("PlayLobby", () => {
   it("opens a game it was paired into while away, rather than searching again", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9);
+    await t.lobby.playOnline(9, "random");
     t.hello({ started: [42] });
     expect(t.started).toEqual([42]);
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9 }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }]);
   });
 
   it("says once that its game was called off, and doesn't search again", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9);
+    await t.lobby.playOnline(9, "random");
     t.hello({ calledOff: [7] });
     expect(t.lobby.error).toBe(CALLED_OFF);
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9 }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }]);
 
     // The server says so on every reconnect for a minute; the page has said it already.
     t.lobby.error = "";
@@ -228,35 +227,36 @@ describe("PlayLobby", () => {
     expect(t.lobby.error).toBe("");
   });
 
-  it("keeps searching when a take finds its game gone, but not when its search is refused", async () => {
+  it("doesn't search again once a search is refused", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9);
-    t.hear({ type: "refused", reason: "gone" });
-    expect(t.lobby.error).toBe(REFUSED.gone);
-    t.hello();
-    expect(t.socket().sent).toHaveLength(2);
-
+    await t.lobby.playOnline(9, "random");
     t.hear({ type: "refused", reason: "notSaved" });
+    expect(t.lobby.error).toBe(REFUSED.notSaved);
+    expect(t.lobby.busy).toBe(false);
     t.hello();
-    expect(t.socket().sent).toHaveLength(2);
+    expect(t.socket().sent).toHaveLength(1);
   });
 
-  it("takes an open game by its search", async () => {
+  it("asks for its side, and again after a drop, and waits for the server to wait on that side", async () => {
     const t = lobbyFor();
     t.ready();
-    const game: OpenGame = { search: 3, player: { name: "Calm Camel", guest: true }, size: 13, waited: 4 };
-    await t.lobby.take(game);
-    expect(t.socket().sent).toEqual([{ type: "take", search: 3 }]);
+    await t.lobby.playOnline(13, "B");
+    t.hear({ type: "lobby", yours: { size: 13, color: "random", waited: 0 } });
+    expect(t.lobby.busy).toBe(true);
+    t.hear({ type: "lobby", yours: { size: 13, color: "B", waited: 0 } });
+    expect(t.lobby.busy).toBe(false);
+
+    t.socket().handlers.ondrop?.();
+    t.hello();
+    const asked = { type: "search", size: 13, color: "B" };
+    expect(t.socket().sent).toEqual([asked, asked]);
   });
 
-  it("shows the lobby as the server sends it", () => {
+  it("shows its search as the server sends it", () => {
     const t = lobbyFor();
     t.ready();
-    const open: OpenGame[] = [{ search: 1, player: { name: "Calm Camel", guest: true }, size: 9, waited: 12 }];
-    t.hear({ type: "lobby", yours: { size: 13, waited: 3 }, open, here: 2 });
-    expect(t.lobby.yours).toEqual({ size: 13, waited: 3 });
-    expect(t.lobby.open).toEqual(open);
-    expect(t.lobby.here).toBe(2);
+    t.hear({ type: "lobby", yours: { size: 13, color: "W", waited: 3 } });
+    expect(t.lobby.yours).toEqual({ size: 13, color: "W", waited: 3 });
   });
 });

@@ -40,7 +40,7 @@
 				<input type="password" bind:value={password} required minlength="8" maxlength="128" autocomplete="new-password" />
 			</label>
 		</div>
-		<div class="actions"><button>Sign up</button></div>
+		<div class="actions"><button class="primary">Sign up</button></div>
 		{#if error}<p role="alert">{error}</p>{/if}
 	</form>
 

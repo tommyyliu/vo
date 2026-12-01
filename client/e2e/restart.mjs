@@ -4,7 +4,7 @@
 
 import { execFileSync } from "node:child_process";
 import {
-  DB, SITE, api, becomeGuest, check, clickBoard, done, host, lookFor, newPage, person, restartServer, stones,
+  DB, SITE, api, becomeGuest, check, clickBoard, done, host, lookFor, newPage, person, play, restartServer, stones,
 } from "./lib.mjs";
 
 // A game with one move played.
@@ -34,10 +34,9 @@ await clickBoard(before, 0.5, 0.5);
 await before.getByText("Waiting for").waitFor();
 execFileSync("psql", ["-d", DB, "-qc", `update move set fingerprint = '0000000000000000' where game = ${changedGame}`]);
 
-// And a search, with someone watching Open games.
-const searcher = await person("searcher"), watcher = await person("watcher");
+// And a search.
+const searcher = await person("searcher");
 await lookFor(searcher, 13);
-await watcher.locator("li", { hasText: "board 13" }).waitFor();
 
 await restartServer();
 
@@ -48,11 +47,13 @@ for (const [who, page] of [["black", black], ["white", white]]) {
 }
 check((await stones(black)) === 1, "the board keeps its stone");
 
-await watcher.getByText("Reconnecting…").waitFor({ state: "hidden", timeout: 30_000 });
 await searcher.getByText("Reconnecting…").waitFor({ state: "hidden", timeout: 30_000 });
-const listed = await watcher.locator("li", { hasText: /board 13 · waiting 0:0\d/ }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
-check(listed, "the searching page reconnects and searches again, listed afresh");
-check(await searcher.getByText("Looking for a game on a board 13").isVisible(), "and still says it's looking");
+check(await searcher.getByText("Looking for a size 13 game").isVisible(), "the searching page reconnects, and still says it's looking");
+const another = await person("another");
+await play(another, 13);
+await another.waitForURL(/\/game\/\d+$/);
+const paired = await searcher.waitForURL(another.url(), { timeout: 5000 }).then(() => true, () => false);
+check(paired, "and it searched again: someone searching the same size is paired with it");
 
 const reader = await newPage("reader");
 await reader.goto(`${SITE}/game/${changedGame}`);
