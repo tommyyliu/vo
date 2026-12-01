@@ -4,7 +4,7 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { SITE, api, becomeGuest, check, clickBoard, done, host, newPage, refusal } from "./lib.mjs";
+import { SITE, api, check, clickBoard, done, guestGame, newPage, refusal } from "./lib.mjs";
 
 /** The move a page's analysis board shows, as its panel says it: "Move 3: Black played", or "The start". */
 const showing = async (page) => (await page.locator(".panel strong").innerText()).replace(/\.$/, "");
@@ -121,19 +121,9 @@ async function download(page) {
 
 // ---- A finished game, reviewed ----
 {
-  const black = await newPage("black"), white = await newPage("white");
-  await black.goto(`${SITE}/`);
-  await white.goto(`${SITE}/`);
-  await becomeGuest(black);
-  await becomeGuest(white);
-  const { id } = JSON.parse((await api(black, "POST", "/challenges", { size: 9, color: "B" })).text);
-  await host(black, id);
-  const { game } = JSON.parse((await api(white, "POST", `/challenges/${id}/accept`)).text);
+  const { black, white, game } = await guestGame();
   check(refusal(await api(black, "GET", `/games/${game}`)) === "gameNotOver", "a game still being played can't be reviewed");
 
-  await black.goto(`${SITE}/game/${game}`);
-  await white.goto(`${SITE}/game/${game}`);
-  await black.getByText("Your move").waitFor();
   await clickBoard(black, 0.5, 0.5);
   await white.getByText("Your move").waitFor();
   await clickBoard(white, 0.3, 0.3);

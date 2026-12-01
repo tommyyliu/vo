@@ -1,0 +1,113 @@
+// An analysis with the rules stood in for (../board/standInRules.ts), which refuse one point. See
+// ./analysisBoard.svelte.ts.
+
+import { describe, expect, it } from "vitest";
+import type { Move } from "../board/rules";
+import { standInRules } from "../board/standInRules";
+import type { GameRecord } from "../live/wire";
+import { AnalysisBoard } from "./analysisBoard.svelte";
+import { SgfError } from "./sgf";
+
+const at = (x: number): Move => ({ kind: "place", x, y: 0.5 });
+const PASS: Move = { kind: "pass" };
+/** Where on the board's middle row the stand-in rules refuse a stone. */
+const ILLEGAL_X = 0.99;
+const ILLEGAL = at(ILLEGAL_X);
+const rules = standInRules(ILLEGAL_X);
+
+const empty = () => AnalysisBoard.empty(rules, 1 / 18, 0.09);
+
+/** A finished game between two guests, with these moves. */
+function record(moves: Move[]): GameRecord {
+  return {
+    black: { name: "Odd Otter", guest: true },
+    white: { name: "Bold Bee", guest: true },
+    size: 9,
+    radius: 1 / 18,
+    komi: 0.09,
+    moves,
+    result: { endedBy: "resignation", winner: "W", margin: null },
+  };
+}
+
+describe("AnalysisBoard", () => {
+  it("plays from the move shown, and steps about the tree", () => {
+    const board = empty();
+    expect(board.untouched).toBe(true);
+    board.play(at(0.1));
+    board.play(at(0.2));
+    board.back();
+    board.play(at(0.3));
+    expect(board.untouched).toBe(false);
+    expect(board.current.move).toEqual(at(0.3));
+    board.beside(-1);
+    expect(board.current.move).toEqual(at(0.2));
+    board.toStart();
+    expect(board.current).toBe(board.tree.root);
+    board.toEnd();
+    expect(board.current.move).toEqual(at(0.2));
+    board.on();
+    expect(board.current.move, "nothing after the end").toEqual(at(0.2));
+  });
+
+  it("refuses what the rules refuse, and counts only what changed it", () => {
+    const board = empty();
+    expect(board.play(ILLEGAL)).toBe(false);
+    expect(board.changed).toBe(false);
+    const shape = board.shape;
+    expect(board.play(PASS)).toBe(true);
+    expect(board.changed).toBe(true);
+    expect(board.shape).toBe(shape + 1);
+  });
+
+  it("takes a move out, with everything after it, but never the start", () => {
+    const board = empty();
+    expect(board.canTakeOut).toBe(false);
+    board.play(at(0.1));
+    board.play(at(0.2));
+    board.back();
+    board.takeOut();
+    expect(board.current).toBe(board.tree.root);
+    expect(board.untouched).toBe(true);
+  });
+
+  it("opens a finished game at its last move, whose own moves stay put", () => {
+    const board = AnalysisBoard.ofGame(rules, "7", record([at(0.1), at(0.2)]));
+    expect(board.current.move).toEqual(at(0.2));
+    expect(board.canTakeOut).toBe(false);
+    board.back();
+    board.play(at(0.3));
+    expect(board.canTakeOut, "a variation off the game can go").toBe(true);
+    expect(() => AnalysisBoard.ofGame(rules, "8", record([ILLEGAL]))).toThrow(/doesn't replay/);
+  });
+
+  it("marks the positions something is said about, and only while something is", () => {
+    const board = empty();
+    board.play(at(0.1));
+    board.comment("Black takes the middle.");
+    expect(board.commented.has(board.current)).toBe(true);
+    expect(board.changed).toBe(true);
+    board.comment("  ");
+    expect(board.commented.has(board.current)).toBe(false);
+  });
+
+  it("writes a game's review as SGF, with its players and result, under the game's name", () => {
+    const board = AnalysisBoard.ofGame(rules, "7", record([at(0.1)]));
+    const { name, text } = board.sgf();
+    expect(name).toBe("vo-game-7.sgf");
+    expect(text).toContain("PB[Odd Otter]PW[Bold Bee]RE[W+R]");
+    expect(empty().sgf().name).toBe("vo-analysis.sgf");
+  });
+
+  it("opens a file at the end of its main line, its comments marked, and says what didn't open", () => {
+    const text = "(;GM[VO]RA[0.05]C[The start.];B[0.1,0.5]C[First.](;W[0.99,0.5])(;W[0.2,0.5]))";
+    const { board, problems } = AnalysisBoard.ofFile(rules, "mine.sgf", text);
+    expect(problems).toEqual(["Move 2 can't be played there: its line stops before it."]);
+    expect(board.current.move).toEqual(at(0.2));
+    expect(board.commented.size).toBe(2);
+    expect(board.canTakeOut, "a file's moves aren't a game's").toBe(true);
+    expect(board.changed).toBe(false);
+    expect(board.sgf().name).toBe("mine.sgf");
+    expect(() => AnalysisBoard.ofFile(rules, "go.sgf", "(;GM[1])")).toThrow(SgfError);
+  });
+});

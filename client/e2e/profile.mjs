@@ -3,7 +3,7 @@
 // page at a time, and a name nobody has.
 
 import { execFileSync } from "node:child_process";
-import { DB, SITE, api, becomeGuest, check, clickBoard, done, host, newPage, pathOf } from "./lib.mjs";
+import { DB, SITE, api, check, clickBoard, done, guestGame, newPage, pathOf } from "./lib.mjs";
 
 /** The rows of a profile's table under the heading `heading`, each row's cells as text. */
 const rows = (page, heading) =>
@@ -12,14 +12,7 @@ const rows = (page, heading) =>
     .evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((td) => td.innerText.trim())));
 const profileOf = (name) => `${SITE}/player/${encodeURIComponent(name)}`;
 
-// Two guests, and a game by link between them, Black to move.
-const black = await newPage("black"), white = await newPage("white");
-await black.goto(`${SITE}/`);
-await white.goto(`${SITE}/`);
-const blackName = (await becomeGuest(black)).me.name, whiteName = (await becomeGuest(white)).me.name;
-const { id } = JSON.parse((await api(black, "POST", "/challenges", { size: 9, color: "B" })).text);
-await host(black, id);
-const { game } = JSON.parse((await api(white, "POST", `/challenges/${id}/accept`)).text);
+const { black, white, game, blackName, whiteName } = await guestGame();
 
 // ---- While they play ----
 {
@@ -37,9 +30,6 @@ const { game } = JSON.parse((await api(white, "POST", `/challenges/${id}/accept`
 }
 
 // ---- Once it's over ----
-await black.goto(`${SITE}/game/${game}`);
-await white.goto(`${SITE}/game/${game}`);
-await black.getByText("Your move").waitFor();
 await clickBoard(black, 0.5, 0.5);
 await white.getByText("Your move").waitFor();
 white.once("dialog", (dialog) => dialog.accept());

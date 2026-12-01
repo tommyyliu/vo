@@ -1,0 +1,179 @@
+// One analysis: a position worth going over, and every move tried from it, kept as a tree (./tree.ts).
+// It's opened from a finished game, whose moves are its main line and can't be taken out; from an
+// SGF file; or on an empty board. Moves go into the tree from the move shown, each position can
+// be commented on, and the whole tree can be written out as SGF. Nothing is saved yet.
+//
+// Kept apart from the analysis page, which shows it and does what needs a browser (fetching,
+// files, asking, keys), so it can be tested without a page: the rules are passed in, and stood in
+// for in the tests. Opening something else makes a new AnalysisBoard.
+
+import { SvelteSet } from "svelte/reactivity";
+import { emptyPosition, isStep, positionOf, type Board, type Move, type Rules, type Step } from "../board/rules";
+import type { GameRecord } from "../live/wire";
+import { readRecord, replay, resultForRecord, writeRecord, type GameInfo } from "./sgf";
+import { MoveTree, endOfLine, everyNode, sibling, type TreeNode } from "./tree";
+
+export type Node = TreeNode<Board>;
+
+/** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
+export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
+
+/** What an analysis was opened from. */
+export type Origin =
+  | { readonly kind: "game"; readonly id: string; readonly record: GameRecord }
+  | { readonly kind: "file"; readonly name: string; readonly info: GameInfo }
+  | { readonly kind: "empty" };
+
+export class AnalysisBoard {
+  readonly origin: Origin;
+  readonly tree: MoveTree<Board>;
+  /** The node whose board is shown. */
+  current: Node;
+  /** Changes whenever a move goes into the tree or is taken out: the tree itself isn't watched. */
+  shape = $state(0);
+  /** The positions something is said about, for the tree to mark. */
+  readonly commented = new SvelteSet<Node>();
+  /** Whether moves or comments were added or taken out since it was opened. */
+  changed = false;
+  /** The game's own moves, which can't be taken out of its review: the start, for any other. */
+  readonly #played: ReadonlySet<Node>;
+  readonly #rules: AnalysisRules;
+
+  /** An empty board this many stones across, with this radius and komi. */
+  static empty(rules: AnalysisRules, radius: number, komi: number): AnalysisBoard {
+    return new AnalysisBoard(rules, radius, komi, { kind: "empty" }, []);
+  }
+
+  /** A finished game, its moves the main line, shown at its last move. Throws if the rules here won't replay it. */
+  static ofGame(rules: AnalysisRules, id: string, record: GameRecord): AnalysisBoard {
+    return new AnalysisBoard(rules, record.radius, record.komi, { kind: "game", id, record }, record.moves);
+  }
+
+  /**
+   * An SGF file's tree, shown at the end of its main line, and what of it wasn't opened, in words.
+   * Throws SgfError when the file isn't a record that can be opened.
+   */
+  static ofFile(rules: AnalysisRules, name: string, text: string): { board: AnalysisBoard; problems: string[] } {
+    const record = readRecord(text);
+    const board = new AnalysisBoard(rules, record.radius, record.komi, { kind: "file", name, info: record.info }, []);
+    const problems = [...record.skipped, ...replay(board.tree, record, (state) => positionOf(state).toMove)];
+    for (const node of everyNode(board.tree.root)) if (node.comment.trim()) board.commented.add(node);
+    board.current = endOfLine(board.tree.root);
+    board.shape++;
+    return { board, problems };
+  }
+
+  private constructor(rules: AnalysisRules, radius: number, komi: number, origin: Origin, mainLine: readonly Move[]) {
+    this.origin = origin;
+    this.#rules = rules;
+    const position = emptyPosition(radius, komi);
+    this.tree = new MoveTree<Board>({ position, analysis: rules.analyze(position) }, (board, move) => {
+      const step = rules.play(positionOf(board), move);
+      return isStep(step) ? step : null;
+    });
+    let node = this.tree.root;
+    const along = new Set([node]);
+    for (const move of mainLine) {
+      const next = this.tree.play(node, move);
+      if (!next) throw new Error("This game doesn't replay with the rules this page runs. Reloading may help.");
+      node = next;
+      along.add(node);
+    }
+    this.#played = along;
+    this.current = $state.raw(node);
+  }
+
+  /** Whether nothing has been played from the start yet. */
+  get untouched(): boolean {
+    void this.shape;
+    return this.tree.root.children.length === 0;
+  }
+
+  /** Whether the board shown ended its game, so no move can follow it. */
+  get over(): boolean {
+    const state = this.current.state;
+    return "finished" in state && state.finished;
+  }
+
+  /** Whether the move shown can be taken out: it isn't the start, or one of the game's own moves. */
+  get canTakeOut(): boolean {
+    return !this.#played.has(this.current);
+  }
+
+  /** Shows a node's board, if there is such a node. */
+  show(node: Node | null | undefined): void {
+    if (node) this.current = node;
+  }
+
+  back(): void {
+    this.show(this.current.parent);
+  }
+
+  /** On along the line shown. */
+  on(): void {
+    this.show(this.current.children[0]);
+  }
+
+  /** To the variation before or after this one, among the moves tried from the same board. */
+  beside(step: -1 | 1): void {
+    this.show(sibling(this.current, step));
+  }
+
+  toStart(): void {
+    this.show(this.tree.root);
+  }
+
+  toEnd(): void {
+    this.show(endOfLine(this.current));
+  }
+
+  /**
+   * Plays `move` from the board shown, and shows where it leads: `made` is the board it makes, if
+   * the rules have played it already. False if it can't be played.
+   */
+  play(move: Move, made?: Step): boolean {
+    if (this.over) return false;
+    const next = this.tree.play(this.current, move, made);
+    if (!next) return false;
+    this.current = next;
+    this.#changed();
+    return true;
+  }
+
+  /** Takes the move shown, and everything after it, out of the tree, and shows the move before it. */
+  takeOut(): void {
+    if (!this.canTakeOut) return;
+    this.current = this.tree.remove(this.current);
+    this.#changed();
+  }
+
+  /** Says `text` of the position shown. */
+  comment(text: string): void {
+    const node = this.current;
+    node.comment = text;
+    this.changed = true;
+    // Adding what's there already, or deleting what isn't, changes nothing, so the tree is redrawn
+    // only when a mark comes or goes.
+    if (text.trim()) this.commented.add(node);
+    else this.commented.delete(node);
+  }
+
+  /** The whole tree as an SGF file: its name, and what it says, players and result included. */
+  sgf(): { name: string; text: string } {
+    const { radius, komi } = positionOf(this.tree.root.state);
+    const origin = this.origin;
+    const info: GameInfo =
+      origin.kind === "game"
+        ? { black: origin.record.black.name, white: origin.record.white.name, result: resultForRecord(origin.record.result) }
+        : origin.kind === "file"
+          ? origin.info
+          : {};
+    const name = origin.kind === "game" ? `vo-game-${origin.id}.sgf` : origin.kind === "file" ? origin.name : "vo-analysis.sgf";
+    return { name, text: writeRecord(this.tree.root, { radius, komi }, info, this.#rules.version) };
+  }
+
+  #changed(): void {
+    this.changed = true;
+    this.shape++;
+  }
+}
