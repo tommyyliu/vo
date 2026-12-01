@@ -87,6 +87,12 @@ export function onMainLine(node: TreeNode<unknown>): boolean {
   return true;
 }
 
+/** `root` and every node after it, each before the moves tried from it. */
+export function* everyNode<S>(root: TreeNode<S>): Generator<TreeNode<S>> {
+  yield root;
+  for (const child of root.children) yield* everyNode(child);
+}
+
 /** A node placed for drawing the tree: its column is its move number, its row its variation's. */
 export interface Placed<S> {
   readonly node: TreeNode<S>;

@@ -2,6 +2,8 @@
 // tree move through them, a comment stays with its position, a move can be taken out, and a finished
 // game opens as a review whose own moves stay put. A game still being played can't be reviewed.
 
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { SITE, api, becomeGuest, check, clickBoard, done, host, newPage, refusal } from "./lib.mjs";
 
 /** The move a page's analysis board shows, as its panel says it: "Move 3: Black played", or "The start". */
@@ -50,6 +52,58 @@ async function place(page, x, y) {
   check((await dots(page)) === 4 && (await showing(page)) === "Move 1: Black played", "taking out a move goes back to the one before it");
   await page.getByRole("button", { name: "Pass" }).click();
   check((await showing(page)) === "Move 2: White passed, a variation", "Pass plays a pass");
+
+  // ---- SGF out, and back in ----
+  const saved = await download(page);
+  check(saved.name === "vo-analysis.sgf" && saved.text.startsWith("(;FF[4]CA[UTF-8]AP[Vo:"), `the tree downloads as SGF (${saved.name})`);
+  const fresh = await newPage("reader");
+  await fresh.goto(`${SITE}/analysis`);
+  await fresh.getByText("The start").waitFor();
+  await fresh.locator("input[type=file]").setInputFiles(saved.file);
+  await fresh.getByText("From vo-analysis.sgf.").waitFor();
+  check((await dots(fresh)) === 5, "opening it gives the same tree");
+  check((await showing(fresh)) === "Move 3: Black played", "shown at the end of its main line");
+  await fresh.locator(".tree .move").nth(3).click();
+  check((await fresh.locator("textarea").inputValue()) === "Black takes the middle.", "with its comments");
+  check(!(await fresh.getByRole("button", { name: "Take out this move" }).isDisabled()), "and every move can be taken out");
+  check(new URL(fresh.url()).search === "", "the address no longer names a size");
+
+  await fresh.locator("input[type=file]").setInputFiles({ name: "go.sgf", mimeType: "application/x-go-sgf", buffer: Buffer.from("(;GM[1]SZ[19];B[dd])") });
+  await fresh.getByText("Couldn't open go.sgf: It isn't a Voronoi Go record").waitFor();
+  check((await dots(fresh)) === 5, "a file that isn't a record is refused, and the board kept");
+
+  await fresh.locator("input[type=file]").setInputFiles(fileURLToPath(new URL("../src/lib/analysis/fixtures/vgo-self-play.sgf", import.meta.url)));
+  await fresh.getByText("From vgo-self-play.sgf.").waitFor();
+  check(
+    (await showing(fresh)) === "Move 41: Black passed" && (await fresh.getByRole("status").count()) === 0,
+    "a game vgo's self-play recorded opens whole, by Vo's rules",
+  );
+  check((await fresh.locator(".panel p").first().innerText()) === "Black won by 6.7%. From vgo-self-play.sgf.", "with how it ended, in words");
+
+  const dropped = await fresh.evaluateHandle(({ name, text }) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([text], name));
+    return transfer;
+  }, saved);
+  await fresh.locator(".board").dispatchEvent("drop", { dataTransfer: dropped });
+  await fresh.getByText("From vo-analysis.sgf.").waitFor();
+  check((await dots(fresh)) === 5, "a file dropped on the page opens too");
+
+  // The game is over at its last move, so the change is made from its start.
+  await fresh.locator(".tree .move").first().click();
+  await place(fresh, 0.2, 0.2);
+  fresh.once("dialog", (dialog) => dialog.dismiss());
+  await fresh.locator("input[type=file]").setInputFiles(saved.file);
+  await fresh.waitForTimeout(200);
+  check((await showing(fresh)) === "Move 1: Black played, a variation", "opening a file over changes asks first, and No keeps them");
+}
+
+/** Downloads the analysis as SGF: its file name, what it says, and the file as a file input takes it. */
+async function download(page) {
+  const [saving] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download SGF" }).click()]);
+  const name = saving.suggestedFilename();
+  const text = await readFile(await saving.path(), "utf8");
+  return { name, text, file: { name, mimeType: "application/x-go-sgf", buffer: Buffer.from(text) } };
 }
 
 // ---- The size of an empty board, until a move is played ----
@@ -97,6 +151,13 @@ async function place(page, x, y) {
   await place(black, 0.7, 0.7);
   check((await showing(black)) === "Move 3: Black played, a variation", "a move off the game is a variation");
   check(!(await black.getByRole("button", { name: "Take out this move" }).isDisabled()), "which can be taken out");
+  const review = await download(black);
+  const players = await black.locator(".panel p").first().innerText();
+  const blackName = players.split(" (Black)")[0];
+  check(
+    review.name === `vo-game-${game}.sgf` && review.text.includes(`PB[${blackName}]`) && /RE\[([BW]\+[\d.]+|0)\]/.test(review.text),
+    `a review downloads with the game's players and result (${review.name})`,
+  );
 
   const nowhere = await newPage("anyone");
   await nowhere.goto(`${SITE}/analysis?game=999999`);

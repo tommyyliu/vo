@@ -2,13 +2,15 @@
 	// The analysis board: a position worth going over, and every move tried from it, kept as a tree.
 	// It opens on a finished game, the game's moves as the main line (/analysis?game=<id>), or on an
 	// empty board (/analysis?size=13). Moves played here go into the tree, each from the move shown;
-	// the game's own moves can't be taken out. Nothing is saved yet: an analysis lasts as long as
-	// its page.
+	// the game's own moves can't be taken out. The tree can be downloaded as an SGF file, and a file
+	// opened in its place, by the button or by dropping it on the page. Nothing is saved yet: an
+	// analysis lasts as long as its page.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import TreeView from '#lib/analysis/TreeView.svelte';
-	import { MoveTree, endOfLine, moveNumber, onMainLine, sibling, type TreeNode } from '#lib/analysis/tree.ts';
+	import { SgfError, readRecord, replay, resultForRecord, writeRecord, type GameInfo } from '#lib/analysis/sgf.ts';
+	import { MoveTree, endOfLine, everyNode, moveNumber, onMainLine, sibling, type TreeNode } from '#lib/analysis/tree.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { createAimer, type Aimer } from '#lib/board/aimer.ts';
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
@@ -46,6 +48,13 @@
 	const commented = new SvelteSet<Node>();
 	/** The game under review, if it's one. */
 	let game = $state.raw<{ id: string; record: GameRecord } | null>(null);
+	/** The file opened, if one was: its name, and who played and how it ended, as it says. */
+	let file = $state.raw<{ name: string; info: GameInfo } | null>(null);
+	/** What came of opening a file, when it wasn't all opened. */
+	let opening = $state('');
+	/** Whether moves or comments were added or taken out since the board opened. */
+	let changed = false;
+	let filePicker = $state<HTMLInputElement>();
 	/** The game's own moves, which can't be taken out of its review. */
 	let played = $state.raw<ReadonlySet<Node>>(new Set());
 	/** The size of an empty board, which can change until a move is played on it. */
@@ -112,7 +121,7 @@
 	function start(radius: number, komi: number, moves: readonly Move[]): void {
 		const position = emptyPosition(radius, komi);
 		const next = new MoveTree<Board>({ position, analysis: rules.analyze(position) }, (board, move) => {
-			const step = rules.play('after' in board ? board.after : board.position, move);
+			const step = rules.play(positionOf(board), move);
 			return isStep(step) ? step : null;
 		});
 		let node = next.root;
@@ -129,8 +138,74 @@
 		played = along;
 		tree = next;
 		commented.clear();
+		changed = false;
+		opening = '';
 		show(node);
 		shape++;
+	}
+
+	/** The position on a board of the tree. */
+	function positionOf(board: Board): Position {
+		return 'after' in board ? board.after : board.position;
+	}
+
+	/** Opens an SGF file in place of the tree, after asking, if that would lose moves or comments. */
+	async function openFile(chosen: File): Promise<void> {
+		if (changed && !confirm(`Open ${chosen.name} in place of the moves and comments here?`)) return;
+		let record;
+		try {
+			record = readRecord(await chosen.text());
+		} catch (e) {
+			if (!(e instanceof SgfError)) throw e;
+			opening = `Couldn't open ${chosen.name}: ${e.message}.`;
+			return;
+		}
+		start(record.radius, record.komi, []);
+		if (!tree) return;
+		const problems = [...record.skipped, ...replay(tree, record, (board) => positionOf(board).toMove)];
+		for (const node of everyNode(tree.root)) if (node.comment.trim()) commented.add(node);
+		game = null;
+		file = { name: chosen.name, info: record.info };
+		show(endOfLine(tree.root));
+		shape++;
+		if (problems.length) opening = `Not all of ${chosen.name} opened. ${problems.join(' ')}`;
+		// The address no longer says what's on the board: a game, or a size.
+		goto('/analysis', { replace: true, shallow: true });
+	}
+
+	function onpick(event: Event & { currentTarget: HTMLInputElement }): void {
+		const chosen = event.currentTarget.files?.[0];
+		// Cleared, so picking the same file again opens it again.
+		event.currentTarget.value = '';
+		if (chosen) openFile(chosen);
+	}
+
+	/** Lets a file be dropped on the page, rather than the browser leaving the page for it. */
+	function ondragover(event: DragEvent): void {
+		if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+	}
+
+	/** Opens a file dropped on the page. Anything else dropped, such as words into the comment, goes where it would. */
+	function ondrop(event: DragEvent): void {
+		const chosen = event.dataTransfer?.files[0];
+		if (!chosen) return;
+		event.preventDefault();
+		if (tree) openFile(chosen);
+	}
+
+	/** Downloads the tree as an SGF file: every variation and comment, and the game's players and result. */
+	function download(): void {
+		if (!tree) return;
+		const { radius, komi } = positionOf(tree.root.state);
+		const info: GameInfo = game
+			? { black: game.record.black.name, white: game.record.white.name, result: resultForRecord(game.record.result) }
+			: (file?.info ?? {});
+		const text = writeRecord(tree.root, { radius, komi }, info, rules.version);
+		const link = document.createElement('a');
+		link.href = URL.createObjectURL(new Blob([text], { type: 'application/x-go-sgf' }));
+		link.download = game ? `vo-game-${game.id}.sgf` : (file?.name ?? 'vo-analysis.sgf');
+		link.click();
+		setTimeout(() => URL.revokeObjectURL(link.href));
 	}
 
 	/** An empty board of another size, while nothing has been played on this one. */
@@ -166,6 +241,7 @@
 		const next = tree.play(current, move, made);
 		if (!next) return;
 		show(next);
+		changed = true;
 		shape++;
 	}
 
@@ -174,6 +250,7 @@
 		if (!current || !tree || played.has(current)) return;
 		if (current.children.length && !confirm('Take out this move and every move after it?')) return;
 		show(tree.remove(current));
+		changed = true;
 		shape++;
 	}
 
@@ -197,6 +274,7 @@
 	function comment(event: Event & { currentTarget: HTMLTextAreaElement }): void {
 		if (!current) return;
 		current.comment = event.currentTarget.value;
+		changed = true;
 		// Adding what's there already, or deleting what isn't, changes nothing, so the tree is redrawn
 		// only when a mark comes or goes.
 		if (current.comment.trim()) commented.add(current);
@@ -230,11 +308,36 @@
 				return 'Called off';
 		}
 	}
+
+	/** Who played the game in a file, and how it ended, in words: as much as the file says. */
+	function aboutFile({ black, white, result }: GameInfo): string {
+		const players = black || white ? `${black ?? 'Unnamed'} (Black) vs ${white ?? 'Unnamed'} (White)` : '';
+		return [players, result && fileEnding(result, { black, white })].filter(Boolean).join(' · ');
+	}
+
+	/** A file's result, from SGF's words for it, or as the file has it when it isn't one SGF defines. */
+	function fileEnding(result: string, names: GameInfo): string {
+		if (result === '0' || result === 'Draw') return 'A tie';
+		if (result === 'Void') return 'No result';
+		const match = /^([BW])\+(.*)$/.exec(result);
+		if (!match) return result;
+		const side = match[1] as 'B' | 'W';
+		const winner = (side === 'B' ? names.black : names.white) ?? SIDE_NAME[side];
+		const how = match[2]!;
+		if (how === 'R' || how === 'Resign') return `${winner} won by resignation`;
+		if (how === 'T' || how === 'Time') return `${winner} won on time`;
+		if (how === 'F' || how === 'Forfeit') return `${winner} won by forfeit`;
+		if (how === '') return `${winner} won`;
+		const margin = Number(how);
+		return Number.isFinite(margin) ? `${winner} won by ${percent(margin)}` : result;
+	}
 </script>
 
 <svelte:head>
 	<title>{game ? 'Review' : 'Analysis'} · Vo</title>
 </svelte:head>
+
+<svelte:window {ondragover} {ondrop} />
 
 {#if failed}
 	<p role="alert">{failed}</p>
@@ -261,6 +364,13 @@
 				<p>
 					<Name player={record.black} /> (Black) vs <Name player={record.white} /> (White) · {ending(record)}.
 					<a href="/game/{game.id}">The game</a>
+				</p>
+			{:else if file}
+				{@const about = aboutFile(file.info)}
+				<h1>Analysis</h1>
+				<p>
+					{#if about}{about}.{/if}
+					From {file.name}.
 				</p>
 			{:else}
 				<h1>Analysis</h1>
@@ -315,6 +425,13 @@
 					<textarea value={current.comment} oninput={comment} rows="3" placeholder="A comment on this position"></textarea>
 				{/key}
 			</label>
+
+			<div class="actions">
+				<button class="plain" onclick={download}>Download SGF</button>
+				<button class="plain" onclick={() => filePicker?.click()}>Open SGF…</button>
+				<input bind:this={filePicker} type="file" accept=".sgf" hidden onchange={onpick} />
+			</div>
+			{#if opening}<p role="status">{opening}</p>{/if}
 
 			<p class="quiet">Not saved yet: this analysis lasts as long as this page.</p>
 		</div>
