@@ -5,10 +5,22 @@ edition = "2024"
 
 [dependencies]
 argon2 = "0.6.0"
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 getrandom = "0.4"
+rules = { path = "../rules" }
 serde = { version = "1.0.229", features = ["derive"] }
+# `float_roundtrip` parses every number to exactly the f64 the browser sent. Without it a
+# coordinate can come out one bit off, and the server would play a slightly different stone.
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 sha2 = "0.11.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
+tracing = "0.1"
+# Writes the TypeScript copies of the wire types (server/src/wire.rs), so the two can't drift.
+ts-rs = "12"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+# A paused clock, for tests of rules that depend on time passing (see the lobby's).
+tokio = { version = "1.54.1", features = ["test-util"] }

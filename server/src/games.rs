@@ -1,0 +1,331 @@
+//! Games as the database keeps them: two players, a board size and komi, the moves in order,
+//! and a result once the game ends. Nothing here referees; `rooms` does, with the rules.
+
+use rules::Color;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgExecutor, PgPool};
+use ts_rs::TS;
+
+use crate::auth::Player;
+
+/// The board sizes a game can have: stones across the board.
+pub const SIZES: [i32; 3] = [9, 13, 19];
+
+/// The stone radius on a board `size` stones across. The rules measure in a unit square.
+pub fn radius(size: i32) -> f64 {
+    1.0 / (2.0 * f64::from(size))
+}
+
+/// White's compensation, as a share of the board: 28 r², rounded to a whole percent (9% on
+/// size 9, 4% on 13, 2% on 19). `komiForSize` in client/src/lib/board/load.ts is the same rule,
+/// for games played in the browser.
+pub fn komi(size: i32) -> f64 {
+    let r = radius(size);
+    (2800.0 * r * r).round() / 100.0
+}
+
+/// A side of the board, written "B" or "W" in the database and on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Side {
+    B,
+    W,
+}
+
+impl Side {
+    pub fn other(self) -> Self {
+        match self {
+            Side::B => Side::W,
+            Side::W => Side::B,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Side::B => "B",
+            Side::W => "W",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "B" => Some(Side::B),
+            "W" => Some(Side::W),
+            _ => None,
+        }
+    }
+}
+
+impl From<Color> for Side {
+    fn from(color: Color) -> Self {
+        match color {
+            Color::Black => Side::B,
+            Color::White => Side::W,
+        }
+    }
+}
+
+/// A move as the browser sends it and the database keeps it. Coordinates are where the stone's
+/// center goes, already snapped to a legal point by the browser; the rules check, not move, it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Move {
+    Place { x: f64, y: f64 },
+    Pass,
+}
+
+/// How a game ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "lowercase")]
+pub enum EndedBy {
+    /// Two passes in a row, so the board was scored.
+    Passes,
+    Resignation,
+    /// The server restarted while it was being played.
+    Interrupted,
+    /// Called off: a side didn't make its first move in time.
+    Aborted,
+}
+
+impl EndedBy {
+    fn as_str(self) -> &'static str {
+        match self {
+            EndedBy::Passes => "passes",
+            EndedBy::Resignation => "resignation",
+            EndedBy::Interrupted => "interrupted",
+            EndedBy::Aborted => "aborted",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "passes" => Some(EndedBy::Passes),
+            "resignation" => Some(EndedBy::Resignation),
+            "interrupted" => Some(EndedBy::Interrupted),
+            "aborted" => Some(EndedBy::Aborted),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct GameResult {
+    pub ended_by: EndedBy,
+    /// None for a tie, or a game interrupted or aborted.
+    pub winner: Option<Side>,
+    /// How far ahead the winner was, komi included, when the board was scored.
+    pub margin: Option<f64>,
+}
+
+pub struct Game {
+    pub id: i64,
+    pub black: Player,
+    pub white: Player,
+    pub size: i32,
+    pub komi: f64,
+    pub moves: Vec<SavedMove>,
+    pub result: Option<GameResult>,
+}
+
+/// A move as it's kept: the move, and the fingerprint of the position it led to, which replaying
+/// the game later is checked against.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedMove {
+    pub chosen: Move,
+    pub fingerprint: String,
+}
+
+impl Game {
+    /// Which side `player` plays here, if they play at all.
+    pub fn side_of(&self, player: Option<i64>) -> Option<Side> {
+        match player {
+            Some(id) if id == self.black.id => Some(Side::B),
+            Some(id) if id == self.white.id => Some(Side::W),
+            _ => None,
+        }
+    }
+}
+
+/// Makes a new game, with this size's komi.
+pub async fn create(
+    db: impl PgExecutor<'_>,
+    black: i64,
+    white: i64,
+    size: i32,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "insert into game (black, white, size, komi) values ($1, $2, $3, $4) returning id",
+    )
+    .bind(black)
+    .bind(white)
+    .bind(size)
+    .bind(komi(size))
+    .fetch_one(db)
+    .await
+}
+
+/// How each of these games stands: None while it's being played, or how it ended.
+pub async fn endings(db: &PgPool, games: &[i64]) -> sqlx::Result<Vec<(i64, Option<EndedBy>)>> {
+    if games.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(i64, Option<String>)> =
+        sqlx::query_as("select id, ended_by from game where id = any($1)")
+            .bind(games)
+            .fetch_all(db)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(game, ended_by)| (game, ended_by.as_deref().and_then(EndedBy::parse)))
+        .collect())
+}
+
+/// The game with this id and every move played in it, or None when there's no such game.
+pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        size: i32,
+        komi: f64,
+        ended_by: Option<String>,
+        winner: Option<String>,
+        margin: Option<f64>,
+        black_id: i64,
+        black_name: String,
+        black_guest: bool,
+        white_id: i64,
+        white_name: String,
+        white_guest: bool,
+    }
+    let row: Option<Row> = sqlx::query_as(
+        "select game.size, game.komi, game.ended_by, game.winner, game.margin,
+                black.id as black_id, black.name as black_name,
+                not exists (select 1 from identity where player = black.id) as black_guest,
+                white.id as white_id, white.name as white_name,
+                not exists (select 1 from identity where player = white.id) as white_guest
+         from game
+         join player black on black.id = game.black
+         join player white on white.id = game.white
+         where game.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+
+    let saved: Vec<(Option<f64>, Option<f64>, String)> =
+        sqlx::query_as("select x, y, fingerprint from move where game = $1 order by number")
+            .bind(id)
+            .fetch_all(db)
+            .await?;
+    let moves = saved
+        .into_iter()
+        .map(|(x, y, fingerprint)| SavedMove {
+            chosen: match (x, y) {
+                (Some(x), Some(y)) => Move::Place { x, y },
+                _ => Move::Pass,
+            },
+            fingerprint,
+        })
+        .collect();
+
+    let result = row
+        .ended_by
+        .as_deref()
+        .and_then(EndedBy::parse)
+        .map(|ended_by| GameResult {
+            ended_by,
+            winner: row.winner.as_deref().and_then(Side::parse),
+            margin: row.margin,
+        });
+
+    Ok(Some(Game {
+        id,
+        black: Player {
+            id: row.black_id,
+            name: row.black_name,
+            guest: row.black_guest,
+        },
+        white: Player {
+            id: row.white_id,
+            name: row.white_name,
+            guest: row.white_guest,
+        },
+        size: row.size,
+        komi: row.komi,
+        moves,
+        result,
+    }))
+}
+
+/// Saves move `number` of a game, and the game's result too when the move ended it, together.
+pub async fn record_move(
+    db: &PgPool,
+    game: i64,
+    number: usize,
+    saved: &SavedMove,
+    result: Option<&GameResult>,
+) -> sqlx::Result<()> {
+    let (x, y) = match saved.chosen {
+        Move::Place { x, y } => (Some(x), Some(y)),
+        Move::Pass => (None, None),
+    };
+    let mut tx = db.begin().await?;
+    sqlx::query("insert into move (game, number, x, y, fingerprint) values ($1, $2, $3, $4, $5)")
+        .bind(game)
+        .bind(i32::try_from(number).expect("a game has far fewer moves than i32::MAX"))
+        .bind(x)
+        .bind(y)
+        .bind(&saved.fingerprint)
+        .execute(&mut *tx)
+        .await?;
+    if let Some(result) = result {
+        record_result(&mut *tx, game, result).await?;
+    }
+    tx.commit().await
+}
+
+/// Ends a game with this result.
+pub async fn record_result(
+    db: impl PgExecutor<'_>,
+    game: i64,
+    result: &GameResult,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "update game set ended = now(), ended_by = $2, winner = $3, margin = $4
+         where id = $1 and ended is null",
+    )
+    .bind(game)
+    .bind(result.ended_by.as_str())
+    .bind(result.winner.map(Side::as_str))
+    .bind(result.margin)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Ends every game still being played as interrupted. Run at startup: whoever was playing lost
+/// their connection when the server stopped, and games don't carry over a restart.
+pub async fn interrupt_unfinished(db: &PgPool) -> sqlx::Result<u64> {
+    let done =
+        sqlx::query("update game set ended = now(), ended_by = 'interrupted' where ended is null")
+            .execute(db)
+            .await?;
+    Ok(done.rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SIZES, komi};
+
+    #[test]
+    fn komi_is_a_whole_percent_of_the_board() {
+        let komis: Vec<f64> = SIZES.iter().map(|&size| komi(size)).collect();
+        assert_eq!(komis, [0.09, 0.04, 0.02]);
+    }
+}

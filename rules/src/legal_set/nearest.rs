@@ -125,11 +125,7 @@ impl Snap {
 }
 
 /// The result of a search that ended on `found`, or on nothing at all.
-fn snapped(
-    position: &Position,
-    point: Point,
-    found: Option<Point>,
-) -> Nearest {
+fn snapped(position: &Position, point: Point, found: Option<Point>) -> Nearest {
     match found {
         Some(found) => Nearest {
             point: clear_by_margin(position, found),

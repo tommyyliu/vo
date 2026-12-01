@@ -1,0 +1,95 @@
+// Playing a friend by link: what can and can't be accepted, when, and by whom; cancelling; and forty
+// guests accepting one link at the same moment, which once stalled the whole server.
+
+import { execFileSync } from "node:child_process";
+import { DB, SITE, api, becomeGuest, check, done, host, person, refusal } from "./lib.mjs";
+
+const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select count(*) from player"]).toString().trim());
+
+// ---- Accepting, and who may ----
+{
+  const maker = await person("maker"), friend = await person("friend"), other = await person("other");
+  for (const page of [maker, friend, other]) await becomeGuest(page);
+  const made = JSON.parse((await api(maker, "POST", "/challenges", { size: 13, color: "random" })).text);
+  check(refusal(await api(maker, "POST", `/challenges/${made.id}/accept`)) === "ownChallenge", "accepting your own link is refused");
+  const tooBig = await api(maker, "POST", "/challenges", { size: 10, color: "B" });
+  check(tooBig.status === 400 && refusal(tooBig) === "badSize", "a board of 10 is refused");
+
+  const early = await api(friend, "POST", `/challenges/${made.id}/accept`);
+  check(early.status === 409 && refusal(early) === "notWaiting", "a link can't be accepted while its maker's page is closed");
+  await host(maker, made.id);
+  const first = JSON.parse((await api(friend, "POST", `/challenges/${made.id}/accept`)).text);
+  const again = JSON.parse((await api(friend, "POST", `/challenges/${made.id}/accept`)).text);
+  check(first.game === again.game, "accepting twice finds the same game");
+  check(refusal(await api(other, "POST", `/challenges/${made.id}/accept`)) === "acceptedByOther", "a third person can't accept it");
+  check(refusal(await api(maker, "POST", `/challenges/${made.id}/cancel`)) === "notCancellable", "an accepted link can't be cancelled");
+  await maker.waitForURL(`${SITE}/game/${first.game}`);
+  check(true, "the maker's waiting page goes to the game");
+  await maker.goto(`${SITE}/c/${made.id}`);
+  await maker.waitForURL(`${SITE}/game/${first.game}`);
+  check(true, "the maker reopening the link lands on the game");
+}
+
+// ---- Cancelling, and links that lead nowhere ----
+{
+  const maker = await person("maker"), friend = await person("friend");
+  await becomeGuest(maker);
+  await becomeGuest(friend);
+  const cancelled = JSON.parse((await api(maker, "POST", "/challenges", { size: 9, color: "W" })).text);
+  check(refusal(await api(friend, "POST", `/challenges/${cancelled.id}/cancel`)) === "notCancellable", "only the maker can cancel");
+  check((await api(maker, "POST", `/challenges/${cancelled.id}/cancel`)).status === 204, "the maker cancels it");
+  await friend.goto(`${SITE}/c/${cancelled.id}`);
+  await friend.getByText("This challenge was cancelled.").waitFor();
+  check(true, "the friend opening a cancelled link is told so");
+  check(refusal(await api(friend, "POST", `/challenges/${cancelled.id}/accept`)) === "cancelled", "a cancelled link can't be accepted");
+
+  const before = players();
+  const visitor = await person("visitor");
+  const refused = await api(visitor, "POST", `/challenges/${cancelled.id}/accept`);
+  const visitorMe = await api(visitor, "GET", "/me");
+  check(refusal(refused) === "notSignedIn" && players() === before && visitorMe.status === 401, "nobody can accept without a player, and isn't made one");
+  await friend.goto(`${SITE}/c/000000000000`);
+  await friend.getByText("There's no such challenge").waitFor();
+  check(true, "a made-up link says there's no such challenge");
+
+  const waiting = await visitor.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const ws = new WebSocket(`ws://${location.host}/ws/link/000000000000`);
+        ws.onopen = () => resolve("opened");
+        ws.onerror = () => resolve("refused");
+      }),
+  );
+  check(waiting === "refused", "nobody signed in can wait on a link");
+}
+
+// ---- Forty guests accept one link at once ----
+{
+  const maker = await person("maker");
+  await maker.getByRole("button", { name: "Make a link" }).click();
+  await maker.waitForURL(/\/c\//);
+  await maker.getByText("Waiting for your friend").waitFor();
+  const link = maker.url().split("/c/")[1];
+  const guest = async () => (await fetch(`${SITE}/api/guest`, { method: "POST" })).headers.get("set-cookie").split(";")[0];
+  const takers = await Promise.all(Array.from({ length: 40 }, guest));
+  const [{ name, value }] = await maker.context().cookies();
+
+  const t0 = performance.now();
+  const seconds = () => (performance.now() - t0) / 1000;
+  const accepts = takers.map(async (cookie) => {
+    const answer = await fetch(`${SITE}/api/challenges/${link}/accept`, { method: "POST", headers: { cookie } });
+    return { status: answer.status, at: seconds() };
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const asked = await fetch(`${SITE}/api/me`, { headers: { cookie: `${name}=${value}` } }).then((answer) => ({ status: answer.status, at: seconds() }));
+  const answers = await Promise.all(accepts);
+  const won = answers.filter((answer) => answer.status === 200).length;
+  const told = answers.filter((answer) => answer.status === 409).length;
+  const slowest = Math.max(...answers.map((answer) => answer.at));
+  await maker.waitForURL(/\/game\/\d+$/, { timeout: 5000 }).catch(() => {});
+  check(won === 1 && told === 39, `one of forty gets the game, the rest are told it's taken (${won}, ${told})`);
+  check(slowest < 2 && asked.status === 200 && asked.at < 2, `nothing stalls: the slowest answer took ${slowest.toFixed(2)} s, and someone else's request ${asked.at.toFixed(2)} s`);
+  check(/\/game\//.test(maker.url()), "the maker's page goes to the game");
+}
+
+await done();

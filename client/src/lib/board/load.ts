@@ -32,7 +32,8 @@ export function radiusForSize(size: number): number {
 
 /**
  * White's compensation, as a share of the board: 28 r², the coefficient vgo's training uses, rounded
- * to a whole percentage as the design's defaults are (9% on size 9, 4% on 13, 2% on 19).
+ * to a whole percentage as the design's defaults are (9% on size 9, 4% on 13, 2% on 19). For games
+ * played here; an online game's komi is the server's, `komi` in server/src/games.rs, the same rule.
  */
 export function komiForSize(size: number): number {
   const r = radiusForSize(size);

@@ -1,0 +1,199 @@
+// Two people at one screen, on /play/local: playing and passing, the board size from the Play page, and
+// how fingers, pens and mice aim and play.
+
+import { SITE, check, done, newPage, person } from "./lib.mjs";
+
+/** How far above a finger a held or sliding touch aims, in pixels. */
+const LIFT = 44;
+const near = (p, q, tolerance = 1e-3) => !!p && !!q && Math.abs(p.x - q.x) < tolerance && Math.abs(p.y - q.y) < tolerance;
+const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
+
+// ---- A game, played and passed ----
+{
+  const play = await person("player");
+  await play.getByRole("link", { name: "Start a game" }).click();
+  await play.waitForURL(/\/play\/local/);
+  await play.locator(".board").waitFor();
+  const status = async () => (await play.locator(".game p").allInnerTexts()).join(" | ");
+  check((await status()) === "Black 0% · White 0% + 9% komi | Black to play. Pass", `a new game: "${await status()}"`);
+
+  const box = await play.locator(".board").boundingBox();
+  const at = (x, y) => [box.x + x * box.width, box.y + y * box.height];
+  await play.mouse.move(...at(0.5, 0.5));
+  await play.waitForTimeout(100);
+  check((await play.locator(".board svg circle[stroke-dasharray]").count()) > 0, "hovering the board shows where the stone would go");
+  for (const [x, y] of [[0.5, 0.5], [0.3, 0.3], [0.7, 0.7]]) {
+    await play.mouse.move(...at(x, y));
+    await play.mouse.click(...at(x, y));
+  }
+  await play.waitForTimeout(100);
+  check((await status()).includes("White to play"), `three moves later, it's White's turn: "${await status()}"`);
+
+  await play.mouse.move(0, 0);
+  await play.getByRole("button", { name: "Pass" }).click();
+  check((await status()).includes("after White passed"), "White's pass is noted");
+  await play.getByRole("button", { name: "Pass" }).click();
+  check(/wins by|A tie/.test(await status()) && (await play.locator(".board.playable").count()) === 0, `two passes end it, and the board takes no more: "${await status()}"`);
+  await play.getByRole("button", { name: "New game" }).click();
+  check((await status()).startsWith("Black 0% · White 0%"), "New game starts over");
+}
+
+// ---- The board size comes from the Play page ----
+{
+  const play = await person("player");
+  await play.getByLabel("13", { exact: true }).check();
+  await play.getByRole("link", { name: "Start a game" }).click();
+  await play.waitForURL("**/play/local?size=13");
+  await play.getByText("komi").waitFor();
+  check((await play.locator(".game p").first().innerText()).includes("+ 4% komi"), "a size 13 game has 4% komi");
+  await play.goto(`${SITE}/play/local?size=7`);
+  await play.getByText("komi").waitFor();
+  check((await play.locator(".game p").first().innerText()).includes("+ 9% komi"), "a size that isn't one falls back to 9");
+}
+
+/** A local game in a fresh page, with helpers to watch what one gesture does to it. */
+async function board(name, options) {
+  const page = await newPage(name, { options });
+  // Records every aim the board shows, however briefly.
+  await page.addInitScript(() => {
+    window.aims = [];
+    new MutationObserver(() => {
+      const ghost = document.querySelector(".board svg circle[stroke-dasharray]");
+      const at = ghost ? { x: +ghost.getAttribute("cx"), y: +ghost.getAttribute("cy") } : null;
+      const last = window.aims.at(-1);
+      if (at || (last && last.at)) window.aims.push({ at });
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(`${SITE}/play/local`);
+  await page.locator(".board").waitFor();
+  const box = await page.locator(".board").boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const frames = (n = 2) =>
+    page.evaluate((n) => new Promise((resolve) => {
+      const step = (k) => (k ? requestAnimationFrame(() => step(k - 1)) : resolve());
+      step(n);
+    }), n);
+  const stonesAt = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".board svg circle:not([stroke-dasharray])")]
+        .filter((c) => c.getAttribute("fill") !== "none")
+        .map((c) => ({ x: +c.getAttribute("cx"), y: +c.getAttribute("cy") })),
+    );
+  const aims = async () => (await page.evaluate(() => window.aims.splice(0))).map((aim) => aim.at);
+  const lastAim = async () => (await page.evaluate(() => window.aims.map((aim) => aim.at))).at(-1);
+  const status = async () => (await page.locator(".game p").allInnerTexts()).join(" | ");
+  const notice = async () => (await page.locator(".notice").allInnerTexts()).join(" ");
+  const toBoard = (px, py) => ({ x: (px - box.x) / box.width, y: (py - box.y) / box.height });
+  const toScreen = (x, y) => [box.x + x * box.width, box.y + y * box.height];
+  /** Runs `gesture`, and answers the stone it added, if any, and the aims shown meanwhile. */
+  const watch = async (gesture) => {
+    const before = await stonesAt();
+    await aims();
+    await gesture();
+    await frames(3);
+    const added = (await stonesAt()).filter((stone) => !before.some((old) => near(stone, old, 1e-6)));
+    return { added: added.length === 1 ? added[0] : added.length ? added : null, shown: await aims() };
+  };
+  return { page, box, cdp, frames, lastAim, status, notice, toBoard, toScreen, watch };
+}
+
+// ---- A finger ----
+{
+  const phone = await board("phone", { viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
+  const touch = (type, x, y) =>
+    phone.cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+
+  { // A quick tap plays under the finger, and shows no aim.
+    const [x, y] = phone.toScreen(0.5, 0.5);
+    const result = await phone.watch(async () => {
+      await touch("touchStart", x, y);
+      await phone.page.waitForTimeout(60);
+      await touch("touchEnd");
+    });
+    check(result.shown.every((aim) => aim === null), "a tap shows no aim");
+    check(near(result.added, phone.toBoard(x, y), 0.005), `a tap plays under the finger, at ${show(result.added)}`);
+  }
+
+  { // A hold aims above the finger, and lifting plays exactly the point aimed at.
+    const [x, y] = phone.toScreen(0.3, 0.7);
+    let aimed;
+    const result = await phone.watch(async () => {
+      await touch("touchStart", x, y);
+      await phone.page.waitForTimeout(400);
+      await phone.frames(3);
+      aimed = await phone.lastAim();
+      await touch("touchEnd");
+    });
+    check(near(aimed, phone.toBoard(x, y - LIFT), 0.005), `a hold aims ${LIFT} px above the finger, at ${show(aimed)}`);
+    check(near(result.added, aimed, 1e-6), "lifting plays the point aimed at");
+  }
+
+  { // A slide plays where it aims when it lifts.
+    const [x, y] = phone.toScreen(0.7, 0.55);
+    let aimed;
+    const result = await phone.watch(async () => {
+      await touch("touchStart", x, y);
+      for (let k = 1; k <= 5; k++) {
+        await touch("touchMove", x + 6 * k, y + 4 * k);
+        await phone.page.waitForTimeout(16);
+      }
+      await phone.frames(3);
+      aimed = await phone.lastAim();
+      await touch("touchEnd");
+    });
+    check(near(aimed, phone.toBoard(x + 30, y + 20 - LIFT), 0.01), `a slide aims above where the finger ended, at ${show(aimed)}`);
+    check(near(result.added, aimed, 1e-6), "lifting after a slide plays the point aimed at");
+  }
+
+  { // Sliding until the aim is off the board clears it, and lifting there plays nothing.
+    const before = await phone.status();
+    const [x, y] = phone.toScreen(0.6, 0.25);
+    const top = phone.box.y + 20;
+    let onBoard, off;
+    const result = await phone.watch(async () => {
+      await touch("touchStart", x, y);
+      await touch("touchMove", x, y - 20);
+      await phone.frames(3);
+      onBoard = await phone.lastAim();
+      for (let py = y - 20; py >= top; py -= 10) {
+        await touch("touchMove", x, py);
+        await phone.page.waitForTimeout(16);
+      }
+      await touch("touchMove", x, top);
+      await phone.frames(3);
+      off = await phone.lastAim();
+      await touch("touchEnd");
+    });
+    check(!!onBoard && off === null, "an aim slid off the board is cleared");
+    check(result.added === null && (await phone.status()) === before && !(await phone.notice()), "and lifting there plays nothing, quietly");
+  }
+}
+
+// ---- A pen, and a mouse ----
+{
+  const desk = await board("desk", { viewport: { width: 900, height: 900 } });
+  const pen = (type, x, y, more = {}) => desk.cdp.send("Input.dispatchMouseEvent", { type, x, y, pointerType: "pen", ...more });
+  {
+    const [x, y] = desk.toScreen(0.4, 0.4);
+    let hovered;
+    const result = await desk.watch(async () => {
+      await pen("mouseMoved", x, y);
+      await desk.frames(3);
+      hovered = await desk.lastAim();
+      await pen("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
+      await pen("mouseReleased", x, y, { button: "left", buttons: 0, clickCount: 1 });
+    });
+    check(near(hovered, desk.toBoard(x, y), 0.002) && near(result.added, hovered, 1e-6), "a pen aims and plays at its tip");
+  }
+  {
+    const [x, y] = desk.toScreen(0.6, 0.6);
+    const result = await desk.watch(async () => {
+      await desk.page.mouse.move(x, y);
+      await desk.frames(3);
+      await desk.page.mouse.click(x, y);
+    });
+    check(near(result.added, desk.toBoard(x, y), 0.002), "a mouse plays at the pointer");
+  }
+}
+
+await done();

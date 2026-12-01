@@ -294,11 +294,7 @@ fn exhaustive_nearest(position: &Position, point: Point, known: &[Point]) -> (bo
     }
     match best {
         None => (false, point, false),
-        Some((_, found)) => (
-            true,
-            super::nearest::clear_by_margin(position, found),
-            true,
-        ),
+        Some((_, found)) => (true, super::nearest::clear_by_margin(position, found), true),
     }
 }
 

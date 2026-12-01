@@ -268,6 +268,35 @@ impl Position {
         self.consecutive_passes
     }
 
+    /// A digest of everything this position is made of: radius, komi, the side to move, the
+    /// pass count, and every stone in order, bit for bit. Positions with equal parts have equal
+    /// fingerprints, so a browser and the server can check they agree without sending the whole
+    /// board. FNV-1a, 64-bit: it catches mistakes, and is not meant to stand up to an adversary.
+    #[must_use]
+    pub fn fingerprint(&self) -> u64 {
+        fn color_byte(color: Color) -> u8 {
+            match color {
+                Color::Black => b'B',
+                Color::White => b'W',
+            }
+        }
+        let mut bytes = Vec::with_capacity(21 + 17 * self.stones.len());
+        bytes.extend(self.radius.to_bits().to_le_bytes());
+        bytes.extend(self.komi.to_bits().to_le_bytes());
+        bytes.push(color_byte(self.to_move));
+        bytes.extend(self.consecutive_passes.to_le_bytes());
+        for stone in &self.stones {
+            bytes.extend(stone.x.to_bits().to_le_bytes());
+            bytes.extend(stone.y.to_bits().to_le_bytes());
+            bytes.push(color_byte(stone.color));
+        }
+        bytes
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325, |digest: u64, &byte| {
+                (digest ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+            })
+    }
+
     #[must_use]
     pub const fn phase(&self) -> Phase {
         self.phase
@@ -528,5 +557,33 @@ mod tests {
         assert_eq!(played.phase(), two.phase());
         assert_eq!(played.consecutive_passes(), two.consecutive_passes());
         assert_eq!(played.to_move(), two.to_move());
+    }
+
+    /// Equal positions agree, and changing any part changes the fingerprint.
+    #[test]
+    fn a_fingerprint_covers_every_part_of_a_position() {
+        let stones = vec![
+            Stone::new(0.3, 0.4, Color::Black),
+            Stone::new(0.7, 0.6, Color::White),
+        ];
+        let base = Position::new(0.05, stones.clone(), Color::Black).with_komi(0.09);
+        assert_eq!(base.fingerprint(), base.clone().fingerprint());
+
+        let mut moved = stones.clone();
+        moved[1].x = 0.7_f64.next_up();
+        let mut recolored = stones.clone();
+        recolored[0].color = Color::White;
+        let changed = [
+            Position::new(0.05_f64.next_up(), stones.clone(), Color::Black).with_komi(0.09),
+            base.clone().with_komi(0.04),
+            Position::new(0.05, stones.clone(), Color::White).with_komi(0.09),
+            base.clone().with_passes(1),
+            Position::new(0.05, moved, Color::Black).with_komi(0.09),
+            Position::new(0.05, recolored, Color::Black).with_komi(0.09),
+            Position::new(0.05, stones[..1].to_vec(), Color::Black).with_komi(0.09),
+        ];
+        for other in &changed {
+            assert_ne!(other.fingerprint(), base.fingerprint(), "{other:?}");
+        }
     }
 }

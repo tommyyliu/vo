@@ -1,0 +1,155 @@
+// What the end-to-end tests share: the site they test, a browser, and a tally of checks.
+//
+// Each test file runs as its own process, started by ./run.mjs, which also runs the server the tests
+// talk to, on a port and database of its own, so the dev server and its data are left alone. A file
+// can be run by hand against a server you started (`node e2e/game.mjs`), with E2E_SITE and E2E_DB
+// saying where it is; only ./restart.mjs needs the runner.
+
+import { chromium } from "playwright-core";
+
+/** The site under test, and its database. */
+export const SITE = process.env.E2E_SITE ?? "http://localhost:3000";
+export const DB = process.env.E2E_DB ?? "vo";
+export const PORT = Number(new URL(SITE).port);
+/**
+ * The site at an address that isn't localhost, as a phone on the Wi-Fi reaches it: plain HTTP, which
+ * browsers don't treat as secure there. `vo.test` is mapped to this machine below.
+ */
+export const ELSEWHERE = `http://vo.test:${PORT}`;
+
+/** The Chrome installed on this machine, so there's no browser to download. */
+export const browser = await chromium.launch({
+  channel: "chrome",
+  headless: true,
+  args: ["--host-resolver-rules=MAP vo.test 127.0.0.1"],
+});
+
+let failures = 0;
+const pageErrors = [];
+
+/** Reports one check. */
+export function check(ok, what) {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+/** Closes the browser and reports. The file fails if any check did, or any page threw. */
+export async function done() {
+  await browser.close();
+  for (const error of pageErrors) console.log(`FAIL page error: ${error}`);
+  process.exitCode = failures + pageErrors.length > 0 ? 1 : 0;
+  // Let go of ./run.mjs, whose channel would otherwise keep this process alive.
+  if (process.connected) process.disconnect();
+}
+
+/** A new page: in a browser of its own, unless `context` is given. Its uncaught errors fail the file. */
+export async function newPage(name, { options, context } = {}) {
+  context ??= await browser.newContext({ viewport: { width: 800, height: 900 }, ...options });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => pageErrors.push(`${name}: ${error.message}`));
+  return page;
+}
+
+/** Someone on the Play page. */
+export async function person(name, { site = SITE, options, context } = {}) {
+  const page = await newPage(name, { options, context });
+  await page.goto(`${site}/`);
+  await page.getByText("on this page now").waitFor();
+  return page;
+}
+
+export const text = (page) => page.locator("body").innerText();
+export const pathOf = (page) => new URL(page.url()).pathname;
+export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Picks a board size and presses Play online, then waits until the page says it's looking. */
+export async function lookFor(page, size) {
+  await page.getByLabel(String(size), { exact: true }).check();
+  await page.getByRole("button", { name: "Play online" }).click();
+  await page.getByText(`Looking for a game on a board ${size} stones across`).waitFor();
+}
+
+/** The Open games list, as it reads. */
+export const openGames = async (page) =>
+  (await page.locator("li").allInnerTexts()).map((line) => line.replace(/\s*Play$/, ""));
+
+/** Whether a page's Open games empties within a few seconds. */
+export const emptied = (page) =>
+  page.getByText("Nobody else is waiting right now.").waitFor({ timeout: 3000 }).then(() => true, () => false);
+
+/** Clicks a point of a page's board, given as a share of its width and height. */
+export async function clickBoard(page, x, y) {
+  const box = await page.locator(".board").boundingBox();
+  await page.mouse.move(box.x + x * box.width, box.y + y * box.height);
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
+/** How many stones a page's board shows. */
+export const stones = (page) =>
+  page.evaluate(
+    () =>
+      [...document.querySelectorAll(".board svg circle:not([stroke-dasharray])")].filter(
+        (circle) => circle.getAttribute("fill") !== "none",
+      ).length,
+  );
+
+/** Waits up to 3 seconds for a page's board to show `n` stones, and answers how many it shows. */
+export async function stonesSoon(page, n) {
+  await page
+    .waitForFunction(
+      (n) =>
+        [...document.querySelectorAll(".board svg circle:not([stroke-dasharray])")].filter(
+          (circle) => circle.getAttribute("fill") !== "none",
+        ).length === n,
+      n,
+      { timeout: 3000 },
+    )
+    .catch(() => {});
+  return stones(page);
+}
+
+/** Calls the API from inside a page, so its cookies go along. */
+export const api = (page, method, path, body) =>
+  page.evaluate(
+    async ({ method, path, body }) => {
+      const response = await fetch(`/api${path}`, {
+        method,
+        headers: body ? { "content-type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: response.status, text: await response.text() };
+    },
+    { method, path, body },
+  );
+
+/** The kind of refusal an API answer names (server/src/errors.rs), or undefined when it's no refusal. */
+export const refusal = (answer) => (answer.status >= 400 ? JSON.parse(answer.text).error : undefined);
+
+/** Makes a page's browser a guest, as the site's pages do before anything that needs a player. */
+export async function becomeGuest(page) {
+  const answer = await api(page, "POST", "/guest");
+  return { status: answer.status, me: JSON.parse(answer.text) };
+}
+
+/** Opens a link's page for its maker, who waits there: only then can the link be accepted. */
+export async function host(page, link) {
+  await page.goto(`${SITE}/c/${link}`);
+  await page.getByText("Waiting for your friend").waitFor();
+}
+
+/** Asks ./run.mjs to restart the server, and waits until it's back up. */
+export function restartServer() {
+  if (!process.send) throw new Error("only ./run.mjs can restart the server");
+  const back = new Promise((resolve) => {
+    const heard = (message) => {
+      if (message.type !== "restarted") return;
+      // A listener here would keep this process alive after it's done.
+      process.off("message", heard);
+      resolve();
+    };
+    process.on("message", heard);
+  });
+  process.send({ type: "restart" });
+  return back;
+}

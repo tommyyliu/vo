@@ -1,0 +1,46 @@
+# Every check there is, on every push and pull request: ./check.sh, on a clean machine, with a
+# Postgres of its own. GitHub's Ubuntu machines come with Chrome, which the end-to-end tests drive.
+name: Check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # How psql, createdb and the server reach that Postgres.
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      # Keeps builds, and the wasm-bindgen that rules/wasm/build.sh installs, between runs.
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+        working-directory: client
+      - run: ./check.sh
+      # The tests write the client's copies of the wire types; the ones committed must match.
+      - name: The committed wire types are the generated ones
+        run: |
+          git status --porcelain -- client/src/lib/live/bindings
+          test -z "$(git status --porcelain -- client/src/lib/live/bindings)"

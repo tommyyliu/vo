@@ -5,15 +5,12 @@
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { createAimer, type Aimer } from '#lib/board/aimer.ts';
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
-	import { defaultLook } from '#lib/board/looks.ts';
+	import { defaultLook, followSystemLook } from '#lib/board/looks.ts';
 	import { aimMarks, boardModel, boardScene, type Aim, type BoardModel } from '#lib/board/model.ts';
-	import { countedAsPass, emptyPosition, isStep, type Point, type Rules, type Step } from '#lib/board/rules.ts';
+	import { SIDE_NAME, percent, pressed } from '#lib/board/play.ts';
+	import { emptyPosition, isStep, type Point, type Rules, type Step } from '#lib/board/rules.ts';
 
-	const SIZE = 9;
-	const NAME = { B: 'Black', W: 'White' } as const;
-	/** Why a press played nothing. */
-	const NO_ROOM = 'No stone fits there.';
-	const TAKEN_BACK = 'That stone would be taken straight back. To pass, press Pass.';
+	const SIZES = [9, 13, 19];
 
 	let rules: Rules;
 	let aimer: Aimer;
@@ -32,12 +29,8 @@
 	});
 
 	onMount(() => {
-		const dark = matchMedia('(prefers-color-scheme: dark)');
-		const follow = () => (look = defaultLook(dark.matches));
-		follow();
-		dark.addEventListener('change', follow);
 		start();
-		return () => dark.removeEventListener('change', follow);
+		return followSystemLook((systemLook) => (look = systemLook));
 	});
 
 	async function start(): Promise<void> {
@@ -53,7 +46,10 @@
 	}
 
 	function newGame(): void {
-		const position = emptyPosition(radiusForSize(SIZE), komiForSize(SIZE));
+		// The size the front page chose, from the link: ?size=13. 9 when there's none.
+		const asked = Number(new URLSearchParams(location.search).get('size'));
+		const size = SIZES.includes(asked) ? asked : 9;
+		const position = emptyPosition(radiusForSize(size), komiForSize(size));
 		model = boardModel({ position, analysis: rules.analyze(position) });
 		finished = false;
 		aimed = null;
@@ -65,15 +61,9 @@
 
 	function onplay(at: Point): void {
 		if (!model || finished) return;
-		const a = aimer.at(model, at);
-		if (!a) {
-			notice = { text: NO_ROOM };
-		} else if (countedAsPass(a.step)) {
-			// The rules would count it as a pass; a pass is made on purpose, with Pass.
-			notice = { text: TAKEN_BACK };
-		} else {
-			advance(a.step, aimer.after(a));
-		}
+		const press = pressed(aimer, model, at);
+		if ('refusal' in press) notice = { text: press.refusal };
+		else advance(press.aim.step, aimer.after(press.aim));
 	}
 
 	function pass(): void {
@@ -87,8 +77,6 @@
 		finished = step.finished;
 		aimed = null;
 	}
-
-	const pct = (share: number) => `${+(100 * share).toFixed(1)}%`;
 </script>
 
 <svelte:head>
@@ -113,15 +101,15 @@
 			onaim={finished ? undefined : onaim}
 			onplay={finished ? undefined : onplay}
 		/>
-		<p>Black {pct(analysis.score.B)} · White {pct(analysis.score.W)} + {pct(position.komi)} komi</p>
+		<p>Black {percent(analysis.score.B)} · White {percent(analysis.score.W)} + {percent(position.komi)} komi</p>
 		{#if finished}
 			<p>
-				<strong>{analysis.winner ? `${NAME[analysis.winner]} wins by ${pct(analysis.margin)}.` : 'A tie.'}</strong>
+				<strong>{analysis.winner ? `${SIDE_NAME[analysis.winner]} wins by ${percent(analysis.margin)}.` : 'A tie.'}</strong>
 				<button onclick={newGame}>New game</button>
 			</p>
 		{:else}
 			<p>
-				{NAME[position.toMove]} to play{#if position.passes > 0}, after {NAME[position.toMove === 'B' ? 'W' : 'B']} passed{/if}.
+				{SIDE_NAME[position.toMove]} to play{#if position.passes > 0}, after {SIDE_NAME[position.toMove === 'B' ? 'W' : 'B']} passed{/if}.
 				<button onclick={pass}>Pass</button>
 			</p>
 		{/if}

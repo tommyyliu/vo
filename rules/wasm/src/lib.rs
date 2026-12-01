@@ -10,11 +10,11 @@
 //! long-lived handle would keep (the legal-set index, the cells), and is the
 //! price of not managing handles from JavaScript.
 
-use serde::{Deserialize, Serialize};
 use rules::{
-    Analysis, Color, EdgeSource, MoveError, Phase, Point, Position, Stone,
-    nearest_legal_placement, nearest_legal_placement_with, pass, place,
+    Analysis, Color, EdgeSource, MoveError, Phase, Point, Position, Stone, nearest_legal_placement,
+    nearest_legal_placement_with, pass, place,
 };
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
@@ -243,6 +243,22 @@ pub fn rules_snap(position: JsValue, x: f64, y: f64) -> Result<JsValue, JsValue>
         return Ok(JsValue::NULL);
     }
     serde_wasm_bindgen::to_value(&point_to(nearest.point)).map_err(js_error)
+}
+
+/// Which rules this was built from: see `rules::VERSION`. A browser sends it
+/// when it joins a game, so the server can tell a page loaded before the rules
+/// changed to reload.
+#[wasm_bindgen(js_name = rulesVersion)]
+pub fn rules_version() -> String {
+    rules::VERSION.to_owned()
+}
+
+/// The position's fingerprint as 16 hex digits: what the server sends with each
+/// move, so the browser can check its board is the server's.
+#[wasm_bindgen(js_name = rulesFingerprint)]
+pub fn rules_fingerprint(position: JsValue) -> Result<String, JsValue> {
+    let io: PositionIo = serde_wasm_bindgen::from_value(position).map_err(js_error)?;
+    Ok(format!("{:016x}", position_from(&io)?.fingerprint()))
 }
 
 /// Plays `move` for the side to move: the position after it, the stones it

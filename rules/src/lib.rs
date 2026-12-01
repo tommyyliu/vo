@@ -14,3 +14,8 @@ pub use legal_set::{
 };
 pub use model::{Color, Phase, Position, Stone, Validation, ValidationIssue};
 pub use voronoi::{Cell, Edge, EdgeSource, Geometry, Point};
+
+/// Which rules these are: a digest of this crate's source, made by `build.rs`. The server and
+/// the browser's WebAssembly are built from the same source, so a browser whose version differs
+/// was loaded before the rules changed and has to reload.
+pub const VERSION: &str = env!("RULES_VERSION");

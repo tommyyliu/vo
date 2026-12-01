@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { call } from '#lib/live/api.ts';
+	import { playerChanged } from '#lib/live/me.svelte.ts';
 
 	let name = $state('');
 	let email = $state('');
@@ -8,13 +10,15 @@
 
 	async function signUp(event: SubmitEvent) {
 		event.preventDefault();
-		const res = await fetch('/api/signup', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ name, email, password })
-		});
-		if (res.ok) goto('/');
-		else error = await res.text();
+		try {
+			await call('POST', '/signup', { name, email, password });
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+			return;
+		}
+		// This browser's other tabs now play as this account, too.
+		playerChanged();
+		goto('/');
 	}
 </script>
 

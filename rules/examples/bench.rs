@@ -11,7 +11,10 @@ struct Rng(u64);
 
 impl Rng {
     fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 11) as f64 / (1u64 << 53) as f64
     }
 }
@@ -61,7 +64,10 @@ fn main() {
             total += game(size, moves, seed, &mut hash);
         }
         let time = start.elapsed();
-        println!("size {size:>2}: {total:>4} moves in {time:>10.2?}  ({:.2?}/move)", time / total.max(1));
+        println!(
+            "size {size:>2}: {total:>4} moves in {time:>10.2?}  ({:.2?}/move)",
+            time / total.max(1)
+        );
     }
     println!("checksum {hash:016x}");
 }

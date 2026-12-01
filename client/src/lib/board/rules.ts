@@ -4,7 +4,7 @@
 // the same code the server referees with. The functions are stateless and take and return
 // plain data, so a position can be cached with nothing held in wasm memory.
 
-import { initSync, rulesAnalyze, rulesPlay, rulesSnap } from "./wasm/rules_wasm.js";
+import { initSync, rulesAnalyze, rulesFingerprint, rulesPlay, rulesSnap, rulesVersion } from "./wasm/rules_wasm.js";
 
 export type Color = "B" | "W";
 export interface Point { readonly x: number; readonly y: number }
@@ -71,10 +71,14 @@ export interface Step {
 export type Refusal = "finished" | "invalid-position" | "illegal-placement";
 
 export interface Rules {
+  /** Which rules these are. The server runs the same version, and asks a page that doesn't to reload. */
+  readonly version: string;
   analyze(position: Position): Analysis;
   /** The legal stone centre nearest `at`, or null when no stone fits anywhere. */
   snap(position: Position, at: Point): Point | null;
   play(position: Position, move: Move): Step | { readonly refused: Refusal };
+  /** A digest of the whole position, as 16 hex digits: the server sends its own with each move to compare. */
+  fingerprint(position: Position): string;
 }
 
 export function emptyPosition(radius: number, komi: number): Position {
@@ -97,6 +101,7 @@ function analysisFrom(io: Analysis & { winner?: Color | null }): Analysis {
 export function loadRules(wasm: BufferSource): Rules {
   initSync({ module: wasm });
   return {
+    version: rulesVersion(),
     analyze: (position) => analysisFrom(rulesAnalyze(position)),
     snap: (position, at) => rulesSnap(position, at.x, at.y) ?? null,
     play: (position, move) => {
@@ -112,6 +117,7 @@ export function loadRules(wasm: BufferSource): Rules {
         analysis: analysisFrom(io.analysis),
       };
     },
+    fingerprint: (position) => rulesFingerprint(position),
   };
 }
 

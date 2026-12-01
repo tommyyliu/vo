@@ -1,0 +1,21 @@
+// What a page and the server say over sockets: every message is a JSON object whose `type` names it.
+// The types are the server's own (server/src/wire.rs and server/src/games.rs), written to ./bindings by
+// `cargo test` (see .cargo/config.toml), so the two sides can't drift apart. Never edit those by hand:
+// change the Rust, and run the tests. This file names the ones the client uses. Besides these
+// messages, every socket carries a heartbeat, kept in ./socket.ts.
+
+export type { ApiError } from "./bindings/ApiError";
+export type { EndedBy } from "./bindings/EndedBy";
+export type { FromBrowser } from "./bindings/FromBrowser";
+export type { FromPlay } from "./bindings/FromPlay";
+export type { GameResult } from "./bindings/GameResult";
+export type { LobbyRefusal } from "./bindings/LobbyRefusal";
+export type { Move } from "./bindings/Move";
+export type { Notice } from "./bindings/Notice";
+export type { OpenGame } from "./bindings/OpenGame";
+export type { PlayerName } from "./bindings/PlayerName";
+export type { Refusal } from "./bindings/Refusal";
+export type { Searching } from "./bindings/Searching";
+export type { Side } from "./bindings/Side";
+export type { ToBrowser } from "./bindings/ToBrowser";
+export type { ToPlay } from "./bindings/ToPlay";

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Build the client, with the rules it plays by (rules/wasm/build.sh, run by npm's prebuild), then
-# run the server, which serves it on http://localhost:3000 (VO_ADDR=0.0.0.0:3000 ./dev.sh to reach
-# it from a phone).
+# run the server, which serves it on http://localhost:3000. To run every check there is: ./check.sh
+#
+# To play from a phone on the same Wi-Fi, run VO_ADDR=0.0.0.0:3000 ./dev.sh and open this Mac's
+# address on port 3000 there. That's plain HTTP, which browsers don't treat as secure away from
+# localhost: a debug build's session cookie works there (see COOKIE_ATTRIBUTES in
+# server/src/auth.rs), but features browsers keep for secure pages, such as the clipboard, don't.
 set -euo pipefail
 cd "$(dirname "$0")"
 

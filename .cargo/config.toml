@@ -1,0 +1,4 @@
+[env]
+# Where ts-rs writes the TypeScript copies of the server's wire types, each time `cargo test` runs:
+# see server/src/wire.rs. The client imports them through client/src/lib/live/wire.ts.
+TS_RS_EXPORT_DIR = { value = "client/src/lib/live/bindings", relative = true }

@@ -1,7 +1,13 @@
-//! Sign up, log in, log out, and who's signed in.
+//! Sign up, log in, log out, and who's signed in, guests included.
 //!
 //! Passwords are kept as argon2id hashes. A session is a random token in an HttpOnly cookie;
 //! the database keeps only the token's SHA-256, so a leaked copy of it holds no live sessions.
+//!
+//! A guest is a player with a name drawn for them (see `names`) and no way to sign in, held only
+//! by a session: lose the cookie, and the guest is gone. So nobody has to sign up to play, a page
+//! makes its browser a guest (`POST /api/guest`) the first time someone there does something that
+//! needs a player, such as making or accepting a challenge. Everything that needs one just
+//! refuses when nobody is signed in (`require_player`).
 
 use std::sync::LazyLock;
 
@@ -9,28 +15,36 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::{PgExecutor, PgPool};
 use tokio::sync::Semaphore;
 
+use crate::errors::{ApiError, ApiResult, internal};
+use crate::wire::PlayerName;
+use crate::{App, names, random};
+
 const COOKIE: &str = "vo_session";
+/// The session cookie's attributes. `Secure` keeps the cookie to HTTPS, which the site always is
+/// in production. A debug build leaves it off, so that a phone can play from the dev server over
+/// plain HTTP on the local network: browsers treat only localhost as secure without HTTPS.
+const COOKIE_ATTRIBUTES: &str = if cfg!(debug_assertions) {
+    "Path=/; HttpOnly; SameSite=Lax"
+} else {
+    "Path=/; HttpOnly; Secure; SameSite=Lax"
+};
 const SESSION_DAYS: i32 = 30;
 
-type ApiResult<T> = Result<T, (StatusCode, &'static str)>;
-
-const WRONG_LOGIN: (StatusCode, &str) = (StatusCode::UNAUTHORIZED, "Email or password is wrong");
-const NOT_LOGGED_IN: (StatusCode, &str) = (StatusCode::UNAUTHORIZED, "Not logged in");
-
-pub fn routes() -> Router<PgPool> {
+pub fn routes() -> Router<App> {
     Router::new()
         .route("/signup", post(signup))
         .route("/login", post(login))
         .route("/logout", post(logout))
         .route("/me", get(me))
+        .route("/guest", post(guest))
 }
 
 #[derive(Deserialize)]
@@ -46,9 +60,23 @@ struct LogIn {
     password: String,
 }
 
-#[derive(Serialize)]
-struct Me {
-    name: String,
+/// A player, as the rest of the server knows them.
+#[derive(Clone, Debug)]
+pub struct Player {
+    pub id: i64,
+    pub name: String,
+    /// Has no way to sign in: see the top of this file.
+    pub guest: bool,
+}
+
+impl Player {
+    /// The player as others see them.
+    pub fn shown(&self) -> PlayerName {
+        PlayerName {
+            name: self.name.clone(),
+            guest: self.guest,
+        }
+    }
 }
 
 async fn signup(
@@ -58,19 +86,13 @@ async fn signup(
     let name = body.name.trim();
     let email = body.email.trim().to_lowercase();
     if !valid_name(name) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "A name is 2 to 20 letters, digits, - or _",
-        ));
+        return Err(ApiError::BadName);
     }
     if !valid_email(&email) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "That doesn't look like an email address",
-        ));
+        return Err(ApiError::BadEmail);
     }
     if !(8..=128).contains(&body.password.chars().count()) {
-        return Err((StatusCode::BAD_REQUEST, "A password is 8 to 128 characters"));
+        return Err(ApiError::BadPassword);
     }
 
     let hash = hash_password(body.password).await?;
@@ -80,7 +102,7 @@ async fn signup(
         .bind(name)
         .fetch_one(&mut *tx)
         .await
-        .map_err(|e| taken(e, "That name is taken"))?;
+        .map_err(|e| taken(e, ApiError::NameTaken))?;
     sqlx::query(
         "insert into identity (provider, subject, player, password) values ('email', $1, $2, $3)",
     )
@@ -89,12 +111,13 @@ async fn signup(
     .bind(&hash)
     .execute(&mut *tx)
     .await
-    .map_err(|e| taken(e, "That email already has an account"))?;
+    .map_err(|e| taken(e, ApiError::EmailTaken))?;
     let cookie = start_session(&mut *tx, player).await?;
     tx.commit().await.map_err(internal)?;
 
-    let me = Me {
+    let me = PlayerName {
         name: name.to_owned(),
+        guest: false,
     };
     Ok((
         StatusCode::CREATED,
@@ -117,14 +140,17 @@ async fn login(State(db): State<PgPool>, Json(body): Json<LogIn>) -> ApiResult<i
 
     let hash = found.as_ref().and_then(|(_, _, hash)| hash.clone());
     if !verify_password(body.password, hash).await? {
-        return Err(WRONG_LOGIN);
+        return Err(ApiError::WrongLogin);
     }
     let Some((player, name, _)) = found else {
-        return Err(WRONG_LOGIN);
+        return Err(ApiError::WrongLogin);
     };
 
     let cookie = start_session(&db, player).await?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(Me { name })))
+    Ok((
+        [(header::SET_COOKIE, cookie)],
+        Json(PlayerName { name, guest: false }),
+    ))
 }
 
 async fn logout(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<impl IntoResponse> {
@@ -135,32 +161,87 @@ async fn logout(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<impl 
             .await
             .map_err(internal)?;
     }
-    let cleared = format!("{COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
+    let cleared = format!("{COOKIE}=; Max-Age=0; {COOKIE_ATTRIBUTES}");
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared)]))
 }
 
-async fn me(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<Json<Me>> {
-    let token = session_token(&headers).ok_or(NOT_LOGGED_IN)?;
-    let name: Option<String> = sqlx::query_scalar(
-        "select player.name
+async fn me(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<Json<PlayerName>> {
+    let player = require_player(&db, &headers).await?;
+    Ok(Json(player.shown()))
+}
+
+/// Makes this browser a guest, unless it already plays as someone, and answers who it plays as.
+async fn guest(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<Response> {
+    if let Some(player) = signed_in(&db, &headers).await.map_err(internal)? {
+        return Ok(Json(player.shown()).into_response());
+    }
+    let (guest, cookie) = new_guest(&db).await?;
+    let made = (
+        StatusCode::CREATED,
+        [(header::SET_COOKIE, cookie)],
+        Json(guest.shown()),
+    );
+    Ok(made.into_response())
+}
+
+/// The player whose live session this request's cookie holds, if it holds one.
+pub async fn signed_in(db: &PgPool, headers: &HeaderMap) -> sqlx::Result<Option<Player>> {
+    let Some(token) = session_token(headers) else {
+        return Ok(None);
+    };
+    let found: Option<(i64, String, bool)> = sqlx::query_as(
+        "select player.id, player.name,
+                not exists (select 1 from identity where identity.player = player.id) as guest
          from session join player on player.id = session.player
          where session.token_hash = $1 and session.created > now() - make_interval(days => $2)",
     )
     .bind(token_hash(token))
     .bind(SESSION_DAYS)
-    .fetch_optional(&db)
-    .await
-    .map_err(internal)?;
+    .fetch_optional(db)
+    .await?;
+    Ok(found.map(|(id, name, guest)| Player { id, name, guest }))
+}
 
-    name.map(|name| Json(Me { name })).ok_or(NOT_LOGGED_IN)
+/// The player behind this request, refused when nobody is signed in.
+pub async fn require_player(db: &PgPool, headers: &HeaderMap) -> ApiResult<Player> {
+    signed_in(db, headers)
+        .await
+        .map_err(internal)?
+        .ok_or(ApiError::NotSignedIn)
+}
+
+/// A new guest with a name drawn for them, and the Set-Cookie value that holds their session.
+async fn new_guest(db: &PgPool) -> ApiResult<(Player, String)> {
+    // A name someone already has is drawn again, and after a few tries a number is added to it,
+    // in case the names without numbers are running short.
+    for attempt in 0..10 {
+        let name = names::draw(attempt >= 3).map_err(internal)?;
+        let mut tx = db.begin().await.map_err(internal)?;
+        let id: Option<i64> = sqlx::query_scalar(
+            "insert into player (name) values ($1) on conflict do nothing returning id",
+        )
+        .bind(&name)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?;
+        if let Some(id) = id {
+            let cookie = start_session(&mut *tx, id).await?;
+            tx.commit().await.map_err(internal)?;
+            let guest = Player {
+                id,
+                name,
+                guest: true,
+            };
+            return Ok((guest, cookie));
+        }
+    }
+    Err(internal("no free guest name in ten draws"))
 }
 
 /// Starts a session for a player: stores the hash of a new random token, and returns the
 /// Set-Cookie value that hands the token itself to the browser.
 async fn start_session(db: impl PgExecutor<'_>, player: i64) -> ApiResult<String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(internal)?;
-    let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let token = random::hex(32).map_err(internal)?;
 
     sqlx::query("insert into session (token_hash, player) values ($1, $2)")
         .bind(token_hash(&token))
@@ -171,7 +252,7 @@ async fn start_session(db: impl PgExecutor<'_>, player: i64) -> ApiResult<String
 
     let max_age = SESSION_DAYS * 24 * 60 * 60;
     Ok(format!(
-        "{COOKIE}={token}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
+        "{COOKIE}={token}; Max-Age={max_age}; {COOKIE_ATTRIBUTES}"
     ))
 }
 
@@ -236,6 +317,7 @@ async fn verify_password(password: String, hash: Option<String>) -> ApiResult<bo
     .map_err(internal)?
 }
 
+/// An account's name: no spaces, so it can never be a guest's (see `names`).
 fn valid_name(name: &str) -> bool {
     (2..=20).contains(&name.chars().count())
         && name
@@ -250,15 +332,10 @@ fn valid_email(email: &str) -> bool {
             .is_some_and(|(user, domain)| !user.is_empty() && domain.contains('.'))
 }
 
-/// A unique-constraint failure becomes the given 409; anything else is a 500.
-fn taken(error: sqlx::Error, message: &'static str) -> (StatusCode, &'static str) {
+/// A unique-constraint failure becomes `refusal`; anything else is internal.
+fn taken(error: sqlx::Error, refusal: ApiError) -> ApiError {
     match &error {
-        sqlx::Error::Database(e) if e.is_unique_violation() => (StatusCode::CONFLICT, message),
+        sqlx::Error::Database(e) if e.is_unique_violation() => refusal,
         _ => internal(error),
     }
-}
-
-fn internal(error: impl std::fmt::Display) -> (StatusCode, &'static str) {
-    eprintln!("internal error: {error}");
-    (StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong")
 }
