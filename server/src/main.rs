@@ -8,6 +8,7 @@ mod players;
 mod random;
 mod rooms;
 mod sockets;
+mod watch;
 mod wire;
 
 use axum::Router;
@@ -70,7 +71,8 @@ async fn main() {
             auth::routes()
                 .merge(challenges::routes())
                 .merge(games::routes())
-                .merge(players::routes()),
+                .merge(players::routes())
+                .merge(watch::routes()),
         )
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))

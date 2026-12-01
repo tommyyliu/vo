@@ -48,6 +48,7 @@ use crate::auth;
 use crate::errors::internal;
 use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
 use crate::sockets::{self, Connection};
+use crate::watch::{ShownPosition, WatchedGame};
 use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, ToBrowser};
 use attendance::Attendance;
 
@@ -81,6 +82,27 @@ impl Rooms {
             .entry(id)
             .or_insert_with(|| Arc::new(Mutex::new(room)));
         Ok(Some(room.clone()))
+    }
+
+    /// Every game being played, as it stands. Every such game has a room from its start, so the
+    /// rooms are the whole list.
+    pub async fn live(&self) -> Vec<WatchedGame> {
+        // The handles are copied out and the map let go of at once: a room's own lock is waited
+        // on, and the map's mustn't be held across that.
+        let rooms: Vec<_> = self
+            .0
+            .lock()
+            .expect("no panic while holding it")
+            .values()
+            .cloned()
+            .collect();
+        let mut live = Vec::new();
+        for room in rooms {
+            if let Some(game) = room.lock().await.watched() {
+                live.push(game);
+            }
+        }
+        live
     }
 }
 
@@ -551,6 +573,20 @@ impl Room {
             return Err(Refusal::GameOver);
         }
         self.game.side_of(player).ok_or(Refusal::Watching)
+    }
+
+    /// The game as Watch shows it while it's being played: its board as it stands. None once it's
+    /// over.
+    fn watched(&self) -> Option<WatchedGame> {
+        self.going_on().then(|| WatchedGame {
+            id: self.game.id,
+            black: self.game.black.shown(),
+            white: self.game.white.shown(),
+            size: self.game.size,
+            played: self.game.moves.len(),
+            position: ShownPosition::of(&self.position),
+            last: self.game.moves.last().map(|saved| saved.chosen),
+        })
     }
 
     /// Whether the game goes on: it has no result, and the rules replay it.
@@ -1139,5 +1175,28 @@ mod tests {
             margin: None,
         });
         assert_eq!(overdue.next_wait(Instant::now()), Wait::Over);
+    }
+
+    #[test]
+    fn watch_sees_a_game_as_it_stands_while_it_goes_on() {
+        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let live = room.watched().expect("it goes on");
+        assert_eq!(live.played, 2);
+        assert_eq!(live.last, Some(CORNER));
+        let stones: Vec<_> = live
+            .position
+            .stones
+            .iter()
+            .map(|s| (s.x, s.y, s.c))
+            .collect();
+        assert_eq!(stones, [(0.5, 0.5, Side::B), (0.2, 0.2, Side::W)]);
+        assert_eq!(live.position.to_move, Side::B);
+
+        room.game.result = Some(GameResult {
+            ended_by: EndedBy::Resignation,
+            winner: Some(Side::W),
+            margin: None,
+        });
+        assert!(room.watched().is_none(), "a game over isn't live");
     }
 }

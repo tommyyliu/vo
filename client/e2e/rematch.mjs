@@ -44,7 +44,7 @@ await white.getByText("Your move").waitFor();
 const blacksLine = (await black.locator(".game-status p").nth(1).innerText()).replaceAll("\u00a0", " ");
 check(blacksLine.includes(`White: ${blackName} (you)`), `with the colours swapped: "${blacksLine}"`);
 await watcher.getByText("They're playing again.").waitFor();
-check((await watcher.getByRole("link", { name: "Watch" }).getAttribute("href")) === `/game/${rematch}`, "a watcher of the old game is shown the way to the new one");
+check((await watcher.locator(".game-status").getByRole("link", { name: "Watch" }).getAttribute("href")) === `/game/${rematch}`, "a watcher of the old game is shown the way to the new one");
 
 await black.goto(`${SITE}/game/${game}`);
 await black.getByText("You played again.").waitFor();

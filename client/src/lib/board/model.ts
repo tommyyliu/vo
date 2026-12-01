@@ -1,7 +1,7 @@
 // The board model: everything paint reads, reshaped from the rules door's output.
 // It decides nothing; an aim asks the rules what a move would do.
 
-import { isStep, type Analysis, type Board, type Color, type PlayedMove, type Point, type Position, type Rules, type Stone, type Step } from "./rules";
+import { isStep, type Analysis, type Board, type Color, type Move, type PlayedMove, type Point, type Position, type Rules, type Stone, type Step } from "./rules";
 import type { AimMarks, BoardScene } from "./scene";
 import { settledLoops, type Loop } from "./settled";
 
@@ -64,20 +64,25 @@ export function frontSegments(position: Position, analysis: Analysis) {
   return out;
 }
 
-export function boardModel(source: Board): BoardModel {
-  const isStep = "after" in source;
-  const position = isStep ? source.after : source.position;
-  const analysis = source.analysis;
+/** Each side's land: the cells of its stones. */
+export function landOf(position: Position, analysis: Analysis): Record<Color, Polyline[]> {
   const land: Record<Color, Polyline[]> = { B: [], W: [] };
   analysis.cells.forEach((cell, i) => {
     land[position.stones[i]!.c].push(cell.polygon.map((p) => [p.x, p.y] as const));
   });
+  return land;
+}
+
+export function boardModel(source: Board): BoardModel {
+  const isStep = "after" in source;
+  const position = isStep ? source.after : source.position;
+  const analysis = source.analysis;
   return {
     position,
     analysis,
     front: joinSegments(frontSegments(position, analysis)),
     settled: settledLoops(position, analysis, analysis.legalSetEmpty),
-    land,
+    land: landOf(position, analysis),
     last: isStep ? { move: source.move, removed: source.removed } : null,
   };
 }
@@ -157,6 +162,23 @@ export function boardScene(model: BoardModel): BoardScene {
     settled: model.settled,
     last: standing(last?.move ?? null, model),
     removed: last?.removed ?? [],
+  };
+}
+
+/**
+ * A board drawn small, to glance at: its land and stones, and the last move ringed if its stone
+ * still stands. No front or settled shading, which turn to noise at that size.
+ */
+export function glanceScene(position: Position, analysis: Analysis, last: Move | null): BoardScene {
+  const ringed = last?.kind === "place" ? (position.stones.find((s) => s.x === last.x && s.y === last.y) ?? null) : null;
+  return {
+    radius: position.radius,
+    stones: position.stones,
+    land: landOf(position, analysis),
+    front: [],
+    settled: [],
+    last: ringed,
+    removed: [],
   };
 }
 

@@ -21,7 +21,7 @@ const { black, white, game, blackName, whiteName } = await guestGame();
   await watcher.getByRole("heading", { name: "Playing now" }).waitFor();
   const now = await watcher.locator(".games li").innerText();
   check(now.includes("Size 9, as Black, against") && now.includes(whiteName), `the profile shows the game being played: "${now}"`);
-  await watcher.getByRole("link", { name: "Watch" }).click();
+  await watcher.locator(".games").getByRole("link", { name: "Watch" }).click();
   await watcher.waitForURL(`${SITE}/game/${game}`);
   check(true, "and Watch opens it");
   await watcher.goto(profileOf(blackName));
