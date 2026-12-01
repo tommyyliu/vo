@@ -1,6 +1,6 @@
 // Across a server restart: a game being played ends as interrupted, and both its pages say so; a Play
-// page that was searching reconnects and searches again by itself; and a game the rules no longer
-// replay as it was played says it can't be shown. Needs ./run.mjs, which restarts the server when asked.
+// page that was searching reconnects and searches again by itself; a finished game's clocks stay as
+// they stopped; and a game the rules no longer replay as it was played says it can't be shown. Needs ./run.mjs, which restarts the server when asked.
 
 import { execFileSync } from "node:child_process";
 import {
@@ -34,6 +34,26 @@ await clickBoard(before, 0.5, 0.5);
 await before.getByText("Waiting for").waitFor();
 execFileSync("psql", ["-d", DB, "-qc", `update move set fingerprint = '0000000000000000' where game = ${changedGame}`]);
 
+// And a game Black resigned while Black's clock ran, so it stopped short of what Black's last move left.
+const quitter = await person("black"), stayer = await person("white");
+await becomeGuest(quitter);
+await becomeGuest(stayer);
+const resigning = JSON.parse((await api(quitter, "POST", "/challenges", { size: 9, color: "B" })).text);
+await host(quitter, resigning.id);
+const { game: resigned } = JSON.parse((await api(stayer, "POST", `/challenges/${resigning.id}/accept`)).text);
+await quitter.goto(`${SITE}/game/${resigned}`);
+await stayer.goto(`${SITE}/game/${resigned}`);
+await quitter.getByText("Your move").waitFor();
+await clickBoard(quitter, 0.5, 0.5);
+await stayer.getByText("Your move").waitFor();
+await clickBoard(stayer, 0.3, 0.3);
+await quitter.getByText("Your move").waitFor();
+await quitter.waitForTimeout(2500);
+quitter.once("dialog", (dialog) => dialog.accept());
+await quitter.getByRole("button", { name: "Resign" }).click();
+await quitter.getByText("resigned").waitFor();
+const clocksBefore = (await quitter.locator(".clock").allInnerTexts()).join(" ");
+
 // And a search.
 const searcher = await person("searcher");
 await lookFor(searcher, 13);
@@ -54,6 +74,12 @@ await play(another, 13);
 await another.waitForURL(/\/game\/\d+$/);
 const paired = await searcher.waitForURL(another.url(), { timeout: 5000 }).then(() => true, () => false);
 check(paired, "and it searched again: someone searching the same size is paired with it");
+
+const later = await newPage("later");
+await later.goto(`${SITE}/game/${resigned}`);
+await later.getByText("resigned").waitFor({ timeout: 10_000 });
+const clocksAfter = (await later.locator(".clock").allInnerTexts()).join(" ");
+check(clocksAfter === clocksBefore && clocksBefore !== "10:00 10:00", `a finished game's clocks are as they stopped, after a restart too (${clocksAfter})`);
 
 const reader = await newPage("reader");
 await reader.goto(`${SITE}/game/${changedGame}`);

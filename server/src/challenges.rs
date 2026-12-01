@@ -13,7 +13,7 @@ use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use crate::App;
 use crate::auth::{self, Player};
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::games::{self, ColorChoice, Side};
+use crate::games::{self, Clock, ColorChoice, Side};
 use crate::random;
 use crate::rooms;
 use crate::wire::PlayerName;
@@ -269,7 +269,7 @@ async fn begin_game(
         Side::B => (challenge.challenger, player),
         Side::W => (player, challenge.challenger),
     };
-    let game = games::create(&mut *tx, black, white, challenge.size)
+    let game = games::create(&mut *tx, black, white, challenge.size, Clock::STANDARD)
         .await
         .map_err(internal)?;
     sqlx::query("update challenge set game = $2 where id = $1")
@@ -279,7 +279,7 @@ async fn begin_game(
         .await
         .map_err(internal)?;
     tx.commit().await.map_err(internal)?;
-    rooms::expect_first_moves(app, game).await;
+    rooms::keep_time(app, game).await;
     Ok(game)
 }
 

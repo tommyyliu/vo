@@ -5,6 +5,7 @@
 // messages, every socket carries a heartbeat, kept in ./socket.ts.
 
 export type { ApiError } from "./bindings/ApiError";
+export type { Clocks } from "./bindings/Clocks";
 export type { ColorChoice } from "./bindings/ColorChoice";
 export type { EndedBy } from "./bindings/EndedBy";
 export type { FromBrowser } from "./bindings/FromBrowser";

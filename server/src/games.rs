@@ -1,5 +1,7 @@
-//! Games as the database keeps them: two players, a board size and komi, the moves in order,
-//! and a result once the game ends. Nothing here referees; `rooms` does, with the rules.
+//! Games as the database keeps them: two players, a board size, komi and clock, the moves in
+//! order, and a result once the game ends. Nothing here referees; `rooms` does, with the rules.
+
+use std::time::Duration;
 
 use rules::Color;
 use serde::{Deserialize, Serialize};
@@ -23,6 +25,45 @@ pub fn radius(size: i32) -> f64 {
 pub fn komi(size: i32) -> f64 {
     let r = radius(size);
     (2800.0 * r * r).round() / 100.0
+}
+
+/// A Fischer clock: each side starts with `base`, and gains `increment` with every move it makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clock {
+    pub base: Duration,
+    pub increment: Duration,
+}
+
+impl Clock {
+    /// Every game's clock, for as long as there's no choosing one: ten minutes, and ten seconds
+    /// a move.
+    pub const STANDARD: Clock = Clock {
+        base: Duration::from_secs(10 * 60),
+        increment: Duration::from_secs(10),
+    };
+}
+
+/// Each side's time left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeLeft {
+    pub black: Duration,
+    pub white: Duration,
+}
+
+impl TimeLeft {
+    pub fn of(&self, side: Side) -> Duration {
+        match side {
+            Side::B => self.black,
+            Side::W => self.white,
+        }
+    }
+
+    pub fn set(&mut self, side: Side, left: Duration) {
+        match side {
+            Side::B => self.black = left,
+            Side::W => self.white = left,
+        }
+    }
 }
 
 /// A side of the board, written "B" or "W" in the database and on the wire.
@@ -136,6 +177,8 @@ pub enum EndedBy {
     Interrupted,
     /// Called off: a side didn't make its first move in time.
     Aborted,
+    /// A side's clock ran out.
+    Time,
 }
 
 impl EndedBy {
@@ -145,6 +188,7 @@ impl EndedBy {
             EndedBy::Resignation => "resignation",
             EndedBy::Interrupted => "interrupted",
             EndedBy::Aborted => "aborted",
+            EndedBy::Time => "time",
         }
     }
 
@@ -154,6 +198,7 @@ impl EndedBy {
             "resignation" => Some(EndedBy::Resignation),
             "interrupted" => Some(EndedBy::Interrupted),
             "aborted" => Some(EndedBy::Aborted),
+            "time" => Some(EndedBy::Time),
             _ => None,
         }
     }
@@ -170,22 +215,29 @@ pub struct GameResult {
     pub margin: Option<f64>,
 }
 
+#[derive(Clone)]
 pub struct Game {
     pub id: i64,
     pub black: Player,
     pub white: Player,
     pub size: i32,
     pub komi: f64,
+    pub clock: Clock,
     pub moves: Vec<SavedMove>,
     pub result: Option<GameResult>,
+    /// Each side's time left when the game ended. None while it goes on, and for a game a
+    /// restart interrupted.
+    pub stopped: Option<TimeLeft>,
 }
 
-/// A move as it's kept: the move, and the fingerprint of the position it led to, which replaying
-/// the game later is checked against.
+/// A move as it's kept: the move, the fingerprint of the position it led to, which replaying the
+/// game later is checked against, and how long its player had left once it was played.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedMove {
     pub chosen: Move,
     pub fingerprint: String,
+    /// Increment included.
+    pub left: Duration,
 }
 
 impl Game {
@@ -205,14 +257,18 @@ pub async fn create(
     black: i64,
     white: i64,
     size: i32,
+    clock: Clock,
 ) -> sqlx::Result<i64> {
     sqlx::query_scalar(
-        "insert into game (black, white, size, komi) values ($1, $2, $3, $4) returning id",
+        "insert into game (black, white, size, komi, base_ms, increment_ms)
+         values ($1, $2, $3, $4, $5, $6) returning id",
     )
     .bind(black)
     .bind(white)
     .bind(size)
     .bind(komi(size))
+    .bind(millis(clock.base))
+    .bind(millis(clock.increment))
     .fetch_one(db)
     .await
 }
@@ -239,9 +295,13 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     struct Row {
         size: i32,
         komi: f64,
+        base_ms: i32,
+        increment_ms: i32,
         ended_by: Option<String>,
         winner: Option<String>,
         margin: Option<f64>,
+        black_left_ms: Option<i32>,
+        white_left_ms: Option<i32>,
         black_id: i64,
         black_name: String,
         black_guest: bool,
@@ -250,7 +310,8 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         white_guest: bool,
     }
     let row: Option<Row> = sqlx::query_as(
-        "select game.size, game.komi, game.ended_by, game.winner, game.margin,
+        "select game.size, game.komi, game.base_ms, game.increment_ms,
+                game.ended_by, game.winner, game.margin, game.black_left_ms, game.white_left_ms,
                 black.id as black_id, black.name as black_name,
                 not exists (select 1 from identity where player = black.id) as black_guest,
                 white.id as white_id, white.name as white_name,
@@ -267,19 +328,21 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         return Ok(None);
     };
 
-    let saved: Vec<(Option<f64>, Option<f64>, String)> =
-        sqlx::query_as("select x, y, fingerprint from move where game = $1 order by number")
-            .bind(id)
-            .fetch_all(db)
-            .await?;
+    let saved: Vec<(Option<f64>, Option<f64>, String, i32)> = sqlx::query_as(
+        "select x, y, fingerprint, left_ms from move where game = $1 order by number",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
     let moves = saved
         .into_iter()
-        .map(|(x, y, fingerprint)| SavedMove {
+        .map(|(x, y, fingerprint, left_ms)| SavedMove {
             chosen: match (x, y) {
                 (Some(x), Some(y)) => Move::Place { x, y },
                 _ => Move::Pass,
             },
             fingerprint,
+            left: duration(left_ms),
         })
         .collect();
 
@@ -307,55 +370,86 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         },
         size: row.size,
         komi: row.komi,
+        clock: Clock {
+            base: duration(row.base_ms),
+            increment: duration(row.increment_ms),
+        },
         moves,
         result,
+        stopped: row
+            .black_left_ms
+            .zip(row.white_left_ms)
+            .map(|(black, white)| TimeLeft {
+                black: duration(black),
+                white: duration(white),
+            }),
     }))
 }
 
-/// Saves move `number` of a game, and the game's result too when the move ended it, together.
+/// Saves move `number` of a game, and when the move ended it, the game's result and its clocks
+/// as they stopped, together.
 pub async fn record_move(
     db: &PgPool,
     game: i64,
     number: usize,
     saved: &SavedMove,
-    result: Option<&GameResult>,
+    ended: Option<(&GameResult, TimeLeft)>,
 ) -> sqlx::Result<()> {
     let (x, y) = match saved.chosen {
         Move::Place { x, y } => (Some(x), Some(y)),
         Move::Pass => (None, None),
     };
     let mut tx = db.begin().await?;
-    sqlx::query("insert into move (game, number, x, y, fingerprint) values ($1, $2, $3, $4, $5)")
-        .bind(game)
-        .bind(i32::try_from(number).expect("a game has far fewer moves than i32::MAX"))
-        .bind(x)
-        .bind(y)
-        .bind(&saved.fingerprint)
-        .execute(&mut *tx)
-        .await?;
-    if let Some(result) = result {
-        record_result(&mut *tx, game, result).await?;
+    sqlx::query(
+        "insert into move (game, number, x, y, fingerprint, left_ms)
+         values ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(game)
+    .bind(i32::try_from(number).expect("a game has far fewer moves than i32::MAX"))
+    .bind(x)
+    .bind(y)
+    .bind(&saved.fingerprint)
+    .bind(millis(saved.left))
+    .execute(&mut *tx)
+    .await?;
+    if let Some((result, stopped)) = ended {
+        record_result(&mut *tx, game, result, stopped).await?;
     }
     tx.commit().await
 }
 
-/// Ends a game with this result.
+/// Ends a game with this result, its clocks stopped with this much left.
 pub async fn record_result(
     db: impl PgExecutor<'_>,
     game: i64,
     result: &GameResult,
+    stopped: TimeLeft,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "update game set ended = now(), ended_by = $2, winner = $3, margin = $4
+        "update game set ended = now(), ended_by = $2, winner = $3, margin = $4,
+                         black_left_ms = $5, white_left_ms = $6
          where id = $1 and ended is null",
     )
     .bind(game)
     .bind(result.ended_by.as_str())
     .bind(result.winner.map(Side::as_str))
     .bind(result.margin)
+    .bind(millis(stopped.black))
+    .bind(millis(stopped.white))
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// A duration as the database keeps it: whole milliseconds. A clock holds far fewer than
+/// `i32::MAX`, which is over three weeks.
+fn millis(duration: Duration) -> i32 {
+    i32::try_from(duration.as_millis()).expect("a clock holds less than three weeks")
+}
+
+/// A duration the database kept, in milliseconds. Never negative: the table checks.
+fn duration(millis: i32) -> Duration {
+    Duration::from_millis(u64::try_from(millis).unwrap_or(0))
 }
 
 /// Ends every game still being played as interrupted. Run at startup: whoever was playing lost

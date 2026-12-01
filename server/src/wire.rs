@@ -58,6 +58,7 @@ pub enum ToBrowser {
         moves: Vec<Move>,
         fingerprint: String,
         result: Option<GameResult>,
+        clocks: Clocks,
     },
     /// Move `number` was played, by whichever side was to move; `fingerprint` is the position
     /// after it.
@@ -66,9 +67,10 @@ pub enum ToBrowser {
         #[serde(rename = "move")]
         played: Move,
         fingerprint: String,
+        clocks: Clocks,
     },
-    /// The game is over.
-    Ended { result: GameResult },
+    /// The game is over, the clocks stopped where they were.
+    Ended { result: GameResult, clocks: Clocks },
     /// The move or resignation this tab sent was not played.
     Refused { reason: Refusal },
     /// This tab runs other rules than the server: it was loaded before a deploy, and has to reload.
@@ -78,6 +80,18 @@ pub enum ToBrowser {
     /// The game can't be shown: the rules this server runs no longer replay it as it was played,
     /// from move `from` on, so it's not shown at all rather than shown wrong.
     Unreadable { from: usize },
+}
+
+/// Each side's time left as the message is sent, in milliseconds, and whose clock is running: a
+/// page counts that one down from when the message arrives. None runs until both sides have made
+/// their first move, nor once the game is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Clocks {
+    pub black_ms: u32,
+    pub white_ms: u32,
+    pub running: Option<Side>,
 }
 
 /// Why a move or resignation wasn't played.

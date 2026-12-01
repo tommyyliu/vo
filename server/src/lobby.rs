@@ -37,7 +37,7 @@ use crate::App;
 use crate::auth::{self, Player};
 use crate::challenges::{self, Acceptance, LinkState};
 use crate::errors::{ApiResult, internal};
-use crate::games::{self, ColorChoice, EndedBy, Side};
+use crate::games::{self, Clock, ColorChoice, EndedBy, Side};
 use crate::rooms;
 use crate::sockets::{self, Connection};
 use crate::wire::{FromPlay, LobbyRefusal, Notice, Searching, ToPlay};
@@ -286,10 +286,10 @@ async fn start_game(
         Side::B => (waiter, taker),
         Side::W => (taker, waiter),
     };
-    let game = games::create(&app.db, black, white, size)
+    let game = games::create(&app.db, black, white, size, Clock::STANDARD)
         .await
         .map_err(|error| not_saved(&error))?;
-    rooms::expect_first_moves(app, game).await;
+    rooms::keep_time(app, game).await;
     Ok(game)
 }
 

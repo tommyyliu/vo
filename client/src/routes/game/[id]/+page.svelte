@@ -2,7 +2,9 @@
 	// A game between two people on different devices, refereed by the server, and open to anyone
 	// with the link to watch. A move goes to the server, which checks it with the same rules,
 	// saves it, and sends it to everyone in the game. The board moves when it comes back, and
-	// checks itself against the server's fingerprint of the position each time.
+	// checks itself against the server's fingerprint of the position each time. The server keeps
+	// the time too: with each move it says how long each side has left, and the page counts down
+	// the running clock from there.
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
@@ -14,7 +16,7 @@
 	import { emptyPosition, isStep, type Color, type Move, type Point, type Rules } from '#lib/board/rules.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { liveSocket, type LiveSocket } from '#lib/live/socket.ts';
-	import type { FromBrowser, GameResult, PlayerName, Refusal, ToBrowser } from '#lib/live/wire.ts';
+	import type { Clocks, FromBrowser, GameResult, PlayerName, Refusal, ToBrowser } from '#lib/live/wire.ts';
 
 	type GameMessage = Extract<ToBrowser, { type: 'game' }>;
 	type MovedMessage = Extract<ToBrowser, { type: 'moved' }>;
@@ -30,6 +32,7 @@
 	};
 
 	const gameId = page.params.id ?? '';
+	const SIDES: readonly Color[] = ['B', 'W'];
 
 	let rules: Rules;
 	let aimer: Aimer;
@@ -42,6 +45,10 @@
 	/** How many moves `model` has had. */
 	let played = $state(0);
 	let result = $state.raw<GameResult | null>(null);
+	/** The clocks as the server last told them, and when that arrived, by this page's own clock. */
+	let clocks = $state.raw<{ told: Clocks; at: number } | null>(null);
+	/** This page's own clock, ticking while a side's clock runs. */
+	let now = $state(performance.now());
 	let connected = $state(false);
 	/** Why the page can't go on, when it can't: shown in place of the game. */
 	let stopped = $state.raw<{ text: string; reload: boolean } | null>(null);
@@ -62,6 +69,12 @@
 	const myMove = $derived(
 		connected && !result && !sent && !!players?.you && model?.position.toMove === players.you
 	);
+
+	$effect(() => {
+		if (!clocks?.told.running) return;
+		const ticking = setInterval(() => (now = performance.now()), 100);
+		return () => clearInterval(ticking);
+	});
 
 	onMount(() => {
 		const stopFollowing = followSystemLook((systemLook) => (look = systemLook));
@@ -108,6 +121,7 @@
 				return moved(message);
 			case 'ended':
 				result = message.result;
+				tell(message.clocks);
 				aimed = null;
 				return;
 			case 'refused':
@@ -131,6 +145,7 @@
 	function start(game: GameMessage): void {
 		players = { B: game.black, W: game.white, you: game.you };
 		result = game.result;
+		tell(game.clocks);
 		sent = null; // a move sent before a reconnection is among `game.moves` if it was played
 		const fromScratch = game.first === 0;
 		if (fromScratch) {
@@ -148,7 +163,8 @@
 	}
 
 	/** Takes in a move the server played: this page's own, its opponent's, or one it's watching. */
-	function moved({ number, move, fingerprint }: MovedMessage): void {
+	function moved({ number, move, fingerprint, clocks }: MovedMessage): void {
+		tell(clocks);
 		// While starting over, the game asked for will include this move.
 		if (!model) return;
 		if (number !== played + 1 || !apply(move) || rules.fingerprint(model.position) !== fingerprint) {
@@ -165,6 +181,27 @@
 		model = boardModel(step);
 		played += 1;
 		return true;
+	}
+
+	/** Takes in the clocks as the server tells them now. */
+	function tell(told: Clocks): void {
+		now = performance.now();
+		clocks = { told, at: now };
+	}
+
+	/** A side's time left now, in milliseconds: as told, less the time since if theirs is running. */
+	function timeLeft(side: Color): number {
+		if (!clocks) return 0;
+		const { told, at } = clocks;
+		const left = side === 'B' ? told.blackMs : told.whiteMs;
+		return told.running === side ? Math.max(0, left - (now - at)) : left;
+	}
+
+	/** Time left as minutes and seconds, with tenths of a second in the last ten. */
+	function clockText(ms: number): string {
+		if (ms < 10_000) return `0:0${(Math.floor(ms / 100) / 10).toFixed(1)}`;
+		const seconds = Math.ceil(ms / 1000);
+		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 	}
 
 	/** Forgets the board and asks for the whole game again. */
@@ -229,6 +266,8 @@
 				return 'The game was interrupted when the server restarted.';
 			case 'aborted':
 				return `${who(toMove)} didn't make a first move in time, so the game was called off.`;
+			case 'time':
+				return winner ? `${who(winner)} wins: ${who(winner === 'B' ? 'W' : 'B')} ran out of time.` : '';
 		}
 	}
 </script>
@@ -266,11 +305,13 @@
 			/>
 		</div>
 		<div class="game-status">
-			<p>
-				Black: {@render player('B')} {percent(analysis.score.B)} · White: {@render player('W')}
-				{percent(analysis.score.W)}
-				+ {percent(position.komi)} komi
-			</p>
+			{#each SIDES as side (side)}
+				<p>
+					<span class="clock" class:running={clocks?.told.running === side}>{clockText(timeLeft(side))}</span>
+					{SIDE_NAME[side]}: {@render player(side)} · {percent(analysis.score[side])}
+					{#if side === 'W'}+ {percent(position.komi)} komi{/if}
+				</p>
+			{/each}
 			{#if result}
 				<p><strong>{resultText(result, toMove)}</strong> <a href="/">Play again</a></p>
 			{:else}
@@ -295,5 +336,21 @@
 <style>
 	.vs {
 		font-weight: normal;
+	}
+
+	/* A side's time left, quiet unless it's the clock running. */
+	.clock {
+		display: inline-block;
+		min-width: 4.5ch;
+		margin-right: var(--space-2);
+		color: var(--ink-quiet);
+		font-family: var(--display);
+		font-size: 1.5rem;
+		font-variant-numeric: tabular-nums;
+		font-weight: 700;
+	}
+
+	.clock.running {
+		color: var(--ink);
 	}
 </style>

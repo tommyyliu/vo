@@ -1,5 +1,6 @@
 // A game between two browsers: a whole game by link with someone watching and a reload in the middle,
-// what the server refuses to play, resigning, a game that doesn't exist, and the first-move deadline.
+// what the server refuses to play, resigning, a game that doesn't exist, the first-move deadline, and
+// the clocks.
 
 import { readFileSync } from "node:fs";
 import {
@@ -186,6 +187,33 @@ async function linkGame() {
 
   const going = await text(both.black);
   check(!going.includes(calledOff) && !going.includes("within 20 seconds"), "a game where both moved goes on, with no more talk of first moves");
+}
+
+// ---- The clocks: 10 minutes a side, running once both have made a first move, 10 s more a move ----
+{
+  const { black, white } = await linkGame();
+  /** Black's and White's time left, as a page shows them, in seconds. */
+  const clocks = async (page) =>
+    (await page.locator(".clock").allInnerTexts()).map((shown) => {
+      const [minutes, seconds] = shown.split(":");
+      return Number(minutes) * 60 + Number(seconds);
+    });
+  check((await clocks(black)).join() === "600,600", "a game starts with ten minutes a side");
+
+  await clickBoard(black, 0.5, 0.5);
+  await white.getByText("Your move").waitFor();
+  await white.waitForTimeout(1500);
+  check((await clocks(white)).join() === "600,600", "first moves take no time");
+  await clickBoard(white, 0.3, 0.3);
+  await black.getByText("Your move").waitFor();
+
+  await black.waitForTimeout(2500);
+  const [running, waiting] = await clocks(black);
+  check(running >= 595 && running < 600 && waiting === 600, `then Black's clock runs on Black's turn (${running}, ${waiting})`);
+  await clickBoard(black, 0.7, 0.7);
+  await white.getByText("Your move").waitFor();
+  const [blackAfter] = await clocks(white);
+  check(blackAfter > 600 && blackAfter <= 610, `and Black's move gains ten seconds, as White's page shows (${blackAfter})`);
 }
 
 await done();
