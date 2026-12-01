@@ -92,34 +92,30 @@
 {:else}
 	{@const { position, analysis } = model}
 	<div class="game">
-		<BoardView
-			{scene}
-			{look}
-			{aim}
-			{notice}
-			turn={finished ? null : position.toMove}
-			onaim={finished ? undefined : onaim}
-			onplay={finished ? undefined : onplay}
-		/>
-		<p>Black {percent(analysis.score.B)} · White {percent(analysis.score.W)} + {percent(position.komi)} komi</p>
-		{#if finished}
-			<p>
-				<strong>{analysis.winner ? `${SIDE_NAME[analysis.winner]} wins by ${percent(analysis.margin)}.` : 'A tie.'}</strong>
-				<button onclick={newGame}>New game</button>
-			</p>
-		{:else}
-			<p>
-				{SIDE_NAME[position.toMove]} to play{#if position.passes > 0}, after {SIDE_NAME[position.toMove === 'B' ? 'W' : 'B']} passed{/if}.
-				<button onclick={pass}>Pass</button>
-			</p>
-		{/if}
+		<div class="game-board">
+			<BoardView
+				{scene}
+				{look}
+				{aim}
+				{notice}
+				turn={finished ? null : position.toMove}
+				onaim={finished ? undefined : onaim}
+				onplay={finished ? undefined : onplay}
+			/>
+		</div>
+		<div class="game-status">
+			<p>Black {percent(analysis.score.B)} · White {percent(analysis.score.W)} + {percent(position.komi)} komi</p>
+			{#if finished}
+				<p>
+					<strong>{analysis.winner ? `${SIDE_NAME[analysis.winner]} wins by ${percent(analysis.margin)}.` : 'A tie.'}</strong>
+					<button onclick={newGame}>New game</button>
+				</p>
+			{:else}
+				<p>
+					{SIDE_NAME[position.toMove]} to play{#if position.passes > 0}, after {SIDE_NAME[position.toMove === 'B' ? 'W' : 'B']} passed{/if}.
+					<button onclick={pass}>Pass</button>
+				</p>
+			{/if}
+		</div>
 	</div>
 {/if}
-
-<p><a href="/">Home</a></p>
-
-<style>
-	.game {
-		width: min(100%, 75vh);
-	}
-</style>

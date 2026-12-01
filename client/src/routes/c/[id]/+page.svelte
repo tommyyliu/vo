@@ -103,36 +103,37 @@
 	<title>A challenge · Vo</title>
 </svelte:head>
 
-<h1>A challenge</h1>
+<div class="narrow">
+	<h1>A challenge</h1>
 
-{#if challenge === null}
-	{#if !error}<p>Loading…</p>{/if}
-{:else if challenge.status === 'cancelled'}
-	<p>This challenge was cancelled. <a href="/">Make one of your own</a></p>
-{:else if challenge.yours}
-	<p>Send this link to a friend:</p>
-	<p>
-		<input class="link" readonly value={link} onfocus={(e) => e.currentTarget.select()} />
-		{#if canCopy}
-			<button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-		{/if}
-	</p>
-	<p>A board {challenge.size} stones across. {sides(challenge, 'challenger')}</p>
-	<p>Waiting for your friend… <button onclick={cancel} disabled={busy}>Cancel</button></p>
-	<p>Keep this page open: your friend can accept only while it is.</p>
-{:else}
-	<p>
-		<strong><Name player={challenge.challenger} /></strong> invites you to a game on a board {challenge.size} stones
-		across. {sides(challenge, 'friend')}
-	</p>
-	<p><button onclick={accept} disabled={busy}>Accept</button></p>
-{/if}
-{#if error}<p>{error}</p>{/if}
-
-<p><a href="/">Home</a></p>
+	{#if challenge === null}
+		{#if !error}<p>Loading…</p>{/if}
+	{:else if challenge.status === 'cancelled'}
+		<p>This challenge was cancelled. <a href="/">Make one of your own</a></p>
+	{:else if challenge.yours}
+		<p>Send this link to a friend:</p>
+		<div class="actions">
+			<input class="link" readonly value={link} onfocus={(e) => e.currentTarget.select()} />
+			{#if canCopy}
+				<button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+			{/if}
+		</div>
+		<p>A board {challenge.size} stones across. {sides(challenge, 'challenger')}</p>
+		<p>Waiting for your friend… <button onclick={cancel} disabled={busy}>Cancel</button></p>
+		<p>Keep this page open: your friend can accept only while it is.</p>
+	{:else}
+		<p>
+			<strong><Name player={challenge.challenger} /></strong> invites you to a game on a board {challenge.size} stones
+			across. {sides(challenge, 'friend')}
+		</p>
+		<p><button onclick={accept} disabled={busy}>Accept</button></p>
+	{/if}
+	{#if error}<p role="alert">{error}</p>{/if}
+</div>
 
 <style>
 	.link {
-		width: min(100%, 28em);
+		flex: 1;
+		min-width: 0;
 	}
 </style>

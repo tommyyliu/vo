@@ -25,18 +25,22 @@
 	<title>Log in · Vo</title>
 </svelte:head>
 
-<h1>Log in</h1>
+<div class="narrow">
+	<h1>Log in</h1>
 
-<form onsubmit={logIn}>
-	<p><label>Email <input type="email" bind:value={email} required autocomplete="username" /></label></p>
-	<p>
-		<label>
-			Password
-			<input type="password" bind:value={password} required autocomplete="current-password" />
-		</label>
-	</p>
-	<p><button>Log in</button></p>
-	{#if error}<p>{error}</p>{/if}
-</form>
+	<form class="stack" onsubmit={logIn}>
+		<div class="field">
+			<label>Email <input type="email" bind:value={email} required autocomplete="username" /></label>
+		</div>
+		<div class="field">
+			<label>
+				Password
+				<input type="password" bind:value={password} required autocomplete="current-password" />
+			</label>
+		</div>
+		<div class="actions"><button>Log in</button></div>
+		{#if error}<p role="alert">{error}</p>{/if}
+	</form>
 
-<p>New here? <a href="/signup">Sign up</a></p>
+	<p>New here? <a href="/signup">Sign up</a></p>
+</div>

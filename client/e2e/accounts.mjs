@@ -31,7 +31,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   check(again.status === 200 && again.me.name === madeGuest.me.name, "asking again keeps the same guest");
   await guest.goto(`${SITE}/`);
   await guest.getByText("Playing as").waitFor();
-  const tags = await guest.locator('p:has-text("Playing as") [aria-label="guest"]').count();
+  const tags = await guest.locator('nav:has-text("Playing as") [aria-label="guest"]').count();
   check((await guest.getByText(`Playing as ${madeGuest.me.name}`).count()) === 1 && tags === 1, "the Play page shows a guest, with the name tag");
 }
 

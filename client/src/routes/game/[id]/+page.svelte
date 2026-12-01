@@ -254,47 +254,45 @@
 	{/snippet}
 	<h1>{@render player('B')} <span class="vs">vs</span> {@render player('W')}</h1>
 	<div class="game">
-		<BoardView
-			{scene}
-			{look}
-			{aim}
-			{notice}
-			turn={result ? null : toMove}
-			onaim={myMove ? onaim : undefined}
-			onplay={myMove ? onplay : undefined}
-		/>
-		<p>
-			Black: {@render player('B')} {percent(analysis.score.B)} · White: {@render player('W')}
-			{percent(analysis.score.W)}
-			+ {percent(position.komi)} komi
-		</p>
-		{#if result}
-			<p><strong>{resultText(result, toMove)}</strong> <a href="/">Play again</a></p>
-		{:else}
+		<div class="game-board">
+			<BoardView
+				{scene}
+				{look}
+				{aim}
+				{notice}
+				turn={result ? null : toMove}
+				onaim={myMove ? onaim : undefined}
+				onplay={myMove ? onplay : undefined}
+			/>
+		</div>
+		<div class="game-status">
 			<p>
-				{#if players.you === toMove}Your move{:else if players.you}Waiting for {who(toMove)}{:else}{who(toMove)} to play{/if}{#if position.passes > 0}, after {who(other)} passed{/if}.
-				{#if myMove}<button onclick={pass}>Pass</button>{/if}
-				{#if players.you}<button onclick={resign}>Resign</button>{/if}
+				Black: {@render player('B')} {percent(analysis.score.B)} · White: {@render player('W')}
+				{percent(analysis.score.W)}
+				+ {percent(position.komi)} komi
 			</p>
-			{#if played < 2 && players.you}
+			{#if result}
+				<p><strong>{resultText(result, toMove)}</strong> <a href="/">Play again</a></p>
+			{:else}
 				<p>
-					{#if players.you === toMove}Make your first move within 20 seconds, or the game is called
-						off.{:else}{who(toMove)} has 20 seconds to make a first move.{/if}
+					{#if players.you === toMove}Your move{:else if players.you}Waiting for {who(toMove)}{:else}{who(toMove)} to play{/if}{#if position.passes > 0}, after {who(other)} passed{/if}.
+					{#if myMove}<button onclick={pass}>Pass</button>{/if}
+					{#if players.you}<button onclick={resign}>Resign</button>{/if}
 				</p>
+				{#if played < 2 && players.you}
+					<p>
+						{#if players.you === toMove}Make your first move within 20 seconds, or the game is called
+							off.{:else}{who(toMove)} has 20 seconds to make a first move.{/if}
+					</p>
+				{/if}
+				{#if !players.you}<p>You're watching.</p>{/if}
 			{/if}
-			{#if !players.you}<p>You're watching.</p>{/if}
-		{/if}
-		{#if !connected}<p>Reconnecting…</p>{/if}
+			{#if !connected}<p>Reconnecting…</p>{/if}
+		</div>
 	</div>
 {/if}
 
-<p><a href="/">Home</a></p>
-
 <style>
-	.game {
-		width: min(100%, 75vh);
-	}
-
 	.vs {
 		font-weight: normal;
 	}
