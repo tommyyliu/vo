@@ -1,8 +1,8 @@
 <script lang="ts">
 	// A game between two people on different devices, refereed by the server, and open to anyone
-	// with the link to watch. What the page and the server say to each other is LiveGame's
-	// (#lib/live/liveGame.svelte.ts); this page draws it, and turns presses into moves. A new game
-	// in the address, such as a rematch, gets a LiveGame of its own.
+	// with the link to watch and talk over. What the page and the server say to each other is
+	// LiveGame's (#lib/live/liveGame.svelte.ts); this page draws it, and turns presses into moves.
+	// A new game in the address, such as a rematch, gets a LiveGame of its own.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -13,9 +13,11 @@
 	import { aimMarks, boardModel, boardScene, type Aim } from '#lib/board/model.ts';
 	import { pressed } from '#lib/board/play.ts';
 	import type { Color, Point } from '#lib/board/rules.ts';
+	import GameChat from '#lib/live/GameChat.svelte';
 	import Name from '#lib/live/Name.svelte';
 	import { chime, primeChime } from '#lib/live/chime.ts';
 	import { LiveGame } from '#lib/live/liveGame.svelte.ts';
+	import { ensurePlayer, me } from '#lib/live/me.svelte.ts';
 	import type { GameRatings, GameResult, SideRating } from '#lib/live/wire.ts';
 	import { SIDE_NAME, ending, percent, rating, ratingMoved } from '#lib/words.ts';
 
@@ -118,6 +120,15 @@
 		aimed = null;
 	}
 
+	/** Makes this browser a guest, so it has a name to talk under, and joins the game again as them. */
+	async function joinChat(): Promise<void> {
+		try {
+			await ensurePlayer();
+			game?.reconnect();
+		} catch (e) {
+			game?.tell(`Couldn't join the chat: ${e instanceof Error ? e.message : e}.`);
+		}
+	}
 
 	function resign(): void {
 		if (confirm('Resign this game?')) game?.resign();
@@ -158,7 +169,7 @@
 {:else if !game?.players || !model || !scene}
 	<p>Loading the game…</p>
 {:else}
-	{@const { players, result, rematch, played, ratings } = game}
+	{@const { players, result, rematch, started, ratings } = game}
 	{@const { position, analysis } = model}
 	{@const toMove = position.toMove}
 	{@const other = toMove === 'B' ? 'W' : 'B'}
@@ -224,7 +235,7 @@
 					{#if myMove}<button onclick={() => game?.pass()}>Pass</button>{/if}
 					{#if players.you}<button onclick={resign}>Resign</button>{/if}
 				</p>
-				{#if played < 2}
+				{#if !started}
 					{#if players.you}
 						<p>
 							{#if players.you === toMove}Make your first move within 20 seconds, or the game is called
@@ -232,7 +243,7 @@
 						</p>
 					{/if}
 				{:else}
-					<!-- Only once both first moves are made: before then, the first-move deadline speaks for anyone absent. -->
+					<!-- Only once the game has started: before then, the first-move deadline speaks for anyone absent. -->
 					{#each SIDES as side (side)}
 						{@const away = game.awayFor(side, now)}
 						{#if away !== null && away >= LEFT_AFTER_MS}
@@ -249,6 +260,15 @@
 				{#if !players.you}<p>You're watching.</p>{/if}
 			{/if}
 			{#if !game.connected}<p>Reconnecting…</p>{/if}
+			<GameChat
+				chat={game.chat}
+				you={players.you}
+				over={!!result}
+				named={!!me.player}
+				connected={game.connected}
+				onsay={(text) => game?.say(text)}
+				onjoin={joinChat}
+			/>
 		</div>
 	</div>
 {/if}

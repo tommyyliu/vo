@@ -27,8 +27,12 @@
 //!
 //! Once it's over, either player may ask for a rematch, and the other may agree: the same board,
 //! colours swapped. The asking lives in the room alone, since it only matters while both are here.
+//!
+//! Anyone with a name may talk in the game, players and watchers each among themselves while it
+//! goes on, and all together once it's over (`chat`).
 
 mod attendance;
+pub mod chat;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex as SyncMutex};
@@ -50,7 +54,7 @@ use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeL
 use crate::ratings::GameRatings;
 use crate::sockets::{self, Connection};
 use crate::watch::{ShownPosition, WatchedGame};
-use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, ToBrowser};
+use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, Said, ToBrowser};
 use attendance::Attendance;
 
 /// How long each side has to make its first move before the game is called off.
@@ -76,7 +80,8 @@ impl Rooms {
         let Some(game) = games::load(db, id).await? else {
             return Ok(None);
         };
-        let room = Room::new(game);
+        let said = chat::load(db, &game).await?;
+        let room = Room::new(game, said);
         // Another tab may have made the room while this one was loading; theirs wins.
         let mut rooms = self.0.lock().expect("no panic while holding it");
         let room = rooms
@@ -221,6 +226,8 @@ pub struct Room {
     claim_told: Option<Side>,
     /// The rematch, once one is asked for.
     rematch: Option<Rematch>,
+    /// Everything said in the game, in the order it was said.
+    chat: Vec<Said>,
     /// When the side to move got the turn.
     turn_started: Instant,
     /// Each side's time left when the turn started, or when the game ended.
@@ -233,8 +240,8 @@ pub struct Room {
 impl Room {
     /// A room for a game, its position worked out by replaying its moves, each checked against
     /// the fingerprint saved with it. Each side's time left is as the game's end left it, or
-    /// while it goes on, as their last move did.
-    fn new(game: Game) -> Self {
+    /// while it goes on, as their last move did. `chat` is everything said in it so far.
+    fn new(game: Game, chat: Vec<Said>) -> Self {
         let mut position = starting_position(&game);
         let mut unreadable_from = None;
         let mut left = TimeLeft {
@@ -264,6 +271,7 @@ impl Room {
             attendance: Attendance::new(Instant::now()),
             claim_told: None,
             rematch: None,
+            chat,
             turn_started: Instant::now(),
             deadline_moved: Arc::new(Notify::new()),
         }
@@ -289,6 +297,7 @@ impl Room {
             FromBrowser::ClaimWin => self.claim_win(db, player).await,
             FromBrowser::Rematch => self.ask_rematch(app, player).await,
             FromBrowser::NoRematch => self.no_rematch(player),
+            FromBrowser::Say { text } => self.say(db, player, &text).await,
         };
         if let Err(reason) = done {
             me.send(&ToBrowser::Refused { reason });
@@ -309,7 +318,8 @@ impl Room {
         }
         let now = Instant::now();
         // A player coming back is here again before they're sent the game.
-        let back = self.attendance.join(me, self.game.side_of(player));
+        let side = self.game.side_of(player);
+        let back = self.attendance.join(me, side);
         // A tab claiming more moves than there are is confused; it starts over.
         let first = if seen <= self.game.moves.len() {
             seen
@@ -322,18 +332,20 @@ impl Room {
             size: self.game.size,
             radius: games::radius(self.game.size),
             komi: self.game.komi,
-            you: self.game.side_of(player),
+            you: side,
             first,
             moves: self.game.moves[first..]
                 .iter()
                 .map(|saved| saved.chosen)
                 .collect(),
             fingerprint: fingerprint(&self.position),
+            started: self.game.started,
             result: self.game.result.clone(),
             clocks: self.clocks(),
             presence: self.presence(now),
             rematch: self.rematch,
             ratings: self.game.ratings,
+            chat: self.chat_seen_by(side),
         });
         // The others are told; this tab has it in the game it was just sent.
         if back {
@@ -387,11 +399,15 @@ impl Room {
         self.turn_started = Instant::now();
         self.position = played.position;
         self.game.moves.push(saved);
+        if number == games::STARTING_MOVE {
+            self.game.started = true;
+        }
         self.deadline_moved.notify_one();
         self.broadcast(&ToBrowser::Moved {
             number,
             played: chosen,
             fingerprint: after,
+            started: self.game.started,
             clocks: self.clocks(),
         });
         if let Some(result) = result {
@@ -420,6 +436,37 @@ impl Room {
     }
 
     /// Ends the game with `player`'s resignation.
+    /// Says `text` in the game as `player`, who may be playing or watching: saved, then sent to
+    /// every tab that sees it.
+    async fn say(&mut self, db: &PgPool, player: Option<i64>, text: &str) -> Result<(), Refusal> {
+        let player = player.ok_or(Refusal::Nameless)?;
+        let text = chat::checked(text)?;
+        let after_moves = self.game.moves.len();
+        let said = match chat::save(db, &self.game, player, after_moves, text).await {
+            Ok(said) => said,
+            Err(error) => {
+                tracing::error!(game = self.game.id, %error, "couldn't save a message");
+                return Err(Refusal::NotSaved);
+            }
+        };
+        let over = !self.going_on();
+        let json = sockets::to_json(&ToBrowser::Said { said: said.clone() });
+        self.attendance
+            .send_where(&json, |viewer| chat::sees(viewer, &said, over));
+        self.chat.push(said);
+        Ok(())
+    }
+
+    /// What's been said that a tab playing `viewer`, or watching, sees.
+    fn chat_seen_by(&self, viewer: Option<Side>) -> Vec<Said> {
+        let over = !self.going_on();
+        self.chat
+            .iter()
+            .filter(|said| chat::sees(viewer, said, over))
+            .cloned()
+            .collect()
+    }
+
     async fn resign(&mut self, db: &PgPool, player: Option<i64>) -> Result<(), Refusal> {
         let now = Instant::now();
         self.unless_out_of_time(db, now).await?;
@@ -584,6 +631,9 @@ impl Room {
             result,
             clocks: self.clocks(),
             ratings: self.game.ratings,
+            // All of it, though each tab has some already: a game's chat is short, and one
+            // message for everyone is simpler than working out what each tab is missing.
+            chat: self.chat.clone(),
         });
     }
 
@@ -616,10 +666,10 @@ impl Room {
         self.game.result.is_none() && self.unreadable_from.is_none()
     }
 
-    /// The side whose clock is running: the side to move, once both sides have made their first
-    /// move, while the game goes on.
+    /// The side whose clock is running: the side to move, once the game has started, while it
+    /// goes on.
     fn running(&self) -> Option<Side> {
-        (self.going_on() && self.game.moves.len() >= 2).then(|| Side::from(self.position.to_move()))
+        (self.going_on() && self.game.started).then(|| Side::from(self.position.to_move()))
     }
 
     /// Each side's time left at `now`: the running clock less the time its turn has taken.
@@ -784,7 +834,7 @@ mod tests {
     use crate::auth::Player;
     use crate::games::{self, Clock, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
     use crate::sockets::test_connection;
-    use crate::wire::{Refusal, Rematch};
+    use crate::wire::{PlayerName, Refusal, Rematch, Said};
 
     const BLACK: i64 = 1;
     const WHITE: i64 = 2;
@@ -807,6 +857,7 @@ mod tests {
             komi: games::komi(9),
             clock: Clock::STANDARD,
             moves: Vec::new(),
+            started: false,
             result: None,
             stopped: None,
             rated: false,
@@ -822,6 +873,7 @@ mod tests {
             };
             game.moves.push(saved);
         }
+        game.started = game.moves.len() >= games::STARTING_MOVE;
         game
     }
 
@@ -831,7 +883,7 @@ mod tests {
 
     #[test]
     fn a_game_is_replayed_as_it_was_played() {
-        let room = Room::new(game(&[CENTRE, CORNER, Move::Pass]));
+        let room = Room::new(game(&[CENTRE, CORNER, Move::Pass]), Vec::new());
         assert_eq!(room.unreadable_from, None);
         assert_eq!(fingerprint(&room.position), room.game.moves[2].fingerprint);
     }
@@ -841,7 +893,7 @@ mod tests {
         // As if the rules had changed what a move does: its saved fingerprint no longer matches.
         let mut changed = game(&[CENTRE, CORNER, Move::Pass]);
         changed.moves[1].fingerprint = "0000000000000000".into();
-        assert_eq!(Room::new(changed).unreadable_from, Some(2));
+        assert_eq!(Room::new(changed, Vec::new()).unreadable_from, Some(2));
 
         // As if the rules had stopped allowing a move.
         let mut refused = game(&[CENTRE, CORNER]);
@@ -850,14 +902,14 @@ mod tests {
             fingerprint: "0000000000000000".into(),
             left: Clock::STANDARD.base,
         });
-        assert_eq!(Room::new(refused).unreadable_from, Some(3));
+        assert_eq!(Room::new(refused, Vec::new()).unreadable_from, Some(3));
     }
 
     #[test]
     fn an_unreadable_game_says_so_to_whoever_opens_it_and_takes_no_moves() {
         let mut changed = game(&[CENTRE]);
         changed.moves[0].fingerprint = "0000000000000000".into();
-        let mut room = Room::new(changed);
+        let mut room = Room::new(changed, Vec::new());
         let (tab, mut sent) = test_connection();
         room.join(&tab, Some(WHITE), rules::VERSION, 0);
         let said: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
@@ -872,7 +924,7 @@ mod tests {
 
     #[test]
     fn a_move_is_checked_for_its_number_then_whose_turn_then_the_rules() {
-        let room = Room::new(game(&[CENTRE]));
+        let room = Room::new(game(&[CENTRE]), Vec::new());
         // Black sending move 1 again is behind, though it isn't Black's move either.
         assert_eq!(
             room.check_move(Some(BLACK), 1, CORNER).err(),
@@ -900,7 +952,7 @@ mod tests {
 
     #[test]
     fn only_the_players_may_act_and_only_while_the_game_goes_on() {
-        let mut room = Room::new(game(&[]));
+        let mut room = Room::new(game(&[]), Vec::new());
         assert_eq!(room.may_act(None).err(), Some(Refusal::Watching));
         assert_eq!(room.may_act(Some(99)).err(), Some(Refusal::Watching));
         assert!(room.may_act(Some(BLACK)).is_ok());
@@ -918,7 +970,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn first_moves_fall_due_twenty_seconds_after_each_turn_begins() {
-        let room = Room::new(game(&[]));
+        let room = Room::new(game(&[]), Vec::new());
         assert_eq!(room.deadline_in(Instant::now()), Some(FIRST_MOVE));
         tokio::time::advance(15 * SECOND).await;
         assert_eq!(room.deadline_in(Instant::now()), Some(5 * SECOND));
@@ -931,7 +983,7 @@ mod tests {
         assert_eq!(room.out_of_time_result().ended_by, EndedBy::Aborted);
 
         // After Black's first move, White's time starts from that move.
-        let mut white_to_move = Room::new(game(&[CENTRE]));
+        let mut white_to_move = Room::new(game(&[CENTRE]), Vec::new());
         white_to_move.turn_started = Instant::now();
         tokio::time::advance(SECOND).await;
         assert_eq!(white_to_move.deadline_in(Instant::now()), Some(19 * SECOND));
@@ -939,7 +991,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_clocks_start_once_both_sides_have_made_their_first_move() {
-        let black_to_move = Room::new(game(&[]));
+        let black_to_move = Room::new(game(&[]), Vec::new());
         tokio::time::advance(5 * SECOND).await;
         let now = Instant::now();
         assert_eq!(black_to_move.running(), None);
@@ -954,7 +1006,7 @@ mod tests {
             "nor gains any"
         );
 
-        let black_runs = Room::new(game(&[CENTRE, CORNER]));
+        let black_runs = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         assert_eq!(black_runs.running(), Some(Side::B));
         tokio::time::advance(30 * SECOND).await;
         let now = Instant::now();
@@ -973,7 +1025,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_move_is_charged_the_time_it_came_in_not_after() {
-        let room = Room::new(game(&[CENTRE, CORNER]));
+        let room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         tokio::time::advance(BASE - SECOND).await;
         let came_in = Instant::now();
         // Refereeing it takes a while, longer than the time Black had left.
@@ -984,7 +1036,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_clock_run_out_loses_the_game() {
-        let room = Room::new(game(&[CENTRE, CORNER]));
+        let room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         tokio::time::advance(BASE + SECOND).await;
         let now = Instant::now();
         assert_eq!(room.time_left_at(now).of(Side::B), Duration::ZERO);
@@ -995,7 +1047,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_clocks_stop_when_the_game_ends() {
-        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         tokio::time::advance(5 * SECOND).await;
         let stopped = room.time_left_at(Instant::now());
         let resigned = GameResult {
@@ -1016,7 +1068,7 @@ mod tests {
         played.moves[0].left = 590 * SECOND;
         played.moves[1].left = 580 * SECOND;
         played.moves[2].left = 570 * SECOND;
-        let going_on = Room::new(played.clone());
+        let going_on = Room::new(played.clone(), Vec::new());
         assert_eq!(going_on.left.of(Side::B), 570 * SECOND);
         assert_eq!(going_on.left.of(Side::W), 580 * SECOND);
 
@@ -1031,12 +1083,49 @@ mod tests {
             white: Duration::ZERO,
         };
         played.stopped = Some(stopped);
-        assert_eq!(Room::new(played).left, stopped);
+        assert_eq!(Room::new(played, Vec::new()).left, stopped);
+    }
+
+    /// What a tab joining as `player` is sent of the chat, as each message's text.
+    fn chat_on_joining(room: &mut Room, player: Option<i64>) -> Vec<String> {
+        let (tab, mut sent) = test_connection();
+        room.join(&tab, player, rules::VERSION, 0);
+        let game: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
+        game["chat"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|said| said["text"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_tab_joining_is_sent_its_own_side_of_the_chat_until_the_game_is_over() {
+        let said = |side, text: &str| Said {
+            by: PlayerName {
+                name: "ann".into(),
+                guest: true,
+            },
+            side,
+            after_moves: 0,
+            text: text.into(),
+        };
+        let chat = vec![said(Some(Side::B), "good luck"), said(None, "nice")];
+        let mut room = Room::new(game(&[CENTRE]), chat);
+        assert_eq!(chat_on_joining(&mut room, Some(WHITE)), ["good luck"]);
+        assert_eq!(chat_on_joining(&mut room, None), ["nice"]);
+
+        room.game.result = Some(GameResult {
+            ended_by: EndedBy::Resignation,
+            winner: Some(Side::B),
+            margin: None,
+        });
+        assert_eq!(chat_on_joining(&mut room, None), ["good luck", "nice"]);
     }
 
     #[test]
     fn a_tab_is_sent_only_the_moves_it_lacks_and_one_confused_starts_over() {
-        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let (tab, mut sent) = test_connection();
         room.join(&tab, Some(BLACK), rules::VERSION, 1);
         let caught_up: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
@@ -1064,7 +1153,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_player_left_alone_for_a_minute_may_claim_the_win() {
-        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let (black, _) = test_connection();
         let (white, _) = test_connection();
         let (watcher, _) = test_connection();
@@ -1094,20 +1183,20 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn nobody_may_claim_before_both_first_moves_nor_when_both_are_away() {
         // White never came: the first-move deadline calls it off instead.
-        let mut one_move = Room::new(game(&[CENTRE]));
+        let mut one_move = Room::new(game(&[CENTRE]), Vec::new());
         let (black, _) = test_connection();
         one_move.join(&black, Some(BLACK), rules::VERSION, 1);
         tokio::time::advance(2 * CLAIM_AFTER).await;
         assert_eq!(one_move.claimable(Instant::now()), None);
 
-        let nobody = Room::new(game(&[CENTRE, CORNER]));
+        let nobody = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         tokio::time::advance(2 * CLAIM_AFTER).await;
         assert_eq!(nobody.claimable(Instant::now()), None);
     }
 
     #[test]
     fn a_rematch_one_side_asks_for_starts_when_the_other_agrees() {
-        let mut room = Room::new(game(&[CENTRE]));
+        let mut room = Room::new(game(&[CENTRE]), Vec::new());
         assert_eq!(room.asking(Side::B), Asking::Ask);
         room.rematch = Some(Rematch::Asked { by: Side::B });
         assert_eq!(room.asking(Side::B), Asking::Nothing, "asked already");
@@ -1118,7 +1207,7 @@ mod tests {
 
     #[test]
     fn a_rematch_is_for_the_players_once_the_game_is_over_and_can_be_declined() {
-        let mut room = Room::new(game(&[CENTRE]));
+        let mut room = Room::new(game(&[CENTRE]), Vec::new());
         assert_eq!(room.may_rematch(Some(BLACK)).err(), Some(Refusal::NotOver));
         room.game.result = Some(GameResult {
             ended_by: EndedBy::Resignation,
@@ -1142,7 +1231,7 @@ mod tests {
 
     #[test]
     fn a_player_arriving_is_told_to_the_others_and_not_back_to_them() {
-        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let (black, mut told_black) = test_connection();
         let (white, mut told_white) = test_connection();
         room.join(&black, Some(BLACK), rules::VERSION, 2);
@@ -1162,7 +1251,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn keeping_time_tells_a_claim_as_it_falls_due_and_waits_for_it() {
-        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let (black, mut told_black) = test_connection();
         let (white, _) = test_connection();
         room.join(&black, Some(BLACK), rules::VERSION, 2);
@@ -1190,7 +1279,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn keeping_time_ends_with_the_game_or_the_clock() {
-        let mut overdue = Room::new(game(&[CENTRE, CORNER]));
+        let mut overdue = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         tokio::time::advance(BASE).await;
         assert_eq!(overdue.next_wait(Instant::now()), Wait::OutOfTime);
         overdue.game.result = Some(GameResult {
@@ -1203,7 +1292,7 @@ mod tests {
 
     #[test]
     fn watch_sees_a_game_as_it_stands_while_it_goes_on() {
-        let mut room = Room::new(game(&[CENTRE, CORNER]));
+        let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let live = room.watched().expect("it goes on");
         assert_eq!(live.played, 2);
         assert_eq!(live.last, Some(CORNER));

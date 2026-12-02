@@ -44,11 +44,13 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
     first: 0,
     moves,
     fingerprint: rules.fingerprint(after(moves)),
+    started: moves.length >= 2,
     result: null,
     clocks: CLOCKS,
     presence: BOTH_HERE,
     rematch: null,
     ratings: null,
+    chat: [],
     ...more,
   };
 }
@@ -97,7 +99,7 @@ describe("LiveGame", () => {
     expect(t.game.sent).toBe(aimed);
     expect(t.game.myMove).toBe(false);
 
-    t.hear({ type: "moved", number: 1, move: CENTRE, fingerprint: rules.fingerprint(after([CENTRE])), clocks: CLOCKS });
+    t.hear({ type: "moved", number: 1, move: CENTRE, fingerprint: rules.fingerprint(after([CENTRE])), started: false, clocks: CLOCKS });
     expect(t.game.played).toBe(1);
     expect(t.game.sent).toBeNull();
     expect(t.game.position?.toMove).toBe("W");
@@ -115,12 +117,12 @@ describe("LiveGame", () => {
     const t = gameFor();
     t.open();
     t.hear(gameMessage([CENTRE]));
-    t.hear({ type: "moved", number: 3, move: CORNER, fingerprint: "", clocks: CLOCKS });
+    t.hear({ type: "moved", number: 3, move: CORNER, fingerprint: "", started: true, clocks: CLOCKS });
     expect(t.game.board).toBeNull();
     expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 0 });
 
     t.hear(gameMessage([CENTRE]));
-    t.hear({ type: "moved", number: 2, move: CORNER, fingerprint: "0000000000000000", clocks: CLOCKS });
+    t.hear({ type: "moved", number: 2, move: CORNER, fingerprint: "0000000000000000", started: true, clocks: CLOCKS });
     expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 0 });
   });
 
@@ -161,7 +163,7 @@ describe("LiveGame", () => {
     const t = gameFor();
     t.open();
     t.hear(gameMessage([]));
-    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "W", margin: null }, clocks: CLOCKS, ratings: null });
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "W", margin: null }, clocks: CLOCKS, ratings: null, chat: [] });
     expect(t.game.result?.winner).toBe("W");
     expect(t.game.myMove).toBe(false);
   });
@@ -201,7 +203,22 @@ describe("LiveGame", () => {
     t.open();
     t.hear(gameMessage([], { ratings: before }));
     expect(t.game.ratings).toEqual(before);
-    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: after });
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: after, chat: [] });
     expect(t.game.ratings).toEqual(after);
+  });
+
+  it("keeps what's said: what it's sent as it joins, each message as it's said, and everything at the end", () => {
+    const said = (name: string, side: "B" | "W" | null, text: string) => ({ by: { name, guest: true }, side, afterMoves: 2, text });
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([], { chat: [said("Odd Otter", "B", "hi")] }));
+    t.game.say("good luck");
+    expect(t.sent.at(-1)).toEqual({ type: "say", text: "good luck" });
+    expect(t.game.chat.map((m) => m.text)).toEqual(["hi"]);
+    t.hear({ type: "said", said: said("Bold Bee", "W", "good luck") });
+    expect(t.game.chat.map((m) => m.text)).toEqual(["hi", "good luck"]);
+    const everything = [said("Odd Otter", "B", "hi"), said("Kind Kea", null, "nice"), said("Bold Bee", "W", "good luck")];
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: null, chat: everything });
+    expect(t.game.chat).toEqual(everything);
   });
 });

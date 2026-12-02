@@ -7,13 +7,27 @@ import type { PlayerName } from "./PlayerName";
 import type { Presence } from "./Presence";
 import type { Refusal } from "./Refusal";
 import type { Rematch } from "./Rematch";
+import type { Said } from "./Said";
 import type { Side } from "./Side";
 
 /**
  * To a tab on a game's page.
  */
-export type ToBrowser = { "type": "game", black: PlayerName, white: PlayerName, size: number, radius: number, komi: number, you: Side | null, first: number, moves: Array<Move>, fingerprint: string, result: GameResult | null, clocks: Clocks, presence: Presence, rematch: Rematch | null, 
+export type ToBrowser = { "type": "game", black: PlayerName, white: PlayerName, size: number, radius: number, komi: number, you: Side | null, first: number, moves: Array<Move>, fingerprint: string, 
+/**
+ * Whether each side has made a first move: until then, a side slow to make one calls
+ * the game off, and no clock runs.
+ */
+started: boolean, result: GameResult | null, clocks: Clocks, presence: Presence, rematch: Rematch | null, 
 /**
  * A rated game's ratings: each side's before it, and after once it's over.
  */
-ratings: GameRatings | null, } | { "type": "moved", number: number, move: Move, fingerprint: string, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };
+ratings: GameRatings | null, 
+/**
+ * What's been said in the game that this tab sees, in the order it was said.
+ */
+chat: Array<Said>, } | { "type": "moved", number: number, move: Move, fingerprint: string, 
+/**
+ * Whether the game has started, which this move may have done.
+ */
+started: boolean, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, chat: Array<Said>, } | { "type": "said", said: Said, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };

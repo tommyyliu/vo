@@ -4,7 +4,8 @@
 // position each time. The server keeps the time too: with each move it says how long each side
 // has left, and the page counts the running clock down from there. It says who has the game open,
 // and when the one still here may claim the win from one who left. Once the game is over, either
-// player may ask for a rematch.
+// player may ask for a rematch. Anyone with a name may talk in the game's chat, players and
+// watchers each among themselves until the game is over (see server/src/rooms/chat.rs).
 //
 // Kept apart from the game's page, which only shows it, so it can be tested without a page: the
 // socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the board
@@ -13,7 +14,7 @@
 import type { Aim } from "../board/model";
 import { emptyPosition, isStep, positionOf, type Board, type Color, type Move, type Position, type Rules } from "../board/rules";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
-import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, ToBrowser } from "./wire";
+import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, Said, ToBrowser } from "./wire";
 
 type GameMessage = Extract<ToBrowser, { type: "game" }>;
 type MovedMessage = Extract<ToBrowser, { type: "moved" }>;
@@ -25,9 +26,12 @@ export const REFUSED: Record<Refusal, string> = {
   notYourMove: "It's not your move.",
   outOfDate: "Your board was behind. It has caught up.",
   illegal: "The rules don't allow that move.",
-  notSaved: "The server couldn't save that move. Try again.",
+  notSaved: "The server couldn't save that. Try again.",
   notClaimable: "Your opponent is back, or hasn't been away a minute yet.",
   notOver: "The game isn't over yet.",
+  nameless: "Join the chat first.",
+  emptyMessage: "Say something first.",
+  longMessage: "That's too long to send: 500 characters at most.",
 };
 
 export interface LiveGameOptions {
@@ -57,12 +61,16 @@ export class LiveGame {
   board = $state.raw<Board | null>(null);
   /** How many moves `board` has had. */
   played = $state(0);
+  /** Whether each side has made a first move: until then, a side slow to make one calls the game off, and no clock runs. */
+  started = $state(false);
   result = $state.raw<GameResult | null>(null);
   clocks = $state.raw<Told<Clocks> | null>(null);
   presence = $state.raw<Told<Presence> | null>(null);
   rematch = $state.raw<Rematch | null>(null);
   /** A rated game's ratings: each side's before it, and after once it's over. Null for a casual game. */
   ratings = $state.raw<GameRatings | null>(null);
+  /** What's been said in the game that this page sees, in the order it was said. */
+  chat = $state.raw<readonly Said[]>([]);
   connected = $state(false);
   /** Why the page can't go on, when it can't: shown in place of the game. */
   stopped = $state.raw<{ text: string; reload: boolean } | null>(null);
@@ -112,6 +120,13 @@ export class LiveGame {
     this.#socket?.close();
   }
 
+  /** Opens the game's socket again, as whoever this browser now plays as: after it becomes a guest, say. */
+  reconnect(): void {
+    this.close();
+    this.connected = false;
+    this.connect();
+  }
+
   /** Tells the player something over the board, such as why a press played nothing. */
   tell(text: string): void {
     this.notice = { text };
@@ -146,6 +161,11 @@ export class LiveGame {
   /** Declines the rematch the opponent asked for, or takes back this player's asking. */
   noRematch(): void {
     this.#socket?.send({ type: "noRematch" });
+  }
+
+  /** Says something in the game's chat. It shows once the server sends it back. */
+  say(text: string): void {
+    this.#socket?.send({ type: "say", text });
   }
 
   /** A side's time left at `now`, by this page's clock, in milliseconds: as told, less the time since if theirs is running. */
@@ -183,6 +203,10 @@ export class LiveGame {
         this.result = message.result;
         this.clocks = this.#told(message.clocks);
         this.ratings = message.ratings;
+        this.chat = message.chat;
+        return;
+      case "said":
+        this.chat = [...this.chat, message.said];
         return;
       case "presence":
         this.presence = this.#told(message.presence);
@@ -210,11 +234,13 @@ export class LiveGame {
   #start(game: GameMessage): void {
     this.players = { B: game.black, W: game.white, you: game.you };
     this.result = game.result;
+    this.started = game.started;
     this.clocks = this.#told(game.clocks);
     this.presence = this.#told(game.presence);
     // Taken as it stands: a rematch that started while this page was away isn't gone to.
     this.rematch = game.rematch;
     this.ratings = game.ratings;
+    this.chat = game.chat;
     this.sent = null; // a move sent before a reconnection is among `game.moves` if it was played
     const fromScratch = game.first === 0;
     if (fromScratch) {
@@ -232,8 +258,9 @@ export class LiveGame {
   }
 
   /** Takes in a move the server played: this page's own, its opponent's, or one it's watching. */
-  #moved({ number, move, fingerprint, clocks }: MovedMessage): void {
+  #moved({ number, move, fingerprint, started, clocks }: MovedMessage): void {
     this.clocks = this.#told(clocks);
+    this.started = started;
     // While starting over, the game asked for will include this move.
     if (!this.board) return;
     if (number !== this.played + 1 || !this.#apply(move) || this.#rules.fingerprint(this.position!) !== fingerprint) {

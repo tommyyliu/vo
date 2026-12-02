@@ -297,6 +297,10 @@ pub struct Game {
     pub komi: f64,
     pub clock: Clock,
     pub moves: Vec<SavedMove>,
+    /// Whether each side has made a first move (`STARTING_MOVE`). Until then the clocks don't run,
+    /// and a side slow to make its first move calls the game off. Once started, a game stays
+    /// started, even if a move is taken back.
+    pub started: bool,
     pub result: Option<GameResult>,
     /// Each side's time left when the game ended. None while it goes on, and for a game a
     /// restart interrupted.
@@ -307,6 +311,9 @@ pub struct Game {
     /// One aborted or interrupted keeps only its before.
     pub ratings: Option<GameRatings>,
 }
+
+/// The move that starts a game: the second, once each side has made a first move.
+pub const STARTING_MOVE: usize = 2;
 
 /// A move as it's kept: the move, the fingerprint of the position it led to, which replaying the
 /// game later is checked against, and how long its player had left once it was played.
@@ -396,6 +403,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         margin: Option<f64>,
         black_left_ms: Option<i32>,
         white_left_ms: Option<i32>,
+        started: bool,
         rated: bool,
         ratings: Option<sqlx::types::Json<GameRatings>>,
         black_id: i64,
@@ -408,7 +416,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     let row: Option<Row> = sqlx::query_as(
         "select game.size, game.komi, game.base_ms, game.increment_ms,
                 game.ended_by, game.winner, game.margin, game.black_left_ms, game.white_left_ms,
-                game.rated, game.ratings,
+                game.started is not null as started, game.rated, game.ratings,
                 black.id as black_id, black.name as black_name, black.guest as black_guest,
                 white.id as white_id, white.name as white_name, white.guest as white_guest
          from game
@@ -463,6 +471,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
             increment: duration(row.increment_ms),
         },
         moves,
+        started: row.started,
         result,
         stopped: row
             .black_left_ms
@@ -476,8 +485,9 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     }))
 }
 
-/// Saves move `number` of a game, and when the move ended it, the game's result and its clocks
-/// as they stopped, together, rating it if it's rated. Answers a rated game's ratings.
+/// Saves move `number` of a game, with when the game started if this move started it, and when
+/// the move ended it, the game's result and its clocks as they stopped, together, rating it if
+/// it's rated. Answers a rated game's ratings.
 pub async fn record_move(
     db: &PgPool,
     game: &Game,
@@ -502,6 +512,13 @@ pub async fn record_move(
     .bind(millis(saved.left))
     .execute(&mut *tx)
     .await?;
+    if number == STARTING_MOVE {
+        // Played again after it was taken back, it leaves the game started when it first was.
+        sqlx::query("update game set started = now() where id = $1 and started is null")
+            .bind(game.id)
+            .execute(&mut *tx)
+            .await?;
+    }
     let ratings = match ended {
         Some((result, stopped)) => end(&mut tx, game, result, stopped).await?,
         None => None,

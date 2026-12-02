@@ -27,6 +27,7 @@ export type { Profile } from "./bindings/Profile";
 export type { Refusal } from "./bindings/Refusal";
 export type { Rematch } from "./bindings/Rematch";
 export type { Rung } from "./bindings/Rung";
+export type { Said } from "./bindings/Said";
 export type { Searching } from "./bindings/Searching";
 export type { Side } from "./bindings/Side";
 export type { SideRating } from "./bindings/SideRating";

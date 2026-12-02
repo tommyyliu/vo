@@ -95,6 +95,13 @@ impl Attendance {
         });
     }
 
+    /// Sends a message, written as JSON, to every tab whose side, None for a watcher's, `to`
+    /// answers true for, and forgets the tabs that have gone, as `send_all` does.
+    pub fn send_where(&mut self, json: &str, to: impl Fn(Option<Side>) -> bool) {
+        self.tabs
+            .retain(|tab| !to(tab.side) || tab.connection.send_json(json.to_owned()));
+    }
+
     #[cfg(test)]
     pub fn tabs(&self) -> usize {
         self.tabs.len()
@@ -164,5 +171,17 @@ mod tests {
         here.send_all("{}", Some(one.id));
         assert!(told_one.try_recv().is_err());
         assert_eq!(told_other.try_recv().unwrap(), "{}");
+    }
+
+    #[test]
+    fn a_message_can_go_to_the_players_tabs_alone() {
+        let mut here = Attendance::new(Instant::now());
+        let (black, mut told_black) = test_connection();
+        let (watcher, mut told_watcher) = test_connection();
+        here.join(&black, Some(Side::B));
+        here.join(&watcher, None);
+        here.send_where("{}", |side| side.is_some());
+        assert_eq!(told_black.try_recv().unwrap(), "{}");
+        assert!(told_watcher.try_recv().is_err());
     }
 }

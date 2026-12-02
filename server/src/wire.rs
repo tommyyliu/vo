@@ -12,11 +12,24 @@ use crate::games::{ColorChoice, GameResult, Move, Side};
 use crate::ratings::GameRatings;
 
 /// A player as others see them: their name, and whether they're a guest, so a page can mark it.
-#[derive(Clone, Serialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct PlayerName {
     pub name: String,
     pub guest: bool,
+}
+
+/// A message in a game's chat, as tabs are sent it. Who's sent which is `rooms::chat`'s.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Said {
+    pub by: PlayerName,
+    /// The side its player plays in the game, or None for a watcher's.
+    pub side: Option<Side>,
+    /// How many moves had been played when it was said.
+    pub after_moves: usize,
+    pub text: String,
 }
 
 /// From a tab on a game's page, over `/ws/game/<id>`.
@@ -44,6 +57,10 @@ pub enum FromBrowser {
     Rematch,
     /// Declines the rematch the opponent asked for, or takes back one this side asked for.
     NoRematch,
+    /// Says something in the game's chat. Anyone with a name may: see `rooms::chat`.
+    Say {
+        text: String,
+    },
 }
 
 /// To a tab on a game's page.
@@ -64,12 +81,17 @@ pub enum ToBrowser {
         first: usize,
         moves: Vec<Move>,
         fingerprint: String,
+        /// Whether each side has made a first move: until then, a side slow to make one calls
+        /// the game off, and no clock runs.
+        started: bool,
         result: Option<GameResult>,
         clocks: Clocks,
         presence: Presence,
         rematch: Option<Rematch>,
         /// A rated game's ratings: each side's before it, and after once it's over.
         ratings: Option<GameRatings>,
+        /// What's been said in the game that this tab sees, in the order it was said.
+        chat: Vec<Said>,
     },
     /// Move `number` was played, by whichever side was to move; `fingerprint` is the position
     /// after it.
@@ -78,14 +100,20 @@ pub enum ToBrowser {
         #[serde(rename = "move")]
         played: Move,
         fingerprint: String,
+        /// Whether the game has started, which this move may have done.
+        started: bool,
         clocks: Clocks,
     },
     /// The game is over, the clocks stopped where they were, and a rated game's ratings moved.
+    /// `chat` is everything said in it, which everyone sees now it's over.
     Ended {
         result: GameResult,
         clocks: Clocks,
         ratings: Option<GameRatings>,
+        chat: Vec<Said>,
     },
+    /// Something was said in the game that this tab sees.
+    Said { said: Said },
     /// A player left or came back, or the one still here may now claim the win.
     Presence { presence: Presence },
     /// A rematch was asked for, declined or taken back, or started.
@@ -159,6 +187,14 @@ pub enum Refusal {
     NotClaimable,
     /// A rematch is for once the game is over.
     NotOver,
+    /// Nobody plays from this tab, so it has no name to talk under. The page offers a name
+    /// before it offers to talk, so only a page out of date is told this.
+    Nameless,
+    /// A message must say something.
+    EmptyMessage,
+    /// A message says more than `rooms::chat::LONGEST` characters, which the client's
+    /// GameChat.svelte holds to as well.
+    LongMessage,
 }
 
 /// From the Play page, over `/ws/lobby`.
