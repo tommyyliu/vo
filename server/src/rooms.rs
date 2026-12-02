@@ -28,13 +28,15 @@
 //! Once it's over, either player may ask for a rematch, and the other may agree: the same board,
 //! colours swapped. The asking lives in the room alone, since it only matters while both are here.
 //!
-//! Anyone with a name may talk in the game, players and watchers each among themselves while it
-//! goes on, and all together once it's over (`chat`).
+//! While it goes on, a player may ask to take back their last move, and the other may allow it
+//! (`undo`). Anyone with a name may talk in the game, players and watchers each among themselves
+//! while it goes on, and all together once it's over (`chat`).
 
 mod attendance;
 pub mod chat;
+mod undo;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex as SyncMutex};
 use std::time::Duration;
 
@@ -54,7 +56,7 @@ use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeL
 use crate::ratings::GameRatings;
 use crate::sockets::{self, Connection};
 use crate::watch::{ShownPosition, WatchedGame};
-use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, Said, ToBrowser};
+use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, Said, ToBrowser, UndoRequest};
 use attendance::Attendance;
 
 /// How long each side has to make its first move before the game is called off.
@@ -226,6 +228,9 @@ pub struct Room {
     claim_told: Option<Side>,
     /// The rematch, once one is asked for.
     rematch: Option<Rematch>,
+    /// Each move a player has asked to take back, by its number, and what became of that: see
+    /// `undo`.
+    undo_requests: BTreeMap<usize, UndoRequest>,
     /// Everything said in the game, in the order it was said.
     chat: Vec<Said>,
     /// When the side to move got the turn.
@@ -242,26 +247,13 @@ impl Room {
     /// the fingerprint saved with it. Each side's time left is as the game's end left it, or
     /// while it goes on, as their last move did. `chat` is everything said in it so far.
     fn new(game: Game, chat: Vec<Said>) -> Self {
-        let mut position = starting_position(&game);
-        let mut unreadable_from = None;
-        let mut left = TimeLeft {
-            black: game.clock.base,
-            white: game.clock.base,
-        };
-        for (index, saved) in game.moves.iter().enumerate() {
-            // Black moves first, and the sides take turns: a pass is a move.
-            let mover = if index % 2 == 0 { Side::B } else { Side::W };
-            left.set(mover, saved.left);
-            match apply(&position, saved.chosen) {
-                Ok(played) if fingerprint(&played.position) == saved.fingerprint => {
-                    position = played.position;
-                }
-                _ => {
-                    tracing::warn!(game = game.id, from = index + 1, "a game no longer replays");
-                    unreadable_from = Some(index + 1);
-                    break;
-                }
-            }
+        let Replayed {
+            position,
+            left,
+            unreadable_from,
+        } = replay(&game);
+        if let Some(from) = unreadable_from {
+            tracing::warn!(game = game.id, from, "a game no longer replays");
         }
         Self {
             left: game.stopped.unwrap_or(left),
@@ -271,6 +263,7 @@ impl Room {
             attendance: Attendance::new(Instant::now()),
             claim_told: None,
             rematch: None,
+            undo_requests: BTreeMap::new(),
             chat,
             turn_started: Instant::now(),
             deadline_moved: Arc::new(Notify::new()),
@@ -298,6 +291,9 @@ impl Room {
             FromBrowser::Rematch => self.ask_rematch(app, player).await,
             FromBrowser::NoRematch => self.no_rematch(player),
             FromBrowser::Say { text } => self.say(db, player, &text).await,
+            FromBrowser::AskUndo { number } => self.ask_undo(db, player, number).await,
+            FromBrowser::AllowUndo { number } => self.allow_undo(db, player, number).await,
+            FromBrowser::DeclineUndo { number } => self.decline_undo(player, number),
         };
         if let Err(reason) = done {
             me.send(&ToBrowser::Refused { reason });
@@ -344,6 +340,7 @@ impl Room {
             clocks: self.clocks(),
             presence: self.presence(now),
             rematch: self.rematch,
+            undo: self.undo_request(),
             ratings: self.game.ratings,
             chat: self.chat_seen_by(side),
         });
@@ -366,7 +363,7 @@ impl Room {
         let now = Instant::now();
         self.unless_out_of_time(db, now).await?;
         let played = self.check_move(player, number, chosen)?;
-        let mover = Side::from(self.position.to_move());
+        let mover = self.to_move();
         let saved = SavedMove {
             chosen,
             fingerprint: fingerprint(&played.position),
@@ -394,6 +391,8 @@ impl Room {
             }
         };
         let after = saved.fingerprint.clone();
+        // While the move before is still the last: playing on declines taking it back.
+        self.decline_unanswered_undo();
         self.left = left;
         // The other side's turn starts as they're told of this move, not when it came.
         self.turn_started = Instant::now();
@@ -429,13 +428,12 @@ impl Room {
         if number != self.game.moves.len() + 1 {
             return Err(Refusal::OutOfDate);
         }
-        if side != Side::from(self.position.to_move()) {
+        if side != self.to_move() {
             return Err(Refusal::NotYourMove);
         }
         apply(&self.position, chosen).map_err(|_| Refusal::Illegal)
     }
 
-    /// Ends the game with `player`'s resignation.
     /// Says `text` in the game as `player`, who may be playing or watching: saved, then sent to
     /// every tab that sees it.
     async fn say(&mut self, db: &PgPool, player: Option<i64>, text: &str) -> Result<(), Refusal> {
@@ -467,6 +465,7 @@ impl Room {
             .collect()
     }
 
+    /// Ends the game with `player`'s resignation.
     async fn resign(&mut self, db: &PgPool, player: Option<i64>) -> Result<(), Refusal> {
         let now = Instant::now();
         self.unless_out_of_time(db, now).await?;
@@ -666,10 +665,15 @@ impl Room {
         self.game.result.is_none() && self.unreadable_from.is_none()
     }
 
+    /// The side whose move it is.
+    fn to_move(&self) -> Side {
+        Side::from(self.position.to_move())
+    }
+
     /// The side whose clock is running: the side to move, once the game has started, while it
     /// goes on.
     fn running(&self) -> Option<Side> {
-        (self.going_on() && self.game.started).then(|| Side::from(self.position.to_move()))
+        (self.going_on() && self.game.started).then(|| self.to_move())
     }
 
     /// Each side's time left at `now`: the running clock less the time its turn has taken.
@@ -799,6 +803,48 @@ fn millis(duration: Duration) -> u32 {
     u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
 }
 
+/// A game's moves played over again with the rules.
+struct Replayed {
+    /// The position after the moves, or after those before `unreadable_from`.
+    position: Position,
+    /// Each side's time left as their last move left it.
+    left: TimeLeft,
+    /// The move from which the rules no longer replay the game as it was played, if they don't.
+    unreadable_from: Option<usize>,
+}
+
+/// Plays a game's saved moves over again with the rules, each checked against the fingerprint
+/// saved with it, as far as the rules replay them as they were played.
+fn replay(game: &Game) -> Replayed {
+    let mut position = starting_position(game);
+    let mut left = TimeLeft {
+        black: game.clock.base,
+        white: game.clock.base,
+    };
+    for (index, saved) in game.moves.iter().enumerate() {
+        // Black moves first, and the sides take turns: a pass is a move.
+        let mover = if index % 2 == 0 { Side::B } else { Side::W };
+        left.set(mover, saved.left);
+        match apply(&position, saved.chosen) {
+            Ok(played) if fingerprint(&played.position) == saved.fingerprint => {
+                position = played.position;
+            }
+            _ => {
+                return Replayed {
+                    position,
+                    left,
+                    unreadable_from: Some(index + 1),
+                };
+            }
+        }
+    }
+    Replayed {
+        position,
+        left,
+        unreadable_from: None,
+    }
+}
+
 /// A game's board before any move.
 fn starting_position(game: &Game) -> Position {
     Position::new(games::radius(game.size), Vec::new(), Color::Black).with_komi(game.komi)
@@ -836,8 +882,8 @@ mod tests {
     use crate::sockets::test_connection;
     use crate::wire::{PlayerName, Refusal, Rematch, Said};
 
-    const BLACK: i64 = 1;
-    const WHITE: i64 = 2;
+    pub(super) const BLACK: i64 = 1;
+    pub(super) const WHITE: i64 = 2;
 
     fn player(id: i64) -> Player {
         Player {
@@ -848,7 +894,7 @@ mod tests {
     }
 
     /// A size 9 game with these moves played, each saved with the fingerprint it leads to.
-    fn game(moves: &[Move]) -> Game {
+    pub(super) fn game(moves: &[Move]) -> Game {
         let mut game = Game {
             id: 7,
             black: player(BLACK),
@@ -877,8 +923,8 @@ mod tests {
         game
     }
 
-    const CENTRE: Move = Move::Place { x: 0.5, y: 0.5 };
-    const CORNER: Move = Move::Place { x: 0.2, y: 0.2 };
+    pub(super) const CENTRE: Move = Move::Place { x: 0.5, y: 0.5 };
+    pub(super) const CORNER: Move = Move::Place { x: 0.2, y: 0.2 };
     const OFF_THE_BOARD: Move = Move::Place { x: 0.01, y: 0.5 };
 
     #[test]
@@ -1223,7 +1269,7 @@ mod tests {
     }
 
     /// Every message a tab has been sent since last asked, each as JSON.
-    fn heard(sent: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<Value> {
+    pub(super) fn heard(sent: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<Value> {
         std::iter::from_fn(|| sent.try_recv().ok())
             .map(|text| serde_json::from_str(&text).unwrap())
             .collect()

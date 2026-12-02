@@ -505,7 +505,7 @@ pub async fn record_move(
          values ($1, $2, $3, $4, $5, $6)",
     )
     .bind(game.id)
-    .bind(i32::try_from(number).expect("a game has far fewer moves than i32::MAX"))
+    .bind(number_column(number))
     .bind(x)
     .bind(y)
     .bind(&saved.fingerprint)
@@ -525,6 +525,21 @@ pub async fn record_move(
     };
     tx.commit().await?;
     Ok(ratings)
+}
+
+/// A move's number as the database keeps it.
+fn number_column(number: usize) -> i32 {
+    i32::try_from(number).expect("a game has far fewer moves than i32::MAX")
+}
+
+/// Deletes move `number` of a game, its last, taken back. A game it started stays started.
+pub async fn take_back(db: &PgPool, game: &Game, number: usize) -> sqlx::Result<()> {
+    sqlx::query("delete from move where game = $1 and number = $2")
+        .bind(game.id)
+        .bind(number_column(number))
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// Ends a game with this result, its clocks stopped with this much left, rating it if it's

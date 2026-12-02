@@ -50,7 +50,7 @@
 	onMount(() => {
 		const stopFollowing = followSystemLook((systemLook) => (look = systemLook));
 		// A browser plays a sound only after a press on the page: the first one readies the chime,
-		// for a rematch asked for.
+		// for a rematch or an undo asked for.
 		addEventListener('pointerdown', primeChime);
 		addEventListener('keydown', primeChime);
 		return () => {
@@ -78,7 +78,8 @@
 				aimer ??= createAimer(rules);
 				live = new LiveGame(Number(id), rules, {
 					rematchStarted: (rematch) => goto(`/game/${rematch}`),
-					rematchAsked: chime
+					rematchAsked: chime,
+					undoAsked: chime
 				});
 				game = live;
 				live.connect();
@@ -233,8 +234,21 @@
 				<p>
 					{#if players.you === toMove}Your move{:else if players.you}Waiting for {who(toMove)}{:else}{who(toMove)} to play{/if}{#if position.passes > 0}, after {who(other)} passed{/if}.
 					{#if myMove}<button onclick={() => game?.pass()}>Pass</button>{/if}
+					{#if game.mayAskUndo}<button onclick={() => game?.askUndo()}>Undo</button>{/if}
 					{#if players.you}<button onclick={resign}>Resign</button>{/if}
 				</p>
+				<!-- An undo is asked of the side to move, by the side that just moved. -->
+				{#if game.undo === 'asked' && players.you === toMove}
+					<p>{who(other)} asks to undo their last move.</p>
+					<div class="actions">
+						<button class="primary" onclick={() => game?.allowUndo()}>Allow</button>
+						<button onclick={() => game?.declineUndo()}>Decline</button>
+					</div>
+				{:else if game.undo === 'asked'}
+					<p>{players.you ? `Waiting for ${who(toMove)} to answer your undo request.` : `${who(other)} asks to undo their last move.`}</p>
+				{:else if game.undo === 'declined' && players.you === other}
+					<p>{who(toMove)} declined to let you undo your last move.</p>
+				{/if}
 				{#if !started}
 					{#if players.you}
 						<p>

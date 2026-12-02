@@ -61,6 +61,20 @@ pub enum FromBrowser {
     Say {
         text: String,
     },
+    /// Asks the opponent to let this side take back its move `number`, the last one played: see
+    /// `rooms::undo`. Each `number` names the move the tab means, so an answer that crosses
+    /// another move answers nothing.
+    AskUndo {
+        number: usize,
+    },
+    /// Lets the opponent take back their move `number`, as they asked.
+    AllowUndo {
+        number: usize,
+    },
+    /// Doesn't let the opponent take back their move `number`; they may not ask again for it.
+    DeclineUndo {
+        number: usize,
+    },
 }
 
 /// To a tab on a game's page.
@@ -88,13 +102,16 @@ pub enum ToBrowser {
         clocks: Clocks,
         presence: Presence,
         rematch: Option<Rematch>,
+        /// Whether taking back the last move was asked for, or declined.
+        undo: Option<UndoRequest>,
         /// A rated game's ratings: each side's before it, and after once it's over.
         ratings: Option<GameRatings>,
         /// What's been said in the game that this tab sees, in the order it was said.
         chat: Vec<Said>,
     },
     /// Move `number` was played, by whichever side was to move; `fingerprint` is the position
-    /// after it.
+    /// after it. Nobody has asked to take it back yet, and an undo asked for the move before it
+    /// has lapsed.
     Moved {
         number: usize,
         #[serde(rename = "move")]
@@ -114,11 +131,22 @@ pub enum ToBrowser {
     },
     /// Something was said in the game that this tab sees.
     Said { said: Said },
+    /// Taking back the last move was asked for, or declined.
+    Undo { request: UndoRequest },
+    /// Move `number`, the last, was taken back. `fingerprint` is the position before it, now the
+    /// game's, and `undo` says whether taking back the move now last was asked for before, and
+    /// declined.
+    Undone {
+        number: usize,
+        fingerprint: String,
+        clocks: Clocks,
+        undo: Option<UndoRequest>,
+    },
     /// A player left or came back, or the one still here may now claim the win.
     Presence { presence: Presence },
     /// A rematch was asked for, declined or taken back, or started.
     Rematch { rematch: Option<Rematch> },
-    /// The move or resignation this tab sent was not played.
+    /// What this tab sent was not done.
     Refused { reason: Refusal },
     /// This tab runs other rules than the server: it was loaded before a deploy, and has to reload.
     Reload,
@@ -168,6 +196,16 @@ pub enum Rematch {
     },
 }
 
+/// What's become of a player's asking to take back their last move: see `rooms::undo`. Asked
+/// until the opponent answers or plays on; declined if they don't allow it, or play on instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum UndoRequest {
+    Asked,
+    Declined,
+}
+
 /// Why what a tab sent wasn't done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -177,7 +215,8 @@ pub enum Refusal {
     /// The tab isn't one of the game's players.
     Watching,
     NotYourMove,
-    /// The move's number isn't the next one: the tab is behind, and should catch up.
+    /// The move number it names isn't the one it should be, the next for a move or the last for
+    /// an undo: the tab is behind, and should catch up.
     OutOfDate,
     /// The rules don't allow it there.
     Illegal,
@@ -195,6 +234,12 @@ pub enum Refusal {
     /// A message says more than `rooms::chat::LONGEST` characters, which the client's
     /// GameChat.svelte holds to as well.
     LongMessage,
+    /// There's no move of this side's to take back: it's their move, or nobody has moved.
+    NothingToUndo,
+    /// The opponent declined to let this move be taken back already.
+    UndoDeclined,
+    /// The opponent hasn't asked to take back their last move.
+    NoUndoAsked,
 }
 
 /// From the Play page, over `/ws/lobby`.

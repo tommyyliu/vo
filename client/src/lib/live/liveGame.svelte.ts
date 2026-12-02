@@ -3,9 +3,11 @@
 // only when the server sends the move back, checked against the server's fingerprint of the
 // position each time. The server keeps the time too: with each move it says how long each side
 // has left, and the page counts the running clock down from there. It says who has the game open,
-// and when the one still here may claim the win from one who left. Once the game is over, either
-// player may ask for a rematch. Anyone with a name may talk in the game's chat, players and
-// watchers each among themselves until the game is over (see server/src/rooms/chat.rs).
+// and when the one still here may claim the win from one who left. While it goes on, a player may
+// ask to take back their last move, and the board steps back if the opponent allows it (see
+// server/src/rooms/undo.rs). Once the game is over, either player may ask for a rematch. Anyone
+// with a name may talk in the game's chat, players and watchers each among themselves until the
+// game is over (see server/src/rooms/chat.rs).
 //
 // Kept apart from the game's page, which only shows it, so it can be tested without a page: the
 // socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the board
@@ -14,10 +16,11 @@
 import type { Aim } from "../board/model";
 import { emptyPosition, isStep, positionOf, type Board, type Color, type Move, type Position, type Rules } from "../board/rules";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
-import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, Said, ToBrowser } from "./wire";
+import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, Said, ToBrowser, UndoRequest } from "./wire";
 
 type GameMessage = Extract<ToBrowser, { type: "game" }>;
 type MovedMessage = Extract<ToBrowser, { type: "moved" }>;
+type UndoneMessage = Extract<ToBrowser, { type: "undone" }>;
 
 /** Why the server didn't do what this page sent, in words. */
 export const REFUSED: Record<Refusal, string> = {
@@ -32,6 +35,9 @@ export const REFUSED: Record<Refusal, string> = {
   nameless: "Join the chat first.",
   emptyMessage: "Say something first.",
   longMessage: "That's too long to send: 500 characters at most.",
+  nothingToUndo: "There's no move of yours to take back.",
+  undoDeclined: "Your opponent declined to let you undo that move.",
+  noUndoAsked: "Your opponent hasn't asked to take a move back.",
 };
 
 export interface LiveGameOptions {
@@ -39,6 +45,8 @@ export interface LiveGameOptions {
   rematchStarted(game: number): void;
   /** The opponent asked this page's player for a rematch. */
   rematchAsked?(): void;
+  /** The opponent asked this page's player to let them take back their last move. */
+  undoAsked?(): void;
   /** Opens a socket that reconnects by itself; `liveSocket` unless stood in for. */
   openSocket?: <In, Out>(path: string, handlers: LiveHandlers<In>) => LiveSocket<Out>;
   /** This page's clock, in milliseconds: `performance.now` unless stood in for. */
@@ -57,16 +65,14 @@ interface Told<T> {
 export class LiveGame {
   /** The players, and the side this page plays, or null when it's watching. */
   players = $state.raw<{ B: PlayerName; W: PlayerName; you: Color | null } | null>(null);
-  /** The board after every move the server has sent. */
-  board = $state.raw<Board | null>(null);
-  /** How many moves `board` has had. */
-  played = $state(0);
   /** Whether each side has made a first move: until then, a side slow to make one calls the game off, and no clock runs. */
   started = $state(false);
   result = $state.raw<GameResult | null>(null);
   clocks = $state.raw<Told<Clocks> | null>(null);
   presence = $state.raw<Told<Presence> | null>(null);
   rematch = $state.raw<Rematch | null>(null);
+  /** Whether taking back the last move was asked for, or declined. */
+  undo = $state.raw<UndoRequest | null>(null);
   /** A rated game's ratings: each side's before it, and after once it's over. Null for a casual game. */
   ratings = $state.raw<GameRatings | null>(null);
   /** What's been said in the game that this page sees, in the order it was said. */
@@ -78,6 +84,13 @@ export class LiveGame {
   sent = $state.raw<Aim | "pass" | null>(null);
   /** Something to tell the player over the board, such as why a move wasn't played. */
   notice = $state.raw<{ text: string } | null>(null);
+
+  /**
+   * The board before any move, then after each move the server has sent, the last being the board
+   * as it stands; empty while the page waits for the game. Every board is kept so that a move taken
+   * back steps back to the one before it.
+   */
+  #boards = $state.raw<readonly Board[]>([]);
 
   readonly #id: number;
   readonly #rules: GameRules;
@@ -92,6 +105,16 @@ export class LiveGame {
     this.#clock = options.clock ?? (() => performance.now());
   }
 
+  /** The board after every move the server has sent, or null while the page waits for the game. */
+  get board(): Board | null {
+    return this.#boards.at(-1) ?? null;
+  }
+
+  /** How many moves `board` has had. */
+  get played(): number {
+    return Math.max(0, this.#boards.length - 1);
+  }
+
   /** The position after every move the server has sent. */
   get position(): Position | null {
     return this.board && positionOf(this.board);
@@ -101,6 +124,15 @@ export class LiveGame {
   get myMove(): boolean {
     const you = this.players?.you;
     return this.connected && !this.result && !this.sent && !!you && this.position?.toMove === you;
+  }
+
+  /**
+   * Whether this page may ask to take back the last move: it's this player's, the game goes on, and
+   * nobody has asked about it yet.
+   */
+  get mayAskUndo(): boolean {
+    const you = this.players?.you;
+    return this.connected && !this.result && !this.undo && !!you && this.played > 0 && this.position?.toMove !== you;
   }
 
   /** Opens the game's socket. */
@@ -163,6 +195,21 @@ export class LiveGame {
     this.#socket?.send({ type: "noRematch" });
   }
 
+  /** Asks the opponent to let this player take back their last move. */
+  askUndo(): void {
+    this.#socket?.send({ type: "askUndo", number: this.played });
+  }
+
+  /** Lets the opponent take back their last move, as they asked. */
+  allowUndo(): void {
+    this.#socket?.send({ type: "allowUndo", number: this.played });
+  }
+
+  /** Doesn't let the opponent take back their last move. */
+  declineUndo(): void {
+    this.#socket?.send({ type: "declineUndo", number: this.played });
+  }
+
   /** Says something in the game's chat. It shows once the server sends it back. */
   say(text: string): void {
     this.#socket?.send({ type: "say", text });
@@ -186,7 +233,7 @@ export class LiveGame {
 
   /** Asks for the game, saying how many of its moves this page already has. */
   #join(): void {
-    this.#socket?.send({ type: "join", rules: this.#rules.version, seen: this.board ? this.played : 0 });
+    this.#socket?.send({ type: "join", rules: this.#rules.version, seen: this.played });
   }
 
   #send(move: Move): void {
@@ -208,6 +255,10 @@ export class LiveGame {
       case "said":
         this.chat = [...this.chat, message.said];
         return;
+      case "undo":
+        return this.#undoSaid(message.request);
+      case "undone":
+        return this.#undone(message);
       case "presence":
         this.presence = this.#told(message.presence);
         return;
@@ -239,14 +290,14 @@ export class LiveGame {
     this.presence = this.#told(game.presence);
     // Taken as it stands: a rematch that started while this page was away isn't gone to.
     this.rematch = game.rematch;
+    this.undo = game.undo;
     this.ratings = game.ratings;
     this.chat = game.chat;
     this.sent = null; // a move sent before a reconnection is among `game.moves` if it was played
     const fromScratch = game.first === 0;
     if (fromScratch) {
       const position = emptyPosition(game.radius, game.komi);
-      this.board = { position, analysis: this.#rules.analyze(position) };
-      this.played = 0;
+      this.#boards = [{ position, analysis: this.#rules.analyze(position) }];
     }
     if (game.first !== this.played || !game.moves.every((move) => this.#apply(move))) return this.#startOver();
     if (this.#rules.fingerprint(this.position!) !== game.fingerprint) {
@@ -261,6 +312,8 @@ export class LiveGame {
   #moved({ number, move, fingerprint, started, clocks }: MovedMessage): void {
     this.clocks = this.#told(clocks);
     this.started = started;
+    // Nobody has asked to take back a move just played, and one asked of the move before has lapsed.
+    this.undo = null;
     // While starting over, the game asked for will include this move.
     if (!this.board) return;
     if (number !== this.played + 1 || !this.#apply(move) || this.#rules.fingerprint(this.position!) !== fingerprint) {
@@ -269,13 +322,30 @@ export class LiveGame {
     this.sent = null;
   }
 
+  /** Takes back the last move, as the server did: the board steps back to the one before it. */
+  #undone({ number, fingerprint, clocks, undo }: UndoneMessage): void {
+    this.clocks = this.#told(clocks);
+    this.undo = undo;
+    // While starting over, the game asked for won't have this move.
+    if (!this.board) return;
+    if (number !== this.played) return this.#startOver();
+    this.#boards = this.#boards.slice(0, -1);
+    if (this.#rules.fingerprint(this.position!) !== fingerprint) this.#startOver();
+  }
+
+  /** Takes in what the server says of a request to take back the last move. */
+  #undoSaid(request: UndoRequest): void {
+    this.undo = request;
+    const you = this.players?.you;
+    if (request === "asked" && you && this.position?.toMove === you) this.#options.undoAsked?.();
+  }
+
   /** Plays a move the server played on this board. False if the rules here refuse it. */
   #apply(move: Move): boolean {
     if (!this.board) return false;
     const step = this.#rules.play(positionOf(this.board), move);
     if (!isStep(step)) return false;
-    this.board = step;
-    this.played += 1;
+    this.#boards = [...this.#boards, step];
     return true;
   }
 
@@ -294,8 +364,7 @@ export class LiveGame {
 
   /** Forgets the board and asks for the whole game again. */
   #startOver(): void {
-    this.board = null;
-    this.played = 0;
+    this.#boards = [];
     this.sent = null;
     this.#join();
   }

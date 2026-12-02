@@ -9,6 +9,7 @@ import type { Refusal } from "./Refusal";
 import type { Rematch } from "./Rematch";
 import type { Said } from "./Said";
 import type { Side } from "./Side";
+import type { UndoRequest } from "./UndoRequest";
 
 /**
  * To a tab on a game's page.
@@ -20,6 +21,10 @@ export type ToBrowser = { "type": "game", black: PlayerName, white: PlayerName, 
  */
 started: boolean, result: GameResult | null, clocks: Clocks, presence: Presence, rematch: Rematch | null, 
 /**
+ * Whether taking back the last move was asked for, or declined.
+ */
+undo: UndoRequest | null, 
+/**
  * A rated game's ratings: each side's before it, and after once it's over.
  */
 ratings: GameRatings | null, 
@@ -30,4 +35,4 @@ chat: Array<Said>, } | { "type": "moved", number: number, move: Move, fingerprin
 /**
  * Whether the game has started, which this move may have done.
  */
-started: boolean, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, chat: Array<Said>, } | { "type": "said", said: Said, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };
+started: boolean, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, chat: Array<Said>, } | { "type": "said", said: Said, } | { "type": "undo", request: UndoRequest, } | { "type": "undone", number: number, fingerprint: string, clocks: Clocks, undo: UndoRequest | null, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };

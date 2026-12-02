@@ -35,5 +35,6 @@ export type { SizeRating } from "./bindings/SizeRating";
 export type { SizeRecord } from "./bindings/SizeRecord";
 export type { ToBrowser } from "./bindings/ToBrowser";
 export type { ToPlay } from "./bindings/ToPlay";
+export type { UndoRequest } from "./bindings/UndoRequest";
 export type { WatchedGame } from "./bindings/WatchedGame";
 export type { Watching } from "./bindings/Watching";

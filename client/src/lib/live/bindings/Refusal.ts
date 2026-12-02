@@ -3,4 +3,4 @@
 /**
  * Why what a tab sent wasn't done.
  */
-export type Refusal = "gameOver" | "watching" | "notYourMove" | "outOfDate" | "illegal" | "notSaved" | "notClaimable" | "notOver" | "nameless" | "emptyMessage" | "longMessage";
+export type Refusal = "gameOver" | "watching" | "notYourMove" | "outOfDate" | "illegal" | "notSaved" | "notClaimable" | "notOver" | "nameless" | "emptyMessage" | "longMessage" | "nothingToUndo" | "undoDeclined" | "noUndoAsked";

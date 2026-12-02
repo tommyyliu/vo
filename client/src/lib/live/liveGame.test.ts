@@ -49,6 +49,7 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
     clocks: CLOCKS,
     presence: BOTH_HERE,
     rematch: null,
+    undo: null,
     ratings: null,
     chat: [],
     ...more,
@@ -60,11 +61,13 @@ function gameFor() {
   const sent: FromBrowser[] = [];
   const started: number[] = [];
   let asked = 0;
+  let undoAsked = 0;
   let handlers!: LiveHandlers<ToBrowser>;
   let clock = 1000;
   const game = new LiveGame(7, rules, {
     rematchStarted: (rematch) => started.push(rematch),
     rematchAsked: () => asked++,
+    undoAsked: () => undoAsked++,
     clock: () => clock,
     openSocket: <In, Out>(_path: string, given: LiveHandlers<In>): LiveSocket<Out> => {
       handlers = given as LiveHandlers<ToBrowser>;
@@ -75,7 +78,7 @@ function gameFor() {
   const open = (): void => handlers.onopen!();
   const hear = (message: ToBrowser): void => handlers.onmessage(message);
   const tick = (ms: number): void => void (clock += ms);
-  return { game, sent, started, asked: () => asked, open, hear, tick, now: () => clock };
+  return { game, sent, started, asked: () => asked, undoAsked: () => undoAsked, open, hear, tick, now: () => clock };
 }
 
 describe("LiveGame", () => {
@@ -205,6 +208,66 @@ describe("LiveGame", () => {
     expect(t.game.ratings).toEqual(before);
     t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: after, chat: [] });
     expect(t.game.ratings).toEqual(after);
+  });
+
+  it("asks to take back its own last move, and steps back when that's allowed", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([]));
+    expect(t.game.mayAskUndo, "nothing to take back").toBe(false);
+    t.hear(gameMessage([CENTRE], { first: 0 }));
+    expect(t.game.mayAskUndo).toBe(true);
+    t.game.askUndo();
+    expect(t.sent.at(-1)).toEqual({ type: "askUndo", number: 1 });
+    t.hear({ type: "undo", request: "asked" });
+    expect(t.game.mayAskUndo, "asked already").toBe(false);
+
+    t.hear({ type: "undone", number: 1, fingerprint: rules.fingerprint(after([])), clocks: CLOCKS, undo: null });
+    expect(t.game.played).toBe(0);
+    expect(t.game.myMove).toBe(true);
+    expect(t.game.undo).toBeNull();
+  });
+
+  it("is asked by the opponent, with a chime, and answers for the move it has as last", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE], { you: "W" }));
+    expect(t.game.mayAskUndo, "the last move is the opponent's").toBe(false);
+    t.hear({ type: "undo", request: "asked" });
+    expect(t.undoAsked()).toBe(1);
+    t.game.allowUndo();
+    expect(t.sent.at(-1)).toEqual({ type: "allowUndo", number: 1 });
+    t.game.declineUndo();
+    expect(t.sent.at(-1)).toEqual({ type: "declineUndo", number: 1 });
+  });
+
+  it("steps back as far as moves are taken back, and remembers one declined before", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE, CORNER]));
+    t.hear({ type: "undone", number: 2, fingerprint: rules.fingerprint(after([CENTRE])), clocks: CLOCKS, undo: "declined" });
+    expect(t.game.undo).toBe("declined");
+    expect(t.game.mayAskUndo, "declined before").toBe(false);
+    t.hear({ type: "undone", number: 1, fingerprint: rules.fingerprint(after([])), clocks: CLOCKS, undo: null });
+    expect(t.game.played).toBe(0);
+    expect(t.sent.filter((message) => message.type === "join")).toHaveLength(1);
+  });
+
+  it("forgets an asking once a move is played, and starts over on a step back it can't follow", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE], { you: "W" }));
+    t.hear({ type: "undo", request: "asked" });
+    t.hear({ type: "moved", number: 2, move: CORNER, fingerprint: rules.fingerprint(after([CENTRE, CORNER])), started: true, clocks: CLOCKS });
+    expect(t.game.undo).toBeNull();
+
+    t.hear({ type: "undone", number: 1, fingerprint: rules.fingerprint(after([])), clocks: CLOCKS, undo: null });
+    expect(t.game.board, "not its last move").toBeNull();
+    expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 0 });
+
+    t.hear(gameMessage([CENTRE, CORNER], { you: "W" }));
+    t.hear({ type: "undone", number: 2, fingerprint: "0000000000000000", clocks: CLOCKS, undo: null });
+    expect(t.game.board, "a board that differs from the server's").toBeNull();
   });
 
   it("keeps what's said: what it's sent as it joins, each message as it's said, and everything at the end", () => {
