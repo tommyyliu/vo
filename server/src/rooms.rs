@@ -34,6 +34,8 @@
 
 mod attendance;
 pub mod chat;
+#[cfg(test)]
+mod testing;
 mod undo;
 
 use std::collections::{BTreeMap, HashMap};
@@ -887,57 +889,12 @@ mod tests {
 
     use tokio::time::Instant;
 
-    use super::{
-        Asking, CLAIM_AFTER, FIRST_MOVE, Room, Wait, apply, fingerprint, starting_position,
-    };
-    use crate::auth::Player;
-    use crate::games::{self, Clock, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
+    use super::testing::{BLACK, CENTRE, CORNER, WHITE, game, heard};
+    use super::{Asking, CLAIM_AFTER, FIRST_MOVE, Room, Wait, fingerprint};
+    use crate::games::{Clock, EndedBy, GameResult, Move, SavedMove, Side, TimeLeft};
     use crate::sockets::test_connection;
     use crate::wire::{PlayerName, Refusal, Rematch, Said};
 
-    pub(super) const BLACK: i64 = 1;
-    pub(super) const WHITE: i64 = 2;
-
-    fn player(id: i64) -> Player {
-        Player {
-            id,
-            name: format!("Player {id}"),
-            guest: true,
-        }
-    }
-
-    /// A size 9 game with these moves played, each saved with the fingerprint it leads to.
-    pub(super) fn game(moves: &[Move]) -> Game {
-        let mut game = Game {
-            id: 7,
-            black: player(BLACK),
-            white: player(WHITE),
-            size: 9,
-            komi: games::komi(9),
-            clock: Clock::STANDARD,
-            moves: Vec::new(),
-            started: false,
-            result: None,
-            stopped: None,
-            rated: false,
-            ratings: None,
-        };
-        let mut position = starting_position(&game);
-        for &chosen in moves {
-            position = apply(&position, chosen).expect("a legal move").position;
-            let saved = SavedMove {
-                chosen,
-                fingerprint: fingerprint(&position),
-                left: Clock::STANDARD.base,
-            };
-            game.moves.push(saved);
-        }
-        game.started = game.moves.len() >= games::STARTING_MOVE;
-        game
-    }
-
-    pub(super) const CENTRE: Move = Move::Place { x: 0.5, y: 0.5 };
-    pub(super) const CORNER: Move = Move::Place { x: 0.2, y: 0.2 };
     const OFF_THE_BOARD: Move = Move::Place { x: 0.01, y: 0.5 };
 
     #[test]
@@ -1279,13 +1236,6 @@ mod tests {
         room.rematch = Some(Rematch::Asked { by: Side::B });
         assert_eq!(room.no_rematch(Some(WHITE)), Ok(()));
         assert_eq!(room.rematch, None);
-    }
-
-    /// Every message a tab has been sent since last asked, each as JSON.
-    pub(super) fn heard(sent: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<Value> {
-        std::iter::from_fn(|| sent.try_recv().ok())
-            .map(|text| serde_json::from_str(&text).unwrap())
-            .collect()
     }
 
     #[test]

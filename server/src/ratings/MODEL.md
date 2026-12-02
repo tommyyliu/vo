@@ -133,7 +133,9 @@ The ladder ranks at a point, size 13 at 10+10 by default.
 
 - Each player: their belief, `{model, at, mean, covariance}`, as JSON (`player.strength`).
   `model` names this model, so a better one later is a new version, not a schema change. `at` is
-  when it was last taught, for time away.
+  when it was last taught, for time away, in seconds since 1970. Every time in ratings is the
+  database's clock, as every other time the server keeps is, so a game is rated at exactly the
+  moment its `ended` says.
 - Each player's rating where games are played now (sizes 9, 13 and 19 at 10+10), read off their
   belief each time it changes, with the rating's variance and the level's (`rating`). The ladder
   and profiles read these, never beliefs: a belief is 81 weights and their covariance. Time
@@ -148,7 +150,7 @@ The ladder ranks at a point, size 13 at 10+10 by default.
 Ratings are derived data: the games hold the facts (who played, where, how it ended, when). A
 new model, or new constants, rate everyone again by replaying every rated game in the order
 they ended. The server does this as it starts, before anyone can play, when it finds a belief
-kept in an older model. Old games' before and after change with it, so a new version should
+kept in an older model. Old games' before and after change with a new model, so a new version should
 move ratings little: ratings should stay stable.
 
 ## Which games are rated

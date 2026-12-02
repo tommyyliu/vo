@@ -28,7 +28,7 @@ pub const SETTLED: f64 = 110.0;
 const DRIFT_A_DAY: f64 = (START_DEVIATION * START_DEVIATION - 50.0 * 50.0) / 365.0;
 /// Time away never leaves a level less sure than a new player's.
 const MOST_LEVEL_VARIANCE: f64 = START_DEVIATION * START_DEVIATION;
-pub const SECONDS_A_DAY: f64 = 86_400.0;
+const SECONDS_A_DAY: f64 = 86_400.0;
 /// Glicko's scale: ratings are in points, with 400 points a factor of ten in the odds.
 const Q: f64 = LN_10 / 400.0;
 /// The level, then the shape's weights.
@@ -130,14 +130,32 @@ fn level_after(variance: f64, days: f64) -> f64 {
     (variance + DRIFT_A_DAY * days.max(0.0)).min(MOST_LEVEL_VARIANCE)
 }
 
+/// A moment, as ratings keep time: seconds since 1970, by the database's clock. Kept in a belief
+/// as the bare number.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Moment(pub f64);
+
+impl Moment {
+    /// The days from `earlier` to this moment.
+    pub fn days_since(self, earlier: Moment) -> f64 {
+        (self.0 - earlier.0) / SECONDS_A_DAY
+    }
+
+    /// The moment `days` after this one.
+    pub fn plus_days(self, days: f64) -> Moment {
+        Moment(self.0 + days * SECONDS_A_DAY)
+    }
+}
+
 /// What's believed of a player's strength: Gaussian weights on the level and the shape's modes,
 /// as of a moment.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Belief {
     /// The model it's kept in.
     pub model: u32,
-    /// When it was last taught, in seconds since 1970: the level drifts from then.
-    pub at: f64,
+    /// When it was last taught: the level drifts from then.
+    pub at: Moment,
     mean: Vec<f64>,
     /// Row by row, `WEIGHTS` across.
     covariance: Vec<f64>,
@@ -149,7 +167,7 @@ pub type Score = f64;
 impl Belief {
     /// A new player's, at `now`: their level at the start, unsure; their shape flat, as unsure as
     /// anyone's is.
-    pub fn new(now: f64) -> Self {
+    pub fn new(now: Moment) -> Self {
         let mut mean = vec![0.0; WEIGHTS];
         mean[0] = START;
         let mut covariance = vec![0.0; WEIGHTS * WEIGHTS];
@@ -167,7 +185,7 @@ impl Belief {
     }
 
     /// The rating at `point`, as of `now`.
-    pub fn estimate(&self, point: GamePoint, now: f64) -> Estimate {
+    pub fn estimate(&self, point: GamePoint, now: Moment) -> Estimate {
         let (rating, variance) = self.drifted(now).read(point);
         Estimate::of(rating, variance)
     }
@@ -178,9 +196,9 @@ impl Belief {
     }
 
     /// As of `now`: the level less sure for the time away.
-    fn drifted(&self, now: f64) -> Self {
+    fn drifted(&self, now: Moment) -> Self {
         let mut drifted = self.clone();
-        drifted.covariance[0] = level_after(self.covariance[0], (now - self.at) / SECONDS_A_DAY);
+        drifted.covariance[0] = level_after(self.covariance[0], now.days_since(self.at));
         drifted.at = now;
         drifted
     }
@@ -247,7 +265,7 @@ pub fn rate(
     white: &Belief,
     point: GamePoint,
     black_score: Score,
-    now: f64,
+    now: Moment,
 ) -> (Belief, Belief) {
     let (black, white) = (black.drifted(now), white.drifted(now));
     (
@@ -269,10 +287,10 @@ mod tests {
     use std::f64::consts::{LN_10, PI};
     use std::time::Duration;
 
-    use super::{Belief, GamePoint, SECONDS_A_DAY, START, rate};
+    use super::{Belief, GamePoint, Moment, START, rate};
     use crate::games::Clock;
 
-    const NOW: f64 = 1_800_000_000.0;
+    const NOW: Moment = Moment(1_800_000_000.0);
     const AT_9: GamePoint = GamePoint { x: -0.528, y: 0.12 };
     const AT_13: GamePoint = GamePoint { x: 0.0, y: -0.09 };
     const AT_19: GamePoint = GamePoint { x: 0.547, y: -0.26 };
@@ -389,7 +407,7 @@ mod tests {
             .0;
         }
         assert!(!player.estimate(AT_13, NOW).provisional);
-        let a_year_on = NOW + 365.0 * SECONDS_A_DAY;
+        let a_year_on = NOW.plus_days(365.0);
         assert!(player.estimate(AT_13, a_year_on).provisional);
     }
 
@@ -447,7 +465,7 @@ mod tests {
         }
         let (rating, variance) = player.read(AT_13);
         for days in [0.0, 30.0, 400.0] {
-            let later = NOW + days * SECONDS_A_DAY;
+            let later = NOW.plus_days(days);
             let kept = super::Estimate::as_of(rating, variance, player.level_variance(), days);
             let believed = player.estimate(AT_13, later);
             assert!(

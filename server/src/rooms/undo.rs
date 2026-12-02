@@ -148,7 +148,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::super::tests::{BLACK, CENTRE, CORNER, WHITE, game, heard};
+    use super::super::testing::{BLACK, CENTRE, CORNER, WHITE, game, heard};
     use super::super::{Room, fingerprint};
     use crate::games::{Clock, Move, Side, TimeLeft};
     use crate::sockets::test_connection;

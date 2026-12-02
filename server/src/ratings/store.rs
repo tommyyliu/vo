@@ -3,23 +3,47 @@
 //! before and after (`game.ratings`). See MODEL.md, "What's stored".
 
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::fmt;
 
 use sqlx::types::Json;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 
 use super::{
-    Belief, Estimate, GamePoint, GameRatings, MODEL, SECONDS_A_DAY, SideRating, days_settled, rate,
+    Belief, Estimate, GamePoint, GameRatings, MODEL, Moment, SideRating, days_settled, rate,
 };
 use crate::games::{Clock, Game, GameResult, SIZES, Side};
 use crate::wire::PlayerName;
 
-/// Now, in seconds since 1970, as beliefs keep time.
-pub fn now() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |since| since.as_secs_f64())
+/// Now, by the database's clock, which keeps every other time in it. Within a transaction it's
+/// when the transaction began, so a game is rated at the very moment its `ended` says, which is
+/// when rating every game again (`rerate`) rates it.
+async fn now(db: impl PgExecutor<'_>) -> sqlx::Result<Moment> {
+    sqlx::query_scalar("select extract(epoch from now())::float8")
+        .fetch_one(db)
+        .await
+        .map(Moment)
 }
+
+/// A player's belief kept in another model than this server's, which it can't read. The server
+/// rates every game again as it starts, so only a server running beside one with another model,
+/// as while one replaces the other, comes across it.
+#[derive(Debug)]
+struct OtherModel {
+    player: i64,
+    model: u32,
+}
+
+impl fmt::Display for OtherModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { player, model } = self;
+        write!(
+            f,
+            "player {player}'s rating is in model {model}, not {MODEL}"
+        )
+    }
+}
+
+impl std::error::Error for OtherModel {}
 
 fn point_of(game: &Game) -> GamePoint {
     GamePoint::of(game.size, game.clock)
@@ -40,7 +64,7 @@ async fn belief(
     conn: &mut PgConnection,
     player: i64,
     lock: bool,
-    now: f64,
+    now: Moment,
 ) -> sqlx::Result<Belief> {
     let sql = if lock {
         "select strength from player where id = $1 for update"
@@ -51,10 +75,10 @@ async fn belief(
     match kept {
         None => Ok(Belief::new(now)),
         Some(Json(belief)) if belief.model == MODEL => Ok(belief),
-        Some(Json(belief)) => Err(sqlx::Error::Protocol(format!(
-            "player {player}'s rating is in model {}, not {MODEL}: the server rates every game again as it starts",
-            belief.model
-        ))),
+        Some(Json(belief)) => Err(sqlx::Error::Decode(Box::new(OtherModel {
+            player,
+            model: belief.model,
+        }))),
     }
 }
 
@@ -66,7 +90,7 @@ pub async fn before(
     white: i64,
     point: GamePoint,
 ) -> sqlx::Result<GameRatings> {
-    let now = now();
+    let now = now(&mut *conn).await?;
     let side = |belief: Belief| SideRating {
         before: belief.estimate(point, now),
         after: None,
@@ -86,7 +110,7 @@ pub async fn rate_game(
     game: &Game,
     result: &GameResult,
 ) -> sqlx::Result<GameRatings> {
-    let (now, point) = (now(), point_of(game));
+    let (now, point) = (now(&mut *conn).await?, point_of(game));
     // Both are locked lowest id first, so two games ending at once can't each wait on the other.
     let (black, white) = if game.black.id < game.white.id {
         let black = belief(conn, game.black.id, true, now).await?;
@@ -125,8 +149,8 @@ async fn keep(conn: &mut PgConnection, player: i64, belief: &Belief) -> sqlx::Re
         .await?;
     for size in SIZES {
         let (rating, variance) = belief.read(GamePoint::of(size, Clock::STANDARD));
-        let settled_until = days_settled(variance, belief.level_variance())
-            .map(|days| belief.at + days * SECONDS_A_DAY);
+        let settled_until =
+            days_settled(variance, belief.level_variance()).map(|days| belief.at.plus_days(days));
         sqlx::query(
             "insert into rating (player, size, rating, variance, level_variance, at, settled_until)
              values ($1, $2, $3, $4, $5, to_timestamp($6), to_timestamp($7))
@@ -140,8 +164,8 @@ async fn keep(conn: &mut PgConnection, player: i64, belief: &Belief) -> sqlx::Re
         .bind(rating)
         .bind(variance)
         .bind(belief.level_variance())
-        .bind(belief.at)
-        .bind(settled_until)
+        .bind(belief.at.0)
+        .bind(settled_until.map(|until| until.0))
         .execute(&mut *conn)
         .await?;
     }
@@ -175,7 +199,7 @@ pub async fn at_each_size(db: &PgPool, player: i64) -> sqlx::Result<Vec<(i32, Es
     .bind(player)
     .fetch_all(db)
     .await?;
-    let new = Belief::new(now());
+    let new = Belief::new(now(db).await?);
     Ok(SIZES
         .iter()
         .map(|&size| {
@@ -246,8 +270,8 @@ pub struct Ended {
     /// How it came out for Black, for a game played to an end. None for one aborted or
     /// interrupted: it isn't rated, and keeps only its ratings before.
     pub black_score: Option<f64>,
-    /// When it ended, in seconds since 1970.
-    pub at: f64,
+    /// When it ended.
+    pub at: Moment,
 }
 
 /// Rates games again from scratch, in the order given: everyone new until their first, each
@@ -343,7 +367,7 @@ pub async fn rerate(db: &PgPool) -> sqlx::Result<usize> {
                 white: row.white,
                 point: GamePoint::of(row.size, clock),
                 black_score: result.ended_by.played_out().then(|| black_score(&result)),
-                at: row.at,
+                at: Moment(row.at),
             })
         })
         .collect();
@@ -373,7 +397,7 @@ pub async fn rerate(db: &PgPool) -> sqlx::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::{Ended, replay};
-    use crate::ratings::{GamePoint, START};
+    use crate::ratings::{GamePoint, Moment, START};
 
     const AT_13: GamePoint = GamePoint { x: 0.0, y: -0.09 };
 
@@ -385,7 +409,7 @@ mod tests {
             white,
             point: AT_13,
             black_score,
-            at: 1_800_000_000.0 + game as f64 * 60.0,
+            at: Moment(1_800_000_000.0 + game as f64 * 60.0),
         }
     }
 
