@@ -25,15 +25,15 @@
 	/** The ladder at the size chosen, the address saying which. */
 	async function show(): Promise<void> {
 		const at = size;
+		// Nothing of another size stays up while this one loads.
+		ladder = null;
+		failed = '';
 		try {
 			const answer = await call<Ladder>('GET', `/ladder?size=${at}`);
-			// A choice made since wins.
-			if (at === size) {
-				ladder = answer;
-				failed = '';
-			}
+			// A choice made since wins, whether this answer is a ladder or a failure.
+			if (at === size) ladder = answer;
 		} catch (e) {
-			failed = e instanceof Error ? e.message : String(e);
+			if (at === size) failed = e instanceof Error ? e.message : String(e);
 		}
 	}
 

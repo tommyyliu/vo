@@ -1,5 +1,6 @@
 // Accounts and guests: an account plays as itself, a guest gets an alliterative name and a name tag,
-// and a Play tab's search ends when another tab signs up as a different player.
+// and a Play tab's search ends when another tab signs up as a different player. Signing up from a
+// page's header comes back to that page.
 
 import { SITE, api, becomeGuest, check, done, lookFor, newPage, person, play, refusal, stillLooking } from "./lib.mjs";
 
@@ -61,6 +62,23 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   await mine.waitForURL(/\/game\/\d+$/);
   await other.waitForURL(mine.url(), { timeout: 5000 });
   check(true, "the new account searches once it presses Play online, and is paired");
+}
+
+// ---- Signing up comes back to the page it was asked from ----
+{
+  const reader = await newPage("ladder reader");
+  await reader.goto(`${SITE}/ladder?size=9`);
+  await reader.getByRole("link", { name: "Log in" }).click();
+  // No account yet: on to signing up, from the Log in page.
+  await reader.getByRole("link", { name: "Sign up" }).last().click();
+  const name = `acct${Date.now() % 1e6}`;
+  await reader.getByLabel("Name").fill(name);
+  await reader.getByLabel("Email").fill(`${name}@example.com`);
+  await reader.getByLabel("Password").fill("a long password");
+  await reader.getByRole("button", { name: "Sign up" }).click();
+  await reader.waitForURL(`${SITE}/ladder?size=9`);
+  await reader.getByText(`Signed in as ${name}`).waitFor();
+  check(true, "signing up from the ladder's header, by way of Log in, comes back to the ladder at 9");
 }
 
 await done();

@@ -8,6 +8,7 @@
 	import { onMount } from 'svelte';
 	import Name from '#lib/live/Name.svelte';
 	import { logOut, me, whoAmI } from '#lib/live/me.svelte.ts';
+	import { signInLink } from '#lib/live/signingIn.ts';
 
 	let { children } = $props();
 
@@ -48,8 +49,8 @@
 				<button class="plain" onclick={leave}>Log out</button>
 			{:else if me.known}
 				{#if me.player}<span class="who"><span class="said">Playing as</span> <strong><Name player={me.player} link /></strong></span>{/if}
-				<a href="/login">Log in</a>
-				<a class="button" href="/signup">Sign up</a>
+				<a href={signInLink('/login', page.url)}>Log in</a>
+				<a class="button" href={signInLink('/signup', page.url)}>Sign up</a>
 			{/if}
 			{#if error}<span role="alert">{error}</span>{/if}
 		</nav>

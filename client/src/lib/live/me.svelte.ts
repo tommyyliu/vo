@@ -32,6 +32,12 @@ export function playerChanged(): void {
   otherTabs?.postMessage("changed");
 }
 
+/** After signing in or up: asks who this tab now plays as, and tells the others to ask too. */
+export async function signedIn(): Promise<void> {
+  await whoAmI();
+  playerChanged();
+}
+
 /**
  * Makes this browser a guest if it's nobody yet. Called before anything that needs a player, such as
  * making or accepting a challenge. The server keeps whoever the browser already plays as, so this is
