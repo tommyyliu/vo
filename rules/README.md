@@ -12,6 +12,9 @@ who is ahead. The server referees with this crate, and the browser runs it as We
 - [`wasm/`](wasm): the `rules-wasm` crate, which exposes the rules to the browser as stateless calls
   over plain data. `wasm/build.sh` builds it into the client, and `node wasm/agree.mjs` then checks
   that the browser's build plays seeded games exactly as the native rules do.
+- `examples/costs.rs` and [`wasm/costs.mjs`](wasm/costs.mjs): what playing, analysing and taking
+  back moves costs, in time and memory, natively as the server plays and in the browser as the
+  pages do. Run both before and after a change that could move those numbers.
 
 The crate and its spec started as a copy of vgo-core and vgo's `spec/` at vgo commit `0d0db0f`.
 Vo owns them now, and changes are made here.

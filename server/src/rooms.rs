@@ -44,7 +44,7 @@ use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{Path, State, WebSocketUpgrade};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use rules::{Color, MoveError, MoveResult, Phase, Position};
+use rules::{Color, MoveError, MoveResult, Phase, Position, Undo};
 use sqlx::PgPool;
 use tokio::sync::{Mutex, Notify};
 use tokio::time::Instant;
@@ -219,6 +219,8 @@ pub struct Room {
     game: Game,
     /// The position after every move so far.
     position: Position,
+    /// What it takes to take back each move so far, in step with `game.moves`: see `undo`.
+    undos: Vec<Undo>,
     /// The move from which the rules no longer replay the game as it was played, if they don't.
     /// Such a game can't be shown, or played on.
     unreadable_from: Option<usize>,
@@ -249,16 +251,17 @@ impl Room {
     fn new(game: Game, chat: Vec<Said>) -> Self {
         let Replayed {
             position,
-            left,
+            undos,
             unreadable_from,
         } = replay(&game);
         if let Some(from) = unreadable_from {
             tracing::warn!(game = game.id, from, "a game no longer replays");
         }
         Self {
-            left: game.stopped.unwrap_or(left),
+            left: game.stopped.unwrap_or_else(|| time_left(&game)),
             game,
             position,
+            undos,
             unreadable_from,
             attendance: Attendance::new(Instant::now()),
             claim_told: None,
@@ -397,6 +400,7 @@ impl Room {
         // The other side's turn starts as they're told of this move, not when it came.
         self.turn_started = Instant::now();
         self.position = played.position;
+        self.undos.push(played.undo);
         self.game.moves.push(saved);
         if number == games::STARTING_MOVE {
             self.game.started = true;
@@ -807,8 +811,8 @@ fn millis(duration: Duration) -> u32 {
 struct Replayed {
     /// The position after the moves, or after those before `unreadable_from`.
     position: Position,
-    /// Each side's time left as their last move left it.
-    left: TimeLeft,
+    /// What it takes to take back each move replayed.
+    undos: Vec<Undo>,
     /// The move from which the rules no longer replay the game as it was played, if they don't.
     unreadable_from: Option<usize>,
 }
@@ -817,6 +821,31 @@ struct Replayed {
 /// saved with it, as far as the rules replay them as they were played.
 fn replay(game: &Game) -> Replayed {
     let mut position = starting_position(game);
+    let mut undos = Vec::with_capacity(game.moves.len());
+    for (index, saved) in game.moves.iter().enumerate() {
+        match apply(&position, saved.chosen) {
+            Ok(played) if fingerprint(&played.position) == saved.fingerprint => {
+                position = played.position;
+                undos.push(played.undo);
+            }
+            _ => {
+                return Replayed {
+                    position,
+                    undos,
+                    unreadable_from: Some(index + 1),
+                };
+            }
+        }
+    }
+    Replayed {
+        position,
+        undos,
+        unreadable_from: None,
+    }
+}
+
+/// Each side's time left as their last saved move left it: the clock's base before their first.
+fn time_left(game: &Game) -> TimeLeft {
     let mut left = TimeLeft {
         black: game.clock.base,
         white: game.clock.base,
@@ -825,24 +854,8 @@ fn replay(game: &Game) -> Replayed {
         // Black moves first, and the sides take turns: a pass is a move.
         let mover = if index % 2 == 0 { Side::B } else { Side::W };
         left.set(mover, saved.left);
-        match apply(&position, saved.chosen) {
-            Ok(played) if fingerprint(&played.position) == saved.fingerprint => {
-                position = played.position;
-            }
-            _ => {
-                return Replayed {
-                    position,
-                    left,
-                    unreadable_from: Some(index + 1),
-                };
-            }
-        }
     }
-    Replayed {
-        position,
-        left,
-        unreadable_from: None,
-    }
+    left
 }
 
 /// A game's board before any move.

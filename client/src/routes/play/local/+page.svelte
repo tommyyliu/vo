@@ -8,7 +8,7 @@
 	import { defaultLook, followSystemLook } from '#lib/board/looks.ts';
 	import { aimMarks, boardModel, boardScene, type Aim, type BoardModel } from '#lib/board/model.ts';
 	import { pressed } from '#lib/board/play.ts';
-	import { emptyPosition, isStep, type Point, type Rules, type Step } from '#lib/board/rules.ts';
+	import { boardOf, emptyPosition, isStep, type Point, type Rules, type Step } from '#lib/board/rules.ts';
 	import { SIDE_NAME, ending, percent } from '#lib/words.ts';
 
 	const SIZES = [9, 13, 19];
@@ -51,7 +51,7 @@
 		const asked = Number(new URLSearchParams(location.search).get('size'));
 		const size = SIZES.includes(asked) ? asked : 9;
 		const position = emptyPosition(radiusForSize(size), komiForSize(size));
-		model = boardModel({ position, analysis: rules.analyze(position) });
+		model = boardModel(boardOf(rules, position));
 		finished = false;
 		aimed = null;
 	}
@@ -70,7 +70,7 @@
 	function pass(): void {
 		if (!model || finished) return;
 		const result = rules.play(model.position, { kind: 'pass' });
-		if (isStep(result)) advance(result, boardModel(result));
+		if (isStep(result)) advance(result, boardModel(boardOf(rules, result.after, result)));
 	}
 
 	function advance(step: Step, after: BoardModel): void {

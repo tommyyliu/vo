@@ -44,6 +44,20 @@ cannot enter its clip sequence, and a child shares those cells with its parent.
 - **Cost:** recompute only the cells near the new stone.
 - **Code:** `rules/src/voronoi.rs`, `compute`; `model.rs`, `shared_cells`
 
+### Taking a move back by what it changed
+
+A placement appends its stone, then removes stones in two rounds, the opponent's and then
+the mover's own, keeping the rest in order. So a move is undone in reverse: put the taken
+stones back where they stood in the list with the new stone appended, in increasing order
+of that, then take off the last stone. With the side that moved and the passes before the
+move, that is the position before it, stones in the same order, so the same fingerprint.
+Nothing derived is kept: a position's caches fill again on first use.
+
+- **Relies on:** a position being its radius, komi, stones in order, side to move and
+  passes, everything else derived from them.
+- **Cost:** one insertion per stone taken; no replaying.
+- **Code:** `rules/src/game.rs`, `unplay` and `Undo`
+
 ## Drawing
 
 ### The settled shape by radial boundaries

@@ -11,8 +11,8 @@
 //! price of not managing handles from JavaScript.
 
 use rules::{
-    Analysis, Color, EdgeSource, MoveError, Phase, Point, Position, Stone, nearest_legal_placement,
-    nearest_legal_placement_with, pass, place,
+    Analysis, Color, EdgeSource, MoveError, Phase, Point, Position, Stone, Undo,
+    nearest_legal_placement, nearest_legal_placement_with, pass, place, unplay,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -91,6 +91,26 @@ pub enum MoveIo {
     Pass,
 }
 
+/// A stone a move took off, and where it stood: see `rules::Undo::taken`.
+#[derive(Serialize, Deserialize)]
+pub struct TakenIo {
+    pub index: usize,
+    pub stone: StoneIo,
+}
+
+/// What it takes to take a move back: `rules::Undo`, which the client keeps as
+/// it came and gives back to `rulesUnplay`.
+#[derive(Serialize, Deserialize)]
+pub struct UndoIo {
+    pub mover: String,
+    pub passes: u32,
+    pub placed: bool,
+    pub taken: Vec<TakenIo>,
+}
+
+/// A move played, or the reason it wasn't. Without the analysis of the position
+/// after it, which a caller asks `rulesAnalyze` for when it draws that position:
+/// a game is mostly moves nobody looks at again.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayIo {
@@ -103,7 +123,7 @@ pub struct PlayIo {
     /// Every stone the move took off, the opponent's first, then the mover's
     /// own. Stones are named by value: indices shift once stones go.
     pub removed: Vec<StoneIo>,
-    pub analysis: Option<AnalysisIo>,
+    pub undo: Option<UndoIo>,
 }
 
 fn js_error(error: impl std::fmt::Display) -> JsValue {
@@ -143,6 +163,42 @@ fn position_from(io: &PositionIo) -> Result<Position, JsValue> {
     Ok(Position::new(io.radius, stones, colour_from(&io.to_move)?)
         .with_komi(io.komi)
         .with_passes(io.passes))
+}
+
+fn undo_to(undo: &Undo) -> UndoIo {
+    UndoIo {
+        mover: colour_to(undo.mover),
+        passes: undo.passes,
+        placed: undo.placed,
+        taken: undo
+            .taken
+            .iter()
+            .map(|(index, stone)| TakenIo {
+                index: *index,
+                stone: stone_to(stone),
+            })
+            .collect(),
+    }
+}
+
+fn undo_from(io: &UndoIo) -> Result<Undo, JsValue> {
+    let taken = io
+        .taken
+        .iter()
+        .map(|taken| {
+            let stone = &taken.stone;
+            Ok((
+                taken.index,
+                Stone::new(stone.x, stone.y, colour_from(&stone.c)?),
+            ))
+        })
+        .collect::<Result<Vec<_>, JsValue>>()?;
+    Ok(Undo {
+        mover: colour_from(&io.mover)?,
+        passes: io.passes,
+        placed: io.placed,
+        taken,
+    })
 }
 
 fn position_to(position: &Position) -> PositionIo {
@@ -219,7 +275,7 @@ fn refused(reason: &str) -> PlayIo {
         after: None,
         finished: false,
         removed: Vec::new(),
-        analysis: None,
+        undo: None,
     }
 }
 
@@ -262,7 +318,7 @@ pub fn rules_fingerprint(position: JsValue) -> Result<String, JsValue> {
 }
 
 /// Plays `move` for the side to move: the position after it, the stones it
-/// removed and the analysis of the result, or the reason it was refused.
+/// removed and what it takes to take it back, or the reason it was refused.
 #[wasm_bindgen(js_name = rulesPlay)]
 pub fn rules_play(position: JsValue, chosen: JsValue) -> Result<JsValue, JsValue> {
     let io: PositionIo = serde_wasm_bindgen::from_value(position).map_err(js_error)?;
@@ -280,7 +336,7 @@ pub fn rules_play(position: JsValue, chosen: JsValue) -> Result<JsValue, JsValue
                 refused: None,
                 finished: result.position.phase() != Phase::Playing,
                 removed: result.removed.iter().map(stone_to).collect(),
-                analysis: Some(analysis_to(&result.position, &result.analysis)),
+                undo: Some(undo_to(&result.undo)),
                 after: Some(position_to(&result.position)),
             },
             Err(MoveError::Finished) => refused("finished"),
@@ -291,6 +347,16 @@ pub fn rules_play(position: JsValue, chosen: JsValue) -> Result<JsValue, JsValue
         refused("invalid-position")
     };
     serde_wasm_bindgen::to_value(&result).map_err(js_error)
+}
+
+/// The position before the move that `undo` came from, given the position it
+/// led to: see `rules::unplay`.
+#[wasm_bindgen(js_name = rulesUnplay)]
+pub fn rules_unplay(position: JsValue, undo: JsValue) -> Result<JsValue, JsValue> {
+    let io: PositionIo = serde_wasm_bindgen::from_value(position).map_err(js_error)?;
+    let undo: UndoIo = serde_wasm_bindgen::from_value(undo).map_err(js_error)?;
+    let before = unplay(&position_from(&io)?, &undo_from(&undo)?);
+    serde_wasm_bindgen::to_value(&position_to(&before)).map_err(js_error)
 }
 
 #[cfg(test)]
@@ -305,6 +371,17 @@ mod tests {
         let back =
             position_from(&position_to(&position)).unwrap_or_else(|_| panic!("round trip failed"));
         assert_eq!(back, position);
+    }
+
+    #[test]
+    fn a_move_taken_back_through_the_plain_shapes_is_the_position_before() {
+        let before = Position::new(0.1, vec![Stone::new(0.3, 0.7, Color::White)], Color::Black)
+            .with_komi(0.1);
+        let result = place(&before, 0.6, 0.4).unwrap_or_else(|_| panic!("a legal placement"));
+        let undo =
+            undo_from(&undo_to(&result.undo)).unwrap_or_else(|_| panic!("round trip failed"));
+        assert_eq!(undo, result.undo);
+        assert_eq!(unplay(&result.position, &undo), before);
     }
 
     #[test]

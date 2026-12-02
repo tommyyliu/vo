@@ -1,7 +1,7 @@
 // The board model: everything paint reads, reshaped from the rules door's output.
 // It decides nothing; an aim asks the rules what a move would do.
 
-import { isStep, type Analysis, type Board, type Color, type Move, type PlayedMove, type Point, type Position, type Rules, type Stone, type Step } from "./rules";
+import { boardOf, isStep, type Analysis, type Board, type Color, type Move, type Played, type PlayedMove, type Point, type Position, type Rules, type Stone, type Step } from "./rules";
 import type { AimMarks, BoardScene } from "./scene";
 import { settledLoops, type Loop } from "./settled";
 
@@ -16,7 +16,8 @@ export interface BoardModel {
   readonly settled: readonly Loop[];
   /** Each side's cells, for filling land and clipping the settled shape. */
   readonly land: Readonly<Record<Color, readonly Polyline[]>>;
-  readonly last: { readonly move: PlayedMove; readonly removed: readonly Stone[] } | null;
+  /** The move that led here, to mark it and fade what it took. */
+  readonly last: Played | null;
 }
 
 const JOIN_TOLERANCE = 1e-9;
@@ -73,17 +74,14 @@ export function landOf(position: Position, analysis: Analysis): Record<Color, Po
   return land;
 }
 
-export function boardModel(source: Board): BoardModel {
-  const isStep = "after" in source;
-  const position = isStep ? source.after : source.position;
-  const analysis = source.analysis;
+export function boardModel({ position, analysis, last }: Board): BoardModel {
   return {
     position,
     analysis,
     front: joinSegments(frontSegments(position, analysis)),
     settled: settledLoops(position, analysis, analysis.legalSetEmpty),
     land: landOf(position, analysis),
-    last: isStep ? { move: source.move, removed: source.removed } : null,
+    last,
   };
 }
 
@@ -95,6 +93,8 @@ export interface Aim {
   readonly at: { readonly x: number; readonly y: number };
   /** The move as the rules would play it. */
   readonly step: Step;
+  /** The board it would leave. */
+  readonly after: Board;
   /** Front after the move that was not front before. */
   readonly frontAdded: readonly Polyline[];
 }
@@ -142,11 +142,11 @@ function segmentsOf(lines: readonly Polyline[]): Segment[] {
 
 /** The move placed at `at`, a point `rules.snap` gave for `model`, or null if the rules refuse it (the game is over). */
 export function aim(rules: Rules, model: BoardModel, at: Point): Aim | null {
-  const result = rules.play(model.position, { kind: "place", x: at.x, y: at.y });
-  if (!isStep(result)) return null;
-  const before = segmentsOf(model.front);
-  const after = frontSegments(result.after, result.analysis);
-  return { at, step: result, frontAdded: joinSegments(uncovered(after, before)) };
+  const step = rules.play(model.position, { kind: "place", x: at.x, y: at.y });
+  if (!isStep(step)) return null;
+  const after = boardOf(rules, step.after, step);
+  const frontAfter = frontSegments(after.position, after.analysis);
+  return { at, step, after, frontAdded: joinSegments(uncovered(frontAfter, segmentsOf(model.front))) };
 }
 
 // ---- For the painter ----

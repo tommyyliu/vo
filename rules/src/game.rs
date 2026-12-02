@@ -31,10 +31,49 @@ pub struct MoveResult {
     /// each in board order. Empty for a pass, and without allocating when nothing
     /// was taken, so a bot's search pays nothing for it.
     pub removed: Vec<Stone>,
+    /// What it takes to take the move back: see [`unplay`].
+    pub undo: Undo,
 }
 
-/// The stones of `position` at `doomed`, in board order.
-fn doomed_stones(position: &Position, doomed: &HashSet<usize>) -> Vec<Stone> {
+/// What a move changed that its result doesn't show: enough to take it back
+/// with [`unplay`], without replaying the game to the position before it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Undo {
+    /// The side that moved. A pass that ends the game leaves the side to move
+    /// as it was, so this can't be read off the position after.
+    pub mover: Color,
+    /// Consecutive passes before the move, which a placement resets.
+    pub passes: u32,
+    /// Whether the move placed a stone, rather than passing.
+    pub placed: bool,
+    /// Every stone the move took off, each with where it stood in the stones
+    /// before the move with the placed stone added last, in increasing order of
+    /// that. Putting them back there in that order, then taking the last stone
+    /// off, gives the stones before the move in their order, which the
+    /// fingerprint depends on. Empty, without allocating, when nothing was taken.
+    pub taken: Vec<(usize, Stone)>,
+}
+
+/// The position before the move that `undo` came from, given the position the
+/// move led to: the stones it took put back, the stone it placed taken off, and
+/// the side to move and the passes as they were. The position's caches start
+/// empty, as any position's built from its stones do, and fill on first use.
+#[must_use]
+pub fn unplay(position: &Position, undo: &Undo) -> Position {
+    let mut stones = position.stones().to_vec();
+    for &(index, stone) in &undo.taken {
+        stones.insert(index, stone);
+    }
+    if undo.placed {
+        stones.pop();
+    }
+    Position::new(position.radius(), stones, undo.mover)
+        .with_komi(position.komi())
+        .with_passes(undo.passes)
+}
+
+/// The stones at `doomed` in `position`, each with its index there, in board order.
+fn indexed(position: &Position, doomed: &HashSet<usize>) -> Vec<(usize, Stone)> {
     if doomed.is_empty() {
         return Vec::new();
     }
@@ -42,8 +81,22 @@ fn doomed_stones(position: &Position, doomed: &HashSet<usize>) -> Vec<Stone> {
     indices.sort_unstable();
     indices
         .into_iter()
-        .map(|index| position.stones()[index])
+        .map(|index| (index, position.stones()[index]))
         .collect()
+}
+
+/// Where the stone at `index` in a board with the stones at `gone` taken out
+/// stood before they were, `gone` being in increasing order.
+fn index_before(index: usize, gone: &[(usize, Stone)]) -> usize {
+    let mut before = index;
+    for &(gone_index, _) in gone {
+        if gone_index <= before {
+            before += 1;
+        } else {
+            break;
+        }
+    }
+    before
 }
 
 /// Returns the surviving position and the indices removed from `position`.
@@ -123,7 +176,7 @@ pub fn place(position: &Position, x: f64, y: f64) -> Result<MoveResult, MoveErro
     let (after_enemy, enemy_doomed) =
         remove_settled(&provisional, &current_settlement, mover.other());
     let enemy_count = enemy_doomed.len();
-    let mut removed = doomed_stones(&provisional, &enemy_doomed);
+    let enemy_taken = indexed(&provisional, &enemy_doomed);
     provisional = after_enemy;
     if valid {
         provisional.mark_valid();
@@ -137,7 +190,20 @@ pub fn place(position: &Position, x: f64, y: f64) -> Result<MoveResult, MoveErro
     let placed_index = provisional.stones().len() - 1;
     let (after_self, self_doomed) = remove_settled(&provisional, &current_settlement, mover);
     let self_count = self_doomed.len();
-    removed.extend(doomed_stones(&provisional, &self_doomed));
+    // The mover's own stones went from the board the enemy's had already left,
+    // so their indices are taken back to the board with the placed stone.
+    let own_taken: Vec<(usize, Stone)> = indexed(&provisional, &self_doomed)
+        .into_iter()
+        .map(|(index, stone)| (index_before(index, &enemy_taken), stone))
+        .collect();
+    let removed = enemy_taken
+        .iter()
+        .chain(&own_taken)
+        .map(|&(_, stone)| stone)
+        .collect();
+    let mut taken = enemy_taken;
+    taken.extend(own_taken);
+    taken.sort_unstable_by_key(|&(index, _)| index);
     // A placement that leaves the board exactly as it was is a pass, not a
     // move, or it would be a better stall than passing: two passes end the
     // game and score it, two no-op suicides end nothing, and both sides
@@ -188,6 +254,12 @@ pub fn place(position: &Position, x: f64, y: f64) -> Result<MoveResult, MoveErro
         events,
         captured: enemy_count + self_count,
         removed,
+        undo: Undo {
+            mover,
+            passes: position.consecutive_passes(),
+            placed: true,
+            taken,
+        },
     })
 }
 
@@ -215,6 +287,12 @@ pub fn pass(position: &Position) -> Result<MoveResult, MoveError> {
         events: vec![event],
         captured: 0,
         removed: Vec::new(),
+        undo: Undo {
+            mover: position.to_move(),
+            passes: position.consecutive_passes(),
+            placed: false,
+            taken: Vec::new(),
+        },
     })
 }
 
@@ -222,7 +300,7 @@ pub fn pass(position: &Position) -> Result<MoveResult, MoveError> {
 mod tests {
     use crate::{Analysis, Color, GameEvent, MoveResult, Phase, Position, Stone};
 
-    use super::{MoveError, pass, place};
+    use super::{MoveError, pass, place, unplay};
 
     /// Promoting a settlement must be indistinguishable from recomputing the
     /// committed position, including every floating-point bit in its geometry.
@@ -719,6 +797,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Taking back any move with `unplay` gives exactly the position before it:
+    /// the same stones in the same order, so the same fingerprint, and the same
+    /// side to move and passes. Played over seeded random games on three sizes,
+    /// which take stones, the mover's own among them, and pass.
+    #[test]
+    fn unplay_takes_any_move_back_exactly() {
+        let mut seen = (0, 0, 0); // captures, self-captures, passes
+        for (size, seed) in [(9_u32, 1_u64), (9, 2), (13, 3), (19, 4)] {
+            let mut state = seed;
+            let mut random = move || {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                (state >> 11) as f64 / (1_u64 << 53) as f64
+            };
+            let radius = 1.0 / (2.0 * f64::from(size));
+            let mut position = Position::new(radius, vec![], Color::Black).with_komi(0.05);
+            for _ in 0..400 {
+                let aim = crate::Point::new(random(), random());
+                let nearest = crate::nearest_legal_placement(&position, aim);
+                // A pass now and then, as a game has, and whenever no stone fits.
+                let played = if nearest.legal && random() > 0.05 {
+                    place(&position, nearest.point.x, nearest.point.y)
+                } else {
+                    pass(&position)
+                };
+                let Ok(result) = played else { break };
+                let back = unplay(&result.position, &result.undo);
+                assert_eq!(back, position);
+                assert_eq!(back.fingerprint(), position.fingerprint());
+                for event in &result.events {
+                    match event {
+                        GameEvent::Capture { .. } => seen.0 += 1,
+                        GameEvent::SelfCapture { .. } => seen.1 += 1,
+                        GameEvent::Pass | GameEvent::GameFinished => seen.2 += 1,
+                    }
+                }
+                position = result.position;
+            }
+        }
+        let (captures, self_captures, passes) = seen;
+        assert!(
+            captures > 0 && self_captures > 0 && passes > 0,
+            "the games took stones, the mover's own too, and passed: {seen:?}"
+        );
     }
 }
 

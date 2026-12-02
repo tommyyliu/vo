@@ -1,19 +1,26 @@
 // One analysis: a position worth going over, and every move tried from it, kept as a tree (./tree.ts).
 // It's opened from a finished game, whose moves are its main line and can't be taken out; from an
 // SGF file; or on an empty board. Moves go into the tree from the move shown, each position can
-// be commented on, and the whole tree can be written out as SGF. Nothing is saved yet.
+// be commented on, and the whole tree can be written out as SGF. Nothing is saved yet. Each node
+// keeps its position, and a position is analysed only when it's shown.
 //
 // Kept apart from the analysis page, which shows it and does what needs a browser (fetching,
 // files, asking, keys), so it can be tested without a page: the rules are passed in, and stood in
 // for in the tests. Opening something else makes a new AnalysisBoard.
 
 import { SvelteSet } from "svelte/reactivity";
-import { emptyPosition, isStep, positionOf, type Board, type Move, type Rules, type Step } from "../board/rules";
+import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, type Rules, type Step } from "../board/rules";
 import type { GameRecord } from "../live/wire";
 import { readRecord, replay, resultForRecord, writeRecord, type GameInfo } from "./sgf";
 import { MoveTree, endOfLine, everyNode, sibling, type TreeNode } from "./tree";
 
-export type Node = TreeNode<Board>;
+/** A position in the tree: one a move led to, with that move, or the start, with none. */
+export interface Spot {
+  readonly position: Position;
+  readonly last: Step | null;
+}
+
+export type Node = TreeNode<Spot>;
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
 export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
@@ -26,7 +33,7 @@ export type Origin =
 
 export class AnalysisBoard {
   readonly origin: Origin;
-  readonly tree: MoveTree<Board>;
+  readonly tree: MoveTree<Spot>;
   /** The node whose board is shown. */
   current: Node;
   /** Changes whenever a move goes into the tree or is taken out: the tree itself isn't watched. */
@@ -56,7 +63,7 @@ export class AnalysisBoard {
   static ofFile(rules: AnalysisRules, name: string, text: string): { board: AnalysisBoard; problems: string[] } {
     const record = readRecord(text);
     const board = new AnalysisBoard(rules, record.radius, record.komi, { kind: "file", name, info: record.info }, []);
-    const problems = [...record.skipped, ...replay(board.tree, record, (state) => positionOf(state).toMove)];
+    const problems = [...record.skipped, ...replay(board.tree, record, (spot) => spot.position.toMove)];
     for (const node of everyNode(board.tree.root)) if (node.comment.trim()) board.commented.add(node);
     board.current = endOfLine(board.tree.root);
     board.shape++;
@@ -66,10 +73,9 @@ export class AnalysisBoard {
   private constructor(rules: AnalysisRules, radius: number, komi: number, origin: Origin, mainLine: readonly Move[]) {
     this.origin = origin;
     this.#rules = rules;
-    const position = emptyPosition(radius, komi);
-    this.tree = new MoveTree<Board>({ position, analysis: rules.analyze(position) }, (board, move) => {
-      const step = rules.play(positionOf(board), move);
-      return isStep(step) ? step : null;
+    this.tree = new MoveTree<Spot>({ position: emptyPosition(radius, komi), last: null }, (spot, move) => {
+      const step = rules.play(spot.position, move);
+      return isStep(step) ? spotAfter(step) : null;
     });
     let node = this.tree.root;
     const along = new Set([node]);
@@ -91,8 +97,12 @@ export class AnalysisBoard {
 
   /** Whether the board shown ended its game, so no move can follow it. */
   get over(): boolean {
-    const state = this.current.state;
-    return "finished" in state && state.finished;
+    return this.current.state.last?.finished ?? false;
+  }
+
+  /** A node's position, analysed, as a page draws it. */
+  boardAt(node: Node): Board {
+    return boardOf(this.#rules, node.state.position, node.state.last);
   }
 
   /** Whether the move shown can be taken out: it isn't the start, or one of the game's own moves. */
@@ -133,7 +143,7 @@ export class AnalysisBoard {
    */
   play(move: Move, made?: Step): boolean {
     if (this.over) return false;
-    const next = this.tree.play(this.current, move, made);
+    const next = this.tree.play(this.current, move, made && spotAfter(made));
     if (!next) return false;
     this.current = next;
     this.#changed();
@@ -160,7 +170,7 @@ export class AnalysisBoard {
 
   /** The whole tree as an SGF file: its name, and what it says, players and result included. */
   sgf(): { name: string; text: string } {
-    const { radius, komi } = positionOf(this.tree.root.state);
+    const { radius, komi } = this.tree.root.state.position;
     const origin = this.origin;
     const info: GameInfo =
       origin.kind === "game"
@@ -176,4 +186,9 @@ export class AnalysisBoard {
     this.changed = true;
     this.shape++;
   }
+}
+
+/** The spot a move led to. */
+function spotAfter(step: Step): Spot {
+  return { position: step.after, last: step };
 }

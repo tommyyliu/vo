@@ -1,6 +1,7 @@
 // Checks that the browser's rules agree with the server's. Plays the games that
 // `cargo run --example agreement` prints through the WebAssembly the client ships, and compares
-// every position's fingerprint and both scores, bit for bit, with what the native rules got.
+// every position's fingerprint and both scores, bit for bit, with what the native rules got. Each
+// move is also taken back, which must give the position before it.
 //
 //     rules/wasm/build.sh && node rules/wasm/agree.mjs
 
@@ -47,12 +48,17 @@ for (const [g, game] of games.entries()) {
       disagreements.push(`game ${g + 1}, move ${m + 1}: refused as ${played.refused}`);
       break;
     }
+    if (wasm.rulesFingerprint(wasm.rulesUnplay(played.after, played.undo)) !== wasm.rulesFingerprint(position)) {
+      disagreements.push(`game ${g + 1}, move ${m + 1}: taken back, it isn't the position before`);
+      break;
+    }
     position = played.after;
     const native = game.after[m];
+    const { score } = wasm.rulesAnalyze(position);
     const browser = {
       fingerprint: wasm.rulesFingerprint(position),
-      black: bits(played.analysis.score.B),
-      white: bits(played.analysis.score.W),
+      black: bits(score.B),
+      white: bits(score.W),
     };
     const differing = Object.keys(native).filter((key) => native[key] !== browser[key]);
     if (differing.length) {

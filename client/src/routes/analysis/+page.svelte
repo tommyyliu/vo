@@ -39,7 +39,7 @@
 	let look = $state.raw(defaultLook(false));
 
 	const current = $derived(board?.current ?? null);
-	const model = $derived(current && boardModel(current.state));
+	const model = $derived(board && current && boardModel(board.boardAt(current)));
 	const scene = $derived(model && boardScene(model));
 	const over = $derived(board?.over ?? false);
 	const aim = $derived.by(() => {

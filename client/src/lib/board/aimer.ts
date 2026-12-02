@@ -33,7 +33,7 @@ export function createAimer(rules: Rules): Aimer {
     },
     after(a) {
       let board = after.get(a);
-      if (!board) after.set(a, (board = boardModel(a.step)));
+      if (!board) after.set(a, (board = boardModel(a.after)));
       return board;
     },
   };

@@ -8,7 +8,7 @@ mod numeric;
 mod voronoi;
 
 pub use analysis::{Analysis, Outcome, Score, Settlement};
-pub use game::{GameEvent, MoveError, MoveResult, pass, place};
+pub use game::{GameEvent, MoveError, MoveResult, Undo, pass, place, unplay};
 pub use legal_set::{
     Nearest, nearest as nearest_legal_placement, nearest_with as nearest_legal_placement_with,
 };

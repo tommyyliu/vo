@@ -15,7 +15,7 @@
 use sqlx::PgPool;
 use tokio::time::Instant;
 
-use super::{Replayed, Room, fingerprint, replay};
+use super::{Room, fingerprint, time_left};
 use crate::games::{self, Side};
 use crate::wire::{Refusal, ToBrowser, UndoRequest};
 
@@ -114,15 +114,13 @@ impl Room {
         let answering = self.to_move();
         let answering_left = self.time_left_at(decided).of(answering);
         let number = self.game.moves.len();
+        let undo = self.undos.pop().expect("an undo for every move");
+        self.position = rules::unplay(&self.position, &undo);
         self.game.moves.pop();
         self.undo_requests.remove(&number);
-        // The moves before it replay as they did when the room was made: the room plays only
-        // games the rules replay.
-        let Replayed {
-            position, mut left, ..
-        } = replay(&self.game);
+        // The mover's clock as their move before this one left it.
+        let mut left = time_left(&self.game);
         left.set(answering, answering_left);
-        self.position = position;
         self.left = left;
         // The turn starts again as tabs are told, as it does after a move.
         self.turn_started = Instant::now();

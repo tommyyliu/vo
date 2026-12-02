@@ -2,9 +2,13 @@
 //
 // Everything here is the `rules` crate, compiled to WebAssembly by rules/wasm/build.sh:
 // the same code the server referees with. The functions are stateless and take and return
-// plain data, so a position can be cached with nothing held in wasm memory.
+// plain data, so a position can be kept with nothing held in wasm memory.
+//
+// Playing a move doesn't analyse the position it leads to: `analyze` does that, for a position a
+// page draws, which in a game is only ever the one shown. A move played gives back what it takes
+// to take it back (`unplay`), so a page can step back through a game without replaying it.
 
-import { initSync, rulesAnalyze, rulesFingerprint, rulesPlay, rulesSnap, rulesVersion } from "./wasm/rules_wasm.js";
+import { initSync, rulesAnalyze, rulesFingerprint, rulesPlay, rulesSnap, rulesUnplay, rulesVersion } from "./wasm/rules_wasm.js";
 
 export type Color = "B" | "W";
 export interface Point { readonly x: number; readonly y: number }
@@ -56,24 +60,40 @@ export interface Analysis {
 export type Move = { readonly kind: "place"; readonly x: number; readonly y: number } | { readonly kind: "pass" };
 export type PlayedMove = Move & { readonly color: Color };
 
-export interface Step {
-  readonly before: Position;
-  readonly after: Position;
-  readonly move: PlayedMove;
-  /** Whether the move ended the game. */
-  readonly finished: boolean;
-  /** Every stone the move took off: the opponent's first, then the mover's own. */
-  readonly removed: readonly Stone[];
-  /** Of `after`. */
-  readonly analysis: Analysis;
+/** What it takes to take a move back: kept as `play` gave it, and given back to `unplay`. */
+export interface Undo {
+  readonly mover: Color;
+  readonly passes: number;
+  readonly placed: boolean;
+  readonly taken: readonly { readonly index: number; readonly stone: Stone }[];
 }
 
-/** A board as the rules left it: a game's start, or what a move made of the board before it. */
-export type Board = Step | { readonly position: Position; readonly analysis: Analysis };
+/** A move as it was played: what it was, what it took, and what it takes to take it back. */
+export interface Played {
+  readonly move: PlayedMove;
+  /** Every stone the move took off: the opponent's first, then the mover's own. */
+  readonly removed: readonly Stone[];
+  readonly undo: Undo;
+}
 
-/** The position on a board. */
-export function positionOf(board: Board): Position {
-  return "after" in board ? board.after : board.position;
+/** A move the rules played, and the position it led to. */
+export interface Step extends Played {
+  readonly after: Position;
+  /** Whether the move ended the game. */
+  readonly finished: boolean;
+}
+
+/** A position as a page draws it: analysed, with the move that led to it, if one did, to mark it and fade what it took. */
+export interface Board {
+  readonly position: Position;
+  readonly analysis: Analysis;
+  /** Null at a game's start, or a position set up rather than played to. */
+  readonly last: Played | null;
+}
+
+/** `position` as a page draws it, `last` having led to it. */
+export function boardOf(rules: Pick<Rules, "analyze">, position: Position, last: Played | null = null): Board {
+  return { position, analysis: rules.analyze(position), last };
 }
 
 export type Refusal = "finished" | "invalid-position" | "illegal-placement";
@@ -85,6 +105,8 @@ export interface Rules {
   /** The legal stone centre nearest `at`, or null when no stone fits anywhere. */
   snap(position: Position, at: Point): Point | null;
   play(position: Position, move: Move): Step | { readonly refused: Refusal };
+  /** The position before the move `undo` came from, given the position it led to. */
+  unplay(position: Position, undo: Undo): Position;
   /** A digest of the whole position, as 16 hex digits: the server sends its own with each move to compare. */
   fingerprint(position: Position): string;
 }
@@ -98,7 +120,7 @@ interface PlayIo {
   after?: Position;
   finished: boolean;
   removed: Stone[];
-  analysis?: Analysis & { winner?: Color };
+  undo?: Undo;
 }
 
 function analysisFrom(io: Analysis & { winner?: Color | null }): Analysis {
@@ -115,16 +137,16 @@ export function loadRules(wasm: BufferSource): Rules {
     play: (position, move) => {
       const io = rulesPlay(position, move) as PlayIo;
       if (io.refused !== undefined) return { refused: io.refused };
-      if (io.after === undefined || io.analysis === undefined) throw new Error("rulesPlay returned neither a result nor a refusal");
+      if (io.after === undefined || io.undo === undefined) throw new Error("rulesPlay returned neither a result nor a refusal");
       return {
-        before: position,
         after: io.after,
         move: { ...move, color: position.toMove },
         finished: io.finished,
         removed: io.removed,
-        analysis: analysisFrom(io.analysis),
+        undo: io.undo,
       };
     },
+    unplay: (position, undo) => rulesUnplay(position, undo),
     fingerprint: (position) => rulesFingerprint(position),
   };
 }

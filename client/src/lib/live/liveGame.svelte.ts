@@ -10,11 +10,12 @@
 // game is over (see server/src/rooms/chat.rs).
 //
 // Kept apart from the game's page, which only shows it, so it can be tested without a page: the
-// socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the board
-// as the rules left it; drawing it is the page's.
+// socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the
+// position and every move as played, not every board: a move taken back is taken back with the
+// rules' `unplay`, and only the position shown is analysed. Drawing it is the page's.
 
 import type { Aim } from "../board/model";
-import { emptyPosition, isStep, positionOf, type Board, type Color, type Move, type Position, type Rules } from "../board/rules";
+import { boardOf, emptyPosition, isStep, type Board, type Color, type Move, type Played, type Position, type Rules } from "../board/rules";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
 import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, Said, ToBrowser, UndoRequest } from "./wire";
 
@@ -54,7 +55,7 @@ export interface LiveGameOptions {
 }
 
 /** What a game uses of the rules: to play the moves the server sends, and check where they lead. */
-export type GameRules = Pick<Rules, "version" | "analyze" | "play" | "fingerprint">;
+export type GameRules = Pick<Rules, "version" | "analyze" | "play" | "unplay" | "fingerprint">;
 
 /** What the server last said of something that runs on, and when that arrived, by this page's clock. */
 interface Told<T> {
@@ -85,12 +86,13 @@ export class LiveGame {
   /** Something to tell the player over the board, such as why a move wasn't played. */
   notice = $state.raw<{ text: string } | null>(null);
 
-  /**
-   * The board before any move, then after each move the server has sent, the last being the board
-   * as it stands; empty while the page waits for the game. Every board is kept so that a move taken
-   * back steps back to the one before it.
-   */
-  #boards = $state.raw<readonly Board[]>([]);
+  /** The position after every move the server has sent, or null while the page waits for the game. */
+  position = $state.raw<Position | null>(null);
+  /** `position` as the page draws it, analysed each time it changes. */
+  board = $state.raw<Board | null>(null);
+
+  /** Every move the server has sent, as played: what a move taken back is taken back with. */
+  #played = $state.raw<readonly Played[]>([]);
 
   readonly #id: number;
   readonly #rules: GameRules;
@@ -105,19 +107,9 @@ export class LiveGame {
     this.#clock = options.clock ?? (() => performance.now());
   }
 
-  /** The board after every move the server has sent, or null while the page waits for the game. */
-  get board(): Board | null {
-    return this.#boards.at(-1) ?? null;
-  }
-
-  /** How many moves `board` has had. */
+  /** How many moves `position` has had. */
   get played(): number {
-    return Math.max(0, this.#boards.length - 1);
-  }
-
-  /** The position after every move the server has sent. */
-  get position(): Position | null {
-    return this.board && positionOf(this.board);
+    return this.#played.length;
   }
 
   /** Whether this page may move now: it plays the side to move, and nothing it sent is unanswered. */
@@ -296,8 +288,8 @@ export class LiveGame {
     this.sent = null; // a move sent before a reconnection is among `game.moves` if it was played
     const fromScratch = game.first === 0;
     if (fromScratch) {
-      const position = emptyPosition(game.radius, game.komi);
-      this.#boards = [{ position, analysis: this.#rules.analyze(position) }];
+      this.position = emptyPosition(game.radius, game.komi);
+      this.#played = [];
     }
     if (game.first !== this.played || !game.moves.every((move) => this.#apply(move))) return this.#startOver();
     if (this.#rules.fingerprint(this.position!) !== game.fingerprint) {
@@ -305,7 +297,9 @@ export class LiveGame {
       // server's rules, and playing on would only show a game the server isn't refereeing.
       if (fromScratch) this.#stop("This board disagrees with the server's.", true);
       else this.#startOver();
+      return;
     }
+    this.#show();
   }
 
   /** Takes in a move the server played: this page's own, its opponent's, or one it's watching. */
@@ -315,22 +309,26 @@ export class LiveGame {
     // Nobody has asked to take back a move just played, and one asked of the move before has lapsed.
     this.undo = null;
     // While starting over, the game asked for will include this move.
-    if (!this.board) return;
+    if (!this.position) return;
     if (number !== this.played + 1 || !this.#apply(move) || this.#rules.fingerprint(this.position!) !== fingerprint) {
       return this.#startOver();
     }
     this.sent = null;
+    this.#show();
   }
 
-  /** Takes back the last move, as the server did: the board steps back to the one before it. */
+  /** Takes back the last move, as the server did: the board steps back to the position before it. */
   #undone({ number, fingerprint, clocks, undo }: UndoneMessage): void {
     this.clocks = this.#told(clocks);
     this.undo = undo;
     // While starting over, the game asked for won't have this move.
-    if (!this.board) return;
-    if (number !== this.played) return this.#startOver();
-    this.#boards = this.#boards.slice(0, -1);
-    if (this.#rules.fingerprint(this.position!) !== fingerprint) this.#startOver();
+    if (!this.position) return;
+    const last = this.#played.at(-1);
+    if (!last || number !== this.played) return this.#startOver();
+    this.position = this.#rules.unplay(this.position, last.undo);
+    this.#played = this.#played.slice(0, -1);
+    if (this.#rules.fingerprint(this.position) !== fingerprint) return this.#startOver();
+    this.#show();
   }
 
   /** Takes in what the server says of a request to take back the last move. */
@@ -340,13 +338,19 @@ export class LiveGame {
     if (request === "asked" && you && this.position?.toMove === you) this.#options.undoAsked?.();
   }
 
-  /** Plays a move the server played on this board. False if the rules here refuse it. */
+  /** Plays a move the server played on this page's position. False if the rules here refuse it. */
   #apply(move: Move): boolean {
-    if (!this.board) return false;
-    const step = this.#rules.play(positionOf(this.board), move);
+    if (!this.position) return false;
+    const step = this.#rules.play(this.position, move);
     if (!isStep(step)) return false;
-    this.#boards = [...this.#boards, step];
+    this.#played = [...this.#played, { move: step.move, removed: step.removed, undo: step.undo }];
+    this.position = step.after;
     return true;
+  }
+
+  /** Draws the position as it now stands. */
+  #show(): void {
+    this.board = this.position && boardOf(this.#rules, this.position, this.#played.at(-1) ?? null);
   }
 
   /** Takes in what the server says of the rematch, as it happens. */
@@ -362,9 +366,11 @@ export class LiveGame {
     return { told, at: this.#clock() };
   }
 
-  /** Forgets the board and asks for the whole game again. */
+  /** Forgets the game's moves and asks for all of them again. */
   #startOver(): void {
-    this.#boards = [];
+    this.position = null;
+    this.board = null;
+    this.#played = [];
     this.sent = null;
     this.#join();
   }
