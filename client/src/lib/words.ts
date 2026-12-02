@@ -1,7 +1,7 @@
 // The site's words for a game, said the same way on every page: the sides, a share of the board,
-// and how a game ended. Nothing here knows the rules, so any page or module can use it.
+// how a game ended, and ratings. Nothing here knows the rules, so any page or module can use it.
 
-import type { GameResult, Side } from "./live/wire";
+import type { Estimate, GameResult, Side, SideRating } from "./live/wire";
 
 export const SIDE_NAME: Readonly<Record<Side, string>> = { B: "Black", W: "White" };
 
@@ -43,4 +43,17 @@ function how({ endedBy, margin }: GameResult): string {
     default:
       return "";
   }
+}
+
+/** A rating, in whole points, with a question mark while it's provisional: "1612", "1500?". */
+export function rating({ rating, provisional }: Estimate): string {
+  return `${Math.round(rating)}${provisional ? "?" : ""}`;
+}
+
+/** Where a game left a side's rating, and how it moved: "1621, up 9". Null before it's rated. */
+export function ratingMoved({ before, after }: SideRating): string | null {
+  if (!after) return null;
+  const change = Math.round(after.rating) - Math.round(before.rating);
+  const moved = change > 0 ? `up ${change}` : change < 0 ? `down ${-change}` : "unchanged";
+  return `${rating(after)}, ${moved}`;
 }

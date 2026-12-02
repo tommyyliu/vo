@@ -9,7 +9,7 @@
 	import { glanceScene } from '#lib/board/model.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { WatchList } from '#lib/live/watchList.svelte.ts';
-	import { ending } from '#lib/words.ts';
+	import { ending, rating } from '#lib/words.ts';
 
 	/** A live game's board, in CSS pixels. */
 	const GLANCE_PX = 112;
@@ -57,7 +57,11 @@
 							<div class="no-board" style:width="{GLANCE_PX}px" style:height="{GLANCE_PX}px"></div>
 						{/if}
 						<div class="about">
-							<p><Name player={game.black} link /> <span class="quiet">vs</span> <Name player={game.white} link /></p>
+							<p>
+								<Name player={game.black} link />{#if game.ratings}&nbsp;<span class="quiet">{rating(game.ratings.black.before)}</span>{/if}
+								<span class="quiet">vs</span>
+								<Name player={game.white} link />{#if game.ratings}&nbsp;<span class="quiet">{rating(game.ratings.white.before)}</span>{/if}
+							</p>
 							<p class="quiet">Size {game.size} · {game.played === 0 ? 'no moves yet' : `move ${game.played}`}</p>
 							<a class="button primary" href="/game/{game.id}">Watch</a>
 						</div>

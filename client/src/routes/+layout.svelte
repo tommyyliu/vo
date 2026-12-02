@@ -17,6 +17,7 @@
 	const PAGES = [
 		{ href: '/', label: 'Play', owns: (path: string) => path === '/' || path.startsWith('/play') },
 		{ href: '/watch', label: 'Watch', owns: (path: string) => path === '/watch' },
+		{ href: '/ladder', label: 'Ladder', owns: (path: string) => path === '/ladder' },
 		{ href: '/analysis', label: 'Analysis', owns: (path: string) => path === '/analysis' }
 	];
 

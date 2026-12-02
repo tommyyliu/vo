@@ -118,13 +118,13 @@
 				<button onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
 			{/if}
 		</div>
-		<p>A board {challenge.size} stones across. {sides(challenge, 'challenger')}</p>
+		<p>A casual game, on a board {challenge.size} stones across. {sides(challenge, 'challenger')}</p>
 		<p>Waiting for your friend… <button onclick={cancel} disabled={busy}>Cancel</button></p>
 		<p>Keep this page open: your friend can accept only while it is.</p>
 	{:else}
 		<p>
 			<strong><Name player={challenge.challenger} /></strong> invites you to a game on a board {challenge.size} stones
-			across. {sides(challenge, 'friend')}
+			across. A casual game. {sides(challenge, 'friend')}
 		</p>
 		<p><button class="primary" onclick={accept} disabled={busy}>Accept</button></p>
 	{/if}

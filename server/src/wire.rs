@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::games::{ColorChoice, GameResult, Move, Side};
+use crate::ratings::GameRatings;
 
 /// A player as others see them: their name, and whether they're a guest, so a page can mark it.
 #[derive(Clone, Serialize, TS)]
@@ -67,6 +68,8 @@ pub enum ToBrowser {
         clocks: Clocks,
         presence: Presence,
         rematch: Option<Rematch>,
+        /// A rated game's ratings: each side's before it, and after once it's over.
+        ratings: Option<GameRatings>,
     },
     /// Move `number` was played, by whichever side was to move; `fingerprint` is the position
     /// after it.
@@ -77,8 +80,12 @@ pub enum ToBrowser {
         fingerprint: String,
         clocks: Clocks,
     },
-    /// The game is over, the clocks stopped where they were.
-    Ended { result: GameResult, clocks: Clocks },
+    /// The game is over, the clocks stopped where they were, and a rated game's ratings moved.
+    Ended {
+        result: GameResult,
+        clocks: Clocks,
+        ratings: Option<GameRatings>,
+    },
     /// A player left or came back, or the one still here may now claim the win.
     Presence { presence: Presence },
     /// A rematch was asked for, declined or taken back, or started.
@@ -161,7 +168,13 @@ pub enum Refusal {
 pub enum FromPlay {
     /// Look for a game on a board this size, as this side: pair with someone's search that fits,
     /// or wait for one, replacing any search this tab had.
-    Search { size: i32, color: ColorChoice },
+    /// `rated` asks for a rated game, or a casual one: between two accounts, a search meets only
+    /// one that asked the same. A guest's games are never rated, so theirs meets either.
+    Search {
+        size: i32,
+        color: ColorChoice,
+        rated: bool,
+    },
     /// Stop this tab's search.
     Cancel,
 }
@@ -195,6 +208,7 @@ pub enum ToPlay {
 pub struct Searching {
     pub size: i32,
     pub color: ColorChoice,
+    pub rated: bool,
     /// Seconds waited so far.
     pub waited: f64,
 }
@@ -208,6 +222,8 @@ pub enum LobbyRefusal {
     NotSignedIn,
     /// Not a board size games can have.
     BadSize,
+    /// A guest asked for a rated game: only an account may.
+    RatedNeedsAccount,
     /// The page had already left the lobby, and whatever it asked went with it.
     Gone,
     /// The server couldn't save the game.

@@ -6,7 +6,7 @@
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
 	import type { GameSummary, Profile } from '#lib/live/wire.ts';
-	import { SIDE_NAME, outcome } from '#lib/words.ts';
+	import { SIDE_NAME, outcome, rating } from '#lib/words.ts';
 
 	const name = $derived(page.params.name ?? '');
 	let profile = $state.raw<Profile | null>(null);
@@ -86,6 +86,19 @@
 		{@const { player, record, playing } = profile}
 		<h1><Name {player} /></h1>
 		<p class="quiet">Playing since {since(profile.joined)}</p>
+
+		{#if profile.ratings.length}
+			<h2>Ratings</h2>
+			<table>
+				<thead><tr><th>Size</th><th>Rating</th></tr></thead>
+				<tbody>
+					{#each profile.ratings as { size, rating: at } (size)}
+						<tr><td>{size}</td><td>{rating(at)}</td></tr>
+					{/each}
+				</tbody>
+			</table>
+			<p class="quiet">At 10+10. A question mark means it isn't settled yet.</p>
+		{/if}
 
 		<h2>Record</h2>
 		{#if record.length}

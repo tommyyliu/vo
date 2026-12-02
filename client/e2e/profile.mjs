@@ -59,8 +59,8 @@ check(JSON.stringify(await rows(black, "Record")) === JSON.stringify([["9", "0",
   // 31 more games, won by Black at size 13, written straight into the database.
   const quoted = (text) => `'${text.replaceAll("'", "''")}'`;
   execFileSync("psql", ["-d", DB, "-qc", `
-    insert into game (black, white, size, komi, base_ms, increment_ms, ended, ended_by, winner)
-    select b.id, w.id, 13, 0.04, 600000, 10000, now(), 'resignation', 'B'
+    insert into game (black, white, size, komi, base_ms, increment_ms, rated, ended, ended_by, winner)
+    select b.id, w.id, 13, 0.04, 600000, 10000, false, now(), 'resignation', 'B'
     from player b, player w, generate_series(1, 31)
     where b.name = ${quoted(blackName)} and w.name = ${quoted(whiteName)}`]);
   await black.goto(profileOf(blackName));

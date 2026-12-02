@@ -36,6 +36,7 @@ export interface PlayLobbyOptions {
 export const REFUSED: Record<LobbyRefusal, string> = {
   notSignedIn: "You weren't signed in, so nothing was searched for. Reload and try again.",
   badSize: "A board is 9, 13 or 19 stones across.",
+  ratedNeedsAccount: "Rated games are for players with an account. Log in or sign up first.",
   gone: "The connection to the server was lost. Try again.",
   notSaved: "The server couldn't start the game. Try again.",
 };
@@ -79,7 +80,7 @@ export class PlayLobby {
    * What this player was searching for. The server's search went with the old connection,
    * so the page can search again if it reconnects as the same player.
    */
-  #wanted: { size: number; color: ColorChoice; player: string } | null = null;
+  #wanted: { size: number; color: ColorChoice; rated: boolean; player: string } | null = null;
   /** The browser's player when the socket was opened. */
   #socketFor: string | null = null;
   /** Who the socket speaks for, or undefined while waiting for its hello. */
@@ -128,8 +129,8 @@ export class PlayLobby {
     this.#finishJoin();
   }
 
-  playOnline(size: number, color: ColorChoice): Promise<void> {
-    return this.#join({ type: "search", size, color });
+  playOnline(size: number, color: ColorChoice, rated: boolean): Promise<void> {
+    return this.#join({ type: "search", size, color, rated });
   }
 
   cancel(): void {
@@ -147,7 +148,10 @@ export class PlayLobby {
         this.arrived = Date.now();
         // The search this page sent is confirmed once the server says it's waiting on it.
         const sent = this.#attempt?.sent ? this.#attempt.request : null;
-        if (sent && sent.size === message.yours?.size && sent.color === message.yours?.color) this.#finishJoin();
+        const yours = message.yours;
+        if (sent && yours && sent.size === yours.size && sent.color === yours.color && sent.rated === yours.rated) {
+          this.#finishJoin();
+        }
         return;
       }
       case "refused":
@@ -175,7 +179,8 @@ export class PlayLobby {
       this.error = CALLED_OFF;
     }
     if (this.#wanted && this.#wanted.player === this.#socketPlayer) {
-      this.#send({ type: "search", size: this.#wanted.size, color: this.#wanted.color });
+      const { size, color, rated } = this.#wanted;
+      this.#send({ type: "search", size, color, rated });
     } else {
       this.#wanted = null;
     }
@@ -225,8 +230,8 @@ export class PlayLobby {
     if (this.#socketPlayer !== attempt.player) return this.#failJoin(JOIN_TIMED_OUT);
 
     attempt.sent = true;
-    const { size, color } = attempt.request;
-    this.#wanted = { size, color, player: attempt.player };
+    const { size, color, rated } = attempt.request;
+    this.#wanted = { size, color, rated, player: attempt.player };
     this.#send(attempt.request);
   }
 

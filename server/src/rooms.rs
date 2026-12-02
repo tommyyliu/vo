@@ -47,6 +47,7 @@ use crate::App;
 use crate::auth;
 use crate::errors::internal;
 use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
+use crate::ratings::GameRatings;
 use crate::sockets::{self, Connection};
 use crate::watch::{ShownPosition, WatchedGame};
 use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, ToBrowser};
@@ -332,6 +333,7 @@ impl Room {
             clocks: self.clocks(),
             presence: self.presence(now),
             rematch: self.rematch,
+            ratings: self.game.ratings,
         });
         // The others are told; this tab has it in the game it was just sent.
         if back {
@@ -372,10 +374,13 @@ impl Room {
         // Saved before anyone hears of it, so nothing a player has seen can be lost. The pass
         // that ends the game is saved together with its result and the clocks it stopped.
         let ended = result.as_ref().map(|result| (result, left));
-        if let Err(error) = games::record_move(db, self.game.id, number, &saved, ended).await {
-            tracing::error!(game = self.game.id, number, %error, "couldn't save a move");
-            return Err(Refusal::NotSaved);
-        }
+        let ratings = match games::record_move(db, &self.game, number, &saved, ended).await {
+            Ok(ratings) => ratings,
+            Err(error) => {
+                tracing::error!(game = self.game.id, number, %error, "couldn't save a move");
+                return Err(Refusal::NotSaved);
+            }
+        };
         let after = saved.fingerprint.clone();
         self.left = left;
         // The other side's turn starts as they're told of this move, not when it came.
@@ -390,7 +395,7 @@ impl Room {
             clocks: self.clocks(),
         });
         if let Some(result) = result {
-            self.ended(result, left);
+            self.ended(result, left, ratings);
         }
         Ok(())
     }
@@ -473,12 +478,20 @@ impl Room {
     /// Starts the rematch: the same players on the same board and clock, colours swapped.
     async fn start_rematch(&self, app: &App) -> Result<i64, Refusal> {
         let (black, white) = (self.game.white.id, self.game.black.id);
-        let game = games::create(&app.db, black, white, self.game.size, self.game.clock)
-            .await
-            .map_err(|error| {
-                tracing::error!(game = self.game.id, %error, "couldn't start a rematch");
-                Refusal::NotSaved
-            })?;
+        // A rematch is rated as its game was.
+        let game = games::create(
+            &app.db,
+            black,
+            white,
+            self.game.size,
+            self.game.clock,
+            self.game.rated,
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(game = self.game.id, %error, "couldn't start a rematch");
+            Refusal::NotSaved
+        })?;
         keep_time(app, game).await;
         Ok(game)
     }
@@ -547,22 +560,30 @@ impl Room {
         now: Instant,
     ) -> Result<(), Refusal> {
         let stopped = self.time_left_at(now);
-        if let Err(error) = games::record_result(db, self.game.id, &result, stopped).await {
-            tracing::error!(game = self.game.id, %error, "couldn't save how a game ended");
-            return Err(Refusal::NotSaved);
-        }
-        self.ended(result, stopped);
+        let ratings = match games::record_result(db, &self.game, &result, stopped).await {
+            Ok(ratings) => ratings,
+            Err(error) => {
+                tracing::error!(game = self.game.id, %error, "couldn't save how a game ended");
+                return Err(Refusal::NotSaved);
+            }
+        };
+        self.ended(result, stopped, ratings);
         Ok(())
     }
 
-    /// The game has ended, saved already, with the clocks stopped at `stopped`: every tab is told.
-    fn ended(&mut self, result: GameResult, stopped: TimeLeft) {
+    /// The game has ended, saved already, with the clocks stopped at `stopped` and, if it was
+    /// rated, these ratings: every tab is told.
+    fn ended(&mut self, result: GameResult, stopped: TimeLeft, ratings: Option<GameRatings>) {
         self.left = stopped;
         self.game.result = Some(result.clone());
+        if ratings.is_some() {
+            self.game.ratings = ratings;
+        }
         self.deadline_moved.notify_one();
         self.broadcast(&ToBrowser::Ended {
             result,
             clocks: self.clocks(),
+            ratings: self.game.ratings,
         });
     }
 
@@ -586,6 +607,7 @@ impl Room {
             played: self.game.moves.len(),
             position: ShownPosition::of(&self.position),
             last: self.game.moves.last().map(|saved| saved.chosen),
+            ratings: self.game.ratings,
         })
     }
 
@@ -787,6 +809,8 @@ mod tests {
             moves: Vec::new(),
             result: None,
             stopped: None,
+            rated: false,
+            ratings: None,
         };
         let mut position = starting_position(&game);
         for &chosen in moves {
@@ -979,7 +1003,7 @@ mod tests {
             winner: Some(Side::W),
             margin: None,
         };
-        room.ended(resigned, stopped);
+        room.ended(resigned, stopped, None);
         tokio::time::advance(60 * SECOND).await;
         let clocks = room.clocks();
         assert_eq!((clocks.black_ms, clocks.running), (595_000, None));

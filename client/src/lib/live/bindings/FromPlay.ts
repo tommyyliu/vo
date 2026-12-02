@@ -4,4 +4,4 @@ import type { ColorChoice } from "./ColorChoice";
 /**
  * From the Play page, over `/ws/lobby`.
  */
-export type FromPlay = { "type": "search", size: number, color: ColorChoice, } | { "type": "cancel" };
+export type FromPlay = { "type": "search", size: number, color: ColorChoice, rated: boolean, } | { "type": "cancel" };

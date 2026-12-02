@@ -16,8 +16,8 @@
 	import Name from '#lib/live/Name.svelte';
 	import { chime, primeChime } from '#lib/live/chime.ts';
 	import { LiveGame } from '#lib/live/liveGame.svelte.ts';
-	import type { GameResult } from '#lib/live/wire.ts';
-	import { SIDE_NAME, ending, percent } from '#lib/words.ts';
+	import type { GameRatings, GameResult, SideRating } from '#lib/live/wire.ts';
+	import { SIDE_NAME, ending, percent, rating, ratingMoved } from '#lib/words.ts';
 
 	const SIDES: readonly Color[] = ['B', 'W'];
 	/** How long a player must be away before the page says they've left: a reload is no leaving. */
@@ -131,6 +131,11 @@
 		return players.you === side ? `${name} (you)` : name;
 	}
 
+	/** One side's rating in a rated game. */
+	function ratingOf(ratings: GameRatings, side: Color): SideRating {
+		return side === 'B' ? ratings.black : ratings.white;
+	}
+
 	/** How the game ended, in words. `toMove` is the side whose turn it was. */
 	function resultText(ended: GameResult, toMove: Color): string {
 		const said = ending(ended, { B: who('B'), W: who('W') });
@@ -153,13 +158,15 @@
 {:else if !game?.players || !model || !scene}
 	<p>Loading the game…</p>
 {:else}
-	{@const { players, result, rematch, played } = game}
+	{@const { players, result, rematch, played, ratings } = game}
 	{@const { position, analysis } = model}
 	{@const toMove = position.toMove}
 	{@const other = toMove === 'B' ? 'W' : 'B'}
 	{#snippet player(side: Color)}
 		<!-- A link only once the game is over: following it mid-game would leave the game. -->
-		<Name player={players[side]} link={!!result} />{#if players.you === side}&nbsp;(you){/if}
+		<Name player={players[side]} link={!!result} />{#if players.you === side}&nbsp;(you){/if}{#if ratings}&nbsp;<span class="rating"
+				>{rating(ratingOf(ratings, side).before)}</span
+			>{/if}
 	{/snippet}
 	<h1>{@render player('B')} <span class="vs">vs</span> {@render player('W')}</h1>
 	<div class="game">
@@ -185,6 +192,12 @@
 			{#if result}
 				{@const opponent = players.you && who(players.you === 'B' ? 'W' : 'B')}
 				<p><strong>{resultText(result, toMove)}</strong></p>
+				{#if ratings}
+					{#each SIDES as side (side)}
+						{@const moved = ratingMoved(ratingOf(ratings, side))}
+						{#if moved}<p class="moved">{who(side)}: {moved}</p>{/if}
+					{/each}
+				{/if}
 				{#if rematch?.state === 'started'}
 					<p>
 						{players.you ? 'You played again.' : "They're playing again."}
@@ -243,6 +256,11 @@
 <style>
 	.vs {
 		font-weight: normal;
+	}
+
+	.rating {
+		color: var(--ink-quiet);
+		font-weight: 500;
 	}
 
 	/* A side's time left, quiet unless it's the clock running. */

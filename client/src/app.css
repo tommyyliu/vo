@@ -265,6 +265,17 @@ fieldset:disabled .segments {
 	pointer-events: none;
 }
 
+/* One choice that isn't open to this player, such as Rated for a guest. */
+.segments label:has(:disabled) {
+	opacity: 0.5;
+	color: var(--ink-quiet);
+	cursor: not-allowed;
+}
+
+.segments label:has(:disabled) input {
+	cursor: not-allowed;
+}
+
 /* Choices drawn rather than written, such as a stone for each side: the chosen one is ringed, so
    what's drawn keeps its own colours. Each label keeps its words for screen readers. */
 .segments.drawn label {

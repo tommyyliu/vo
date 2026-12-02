@@ -55,6 +55,8 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   const other = await person("someone else");
   await lookFor(other, 13);
   check(await stillLooking(other), "signing up ends the guest's search without starting one for the new account");
+  // The other is a guest, whose games are casual: only a casual search meets theirs.
+  await mine.getByLabel("Casual", { exact: true }).check();
   await play(mine, 13);
   await mine.waitForURL(/\/game\/\d+$/);
   await other.waitForURL(mine.url(), { timeout: 5000 });

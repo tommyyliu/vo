@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The front door, one click from a game: online with whoever's around, with a friend sent a
 	// link, or two people at this screen, all on the board size chosen at the top. Online and with
-	// a friend, you play the side chosen there too.
+	// a friend, you play the side chosen there too. A game with a friend is casual; online, an
+	// account chooses a rated game or a casual one (see PlayOnline).
 	import { goto } from '$app/navigation';
 	import PlayOnline from '#lib/live/PlayOnline.svelte';
 	import { primeChime } from '#lib/live/chime.ts';

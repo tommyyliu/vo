@@ -12,6 +12,7 @@ use ts_rs::TS;
 use crate::App;
 use crate::errors::{ApiError, ApiResult, internal};
 use crate::games::{EndedBy, GameResult, SIZES, Side};
+use crate::ratings::{Estimate, store};
 use crate::wire::PlayerName;
 
 pub fn routes() -> Router<App> {
@@ -29,6 +30,8 @@ pub struct Profile {
     /// When they first played, or signed up: milliseconds since 1970.
     #[ts(type = "number")]
     pub joined: i64,
+    /// An account's rating at each size games are played at, smallest first. A guest has none.
+    pub ratings: Vec<SizeRating>,
     /// Their wins, losses and ties at each size they've finished a game at, smallest first.
     pub record: Vec<SizeRecord>,
     /// The games they're playing now.
@@ -37,6 +40,14 @@ pub struct Profile {
     pub games: Vec<GameSummary>,
     /// Whether they have finished games older than these.
     pub more: bool,
+}
+
+/// A player's rating at one size, at the clock every game has now.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct SizeRating {
+    pub size: i32,
+    pub rating: Estimate,
 }
 
 /// A player's results at one size. Only games played to an end count: an interrupted or
@@ -100,9 +111,20 @@ async fn profile(
     let more = games.len() > PAGE;
     games.truncate(PAGE);
 
+    let ratings = if guest {
+        Vec::new()
+    } else {
+        store::at_each_size(&db, id)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .map(|(size, rating)| SizeRating { size, rating })
+            .collect()
+    };
     Ok(Json(Profile {
         player: PlayerName { name, guest },
         joined,
+        ratings,
         record: record_of(&db, id).await.map_err(internal)?,
         playing,
         games,

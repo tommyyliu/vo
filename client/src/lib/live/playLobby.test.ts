@@ -45,7 +45,7 @@ function lobbyFor(player: PlayerName = ANN) {
   const hear = (message: ToPlay | Notice): void => socket().handlers.onmessage(message);
   const hello = (more: Partial<Hello> = {}): void =>
     hear({ type: "hello", player, started: [], calledOff: [], ...more });
-  const searching = (size: number): void => hear({ type: "lobby", yours: { size, color: "random", waited: 0 } });
+  const searching = (size: number): void => hear({ type: "lobby", yours: { size, color: "random", rated: true, waited: 0 } });
   /** Connected, as the player: where most tests begin. */
   const ready = (): void => {
     lobby.connect(player.name);
@@ -71,7 +71,7 @@ describe("PlayLobby", () => {
     const t = lobbyFor();
     t.lobby.connect(null);
     t.hello({ player: null });
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
     expect(t.lobby.busy).toBe(true);
     expect(t.sockets).toHaveLength(2);
     expect(t.socket().sent).toEqual([]);
@@ -80,7 +80,7 @@ describe("PlayLobby", () => {
     t.lobby.connect(ANN.name);
     expect(t.sockets).toHaveLength(2);
     t.hello();
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random", rated: true }]);
     expect(t.lobby.busy).toBe(true);
     t.searching(9);
     expect(t.lobby.busy).toBe(false);
@@ -91,7 +91,7 @@ describe("PlayLobby", () => {
     vi.useFakeTimers();
     const t = lobbyFor();
     t.lobby.connect(ANN.name);
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
 
     vi.advanceTimersByTime(2999);
     expect(t.lobby.busy).toBe(true);
@@ -104,7 +104,7 @@ describe("PlayLobby", () => {
     expect(t.socket().sent).toEqual([]);
 
     const expiredSocket = t.socket();
-    await t.lobby.playOnline(13, "random");
+    await t.lobby.playOnline(13, "random", true);
     expect(t.ensurePlayer).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
     expect(expiredSocket.closed).toBe(true);
     expiredSocket.handlers.onmessage({ type: "hello", player: ANN, started: [], calledOff: [] });
@@ -112,14 +112,14 @@ describe("PlayLobby", () => {
     t.hello();
     t.searching(13);
     expect(t.lobby.error).toBe("");
-    expect(t.socket().sent).toEqual([{ type: "search", size: 13, color: "random" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 13, color: "random", rated: true }]);
   });
 
   it("explains a missing session as soon as the new socket answers anonymously", async () => {
     const t = lobbyFor();
     t.lobby.connect(null);
     t.hello({ player: null });
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
     expect(t.lobby.busy).toBe(true);
 
     t.hello({ player: null });
@@ -134,7 +134,7 @@ describe("PlayLobby", () => {
     t.lobby.connect(null);
     const guest = Promise.withResolvers<PlayerName>();
     t.ensurePlayer.mockReturnValueOnce(guest.promise);
-    const pressed = t.lobby.playOnline(9, "random");
+    const pressed = t.lobby.playOnline(9, "random", true);
 
     vi.advanceTimersByTime(3000);
     expect(t.lobby.busy).toBe(false);
@@ -149,26 +149,26 @@ describe("PlayLobby", () => {
     vi.useFakeTimers();
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
     vi.advanceTimersByTime(3000);
 
     expect(t.lobby.busy).toBe(false);
     expect(t.lobby.error).toMatch(/try again/i);
     t.hello();
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }, { type: "cancel" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random", rated: true }, { type: "cancel" }]);
   });
 
   it("searches again after a dropped connection", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(13, "random");
+    await t.lobby.playOnline(13, "random", true);
     t.socket().handlers.ondrop?.();
     expect(t.lobby.connected).toBe(false);
     t.hello();
     expect(t.lobby.connected).toBe(true);
     expect(t.socket().sent).toEqual([
-      { type: "search", size: 13, color: "random" },
-      { type: "search", size: 13, color: "random" },
+      { type: "search", size: 13, color: "random", rated: true },
+      { type: "search", size: 13, color: "random", rated: true },
     ]);
   });
 
@@ -176,7 +176,7 @@ describe("PlayLobby", () => {
     const t = lobbyFor();
     const other = { name: "Calm Camel", guest: false };
     t.ready();
-    await t.lobby.playOnline(13, "random");
+    await t.lobby.playOnline(13, "random", true);
     t.searching(13);
 
     t.lobby.connect(other.name);
@@ -191,10 +191,10 @@ describe("PlayLobby", () => {
   it("doesn't search again once cancelled", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
     t.lobby.cancel();
     t.hello();
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }, { type: "cancel" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random", rated: true }, { type: "cancel" }]);
   });
 
   it("goes to its game when the server says it has begun", () => {
@@ -207,19 +207,19 @@ describe("PlayLobby", () => {
   it("opens a game it was paired into while away, rather than searching again", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
     t.hello({ started: [42] });
     expect(t.started).toEqual([42]);
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random", rated: true }]);
   });
 
   it("says once that its game was called off, and doesn't search again", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
     t.hello({ calledOff: [7] });
     expect(t.lobby.error).toBe(CALLED_OFF);
-    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random" }]);
+    expect(t.socket().sent).toEqual([{ type: "search", size: 9, color: "random", rated: true }]);
 
     // The server says so on every reconnect for a minute; the page has said it already.
     t.lobby.error = "";
@@ -230,7 +230,7 @@ describe("PlayLobby", () => {
   it("doesn't search again once a search is refused", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(9, "random");
+    await t.lobby.playOnline(9, "random", true);
     t.hear({ type: "refused", reason: "notSaved" });
     expect(t.lobby.error).toBe(REFUSED.notSaved);
     expect(t.lobby.busy).toBe(false);
@@ -241,22 +241,24 @@ describe("PlayLobby", () => {
   it("asks for its side, and again after a drop, and waits for the server to wait on that side", async () => {
     const t = lobbyFor();
     t.ready();
-    await t.lobby.playOnline(13, "B");
-    t.hear({ type: "lobby", yours: { size: 13, color: "random", waited: 0 } });
+    await t.lobby.playOnline(13, "B", true);
+    t.hear({ type: "lobby", yours: { size: 13, color: "random", rated: true, waited: 0 } });
     expect(t.lobby.busy).toBe(true);
-    t.hear({ type: "lobby", yours: { size: 13, color: "B", waited: 0 } });
+    t.hear({ type: "lobby", yours: { size: 13, color: "B", rated: false, waited: 0 } });
+    expect(t.lobby.busy, "a casual search isn't the rated one asked for").toBe(true);
+    t.hear({ type: "lobby", yours: { size: 13, color: "B", rated: true, waited: 0 } });
     expect(t.lobby.busy).toBe(false);
 
     t.socket().handlers.ondrop?.();
     t.hello();
-    const asked = { type: "search", size: 13, color: "B" };
+    const asked = { type: "search", size: 13, color: "B", rated: true };
     expect(t.socket().sent).toEqual([asked, asked]);
   });
 
   it("shows its search as the server sends it", () => {
     const t = lobbyFor();
     t.ready();
-    t.hear({ type: "lobby", yours: { size: 13, color: "W", waited: 3 } });
-    expect(t.lobby.yours).toEqual({ size: 13, color: "W", waited: 3 });
+    t.hear({ type: "lobby", yours: { size: 13, color: "W", rated: false, waited: 3 } });
+    expect(t.lobby.yours).toEqual({ size: 13, color: "W", rated: false, waited: 3 });
   });
 });

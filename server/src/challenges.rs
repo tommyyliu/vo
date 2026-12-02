@@ -268,9 +268,18 @@ async fn begin_game(
         Side::B => (challenge.challenger, player),
         Side::W => (player, challenge.challenger),
     };
-    let game = games::create(&mut *tx, black, white, challenge.size, Clock::STANDARD)
-        .await
-        .map_err(internal)?;
+    // A link's game is casual: rated games are found online, against whoever's there.
+    let rated = false;
+    let game = games::create(
+        &mut *tx,
+        black,
+        white,
+        challenge.size,
+        Clock::STANDARD,
+        rated,
+    )
+    .await
+    .map_err(internal)?;
     sqlx::query("update challenge set game = $2 where id = $1")
         .bind(id)
         .bind(game)

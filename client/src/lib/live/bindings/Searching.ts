@@ -4,7 +4,7 @@ import type { ColorChoice } from "./ColorChoice";
 /**
  * This tab's search.
  */
-export type Searching = { size: number, color: ColorChoice, 
+export type Searching = { size: number, color: ColorChoice, rated: boolean, 
 /**
  * Seconds waited so far.
  */

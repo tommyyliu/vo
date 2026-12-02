@@ -13,7 +13,7 @@
 import type { Aim } from "../board/model";
 import { emptyPosition, isStep, positionOf, type Board, type Color, type Move, type Position, type Rules } from "../board/rules";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
-import type { Clocks, FromBrowser, GameResult, PlayerName, Presence, Refusal, Rematch, ToBrowser } from "./wire";
+import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, ToBrowser } from "./wire";
 
 type GameMessage = Extract<ToBrowser, { type: "game" }>;
 type MovedMessage = Extract<ToBrowser, { type: "moved" }>;
@@ -61,6 +61,8 @@ export class LiveGame {
   clocks = $state.raw<Told<Clocks> | null>(null);
   presence = $state.raw<Told<Presence> | null>(null);
   rematch = $state.raw<Rematch | null>(null);
+  /** A rated game's ratings: each side's before it, and after once it's over. Null for a casual game. */
+  ratings = $state.raw<GameRatings | null>(null);
   connected = $state(false);
   /** Why the page can't go on, when it can't: shown in place of the game. */
   stopped = $state.raw<{ text: string; reload: boolean } | null>(null);
@@ -180,6 +182,7 @@ export class LiveGame {
       case "ended":
         this.result = message.result;
         this.clocks = this.#told(message.clocks);
+        this.ratings = message.ratings;
         return;
       case "presence":
         this.presence = this.#told(message.presence);
@@ -211,6 +214,7 @@ export class LiveGame {
     this.presence = this.#told(game.presence);
     // Taken as it stands: a rematch that started while this page was away isn't gone to.
     this.rematch = game.rematch;
+    this.ratings = game.ratings;
     this.sent = null; // a move sent before a reconnection is among `game.moves` if it was played
     const fromScratch = game.first === 0;
     if (fromScratch) {

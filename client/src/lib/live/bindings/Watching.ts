@@ -4,7 +4,8 @@ import type { WatchedGame } from "./WatchedGame";
 
 export type Watching = { 
 /**
- * The games being played, newest first.
+ * The games being played: the strongest first, by their players' ratings, then the
+ * newest unrated ones.
  */
 live: Array<WatchedGame>, 
 /**

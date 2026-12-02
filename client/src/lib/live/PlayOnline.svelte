@@ -1,7 +1,8 @@
 <script lang="ts">
-	// Playing whoever's around: Play online, beside the page's other ways to start a game, which
-	// give way to the search while there is one. The lobby does the talking (see
-	// ./playLobby.svelte.ts). This page is where you wait, so the lobby lives as long as it does.
+	// Playing whoever's around: Play online, with its choice of a rated game or a casual one, beside
+	// the page's other ways to start a game, which give way to the search while there is one. The
+	// lobby does the talking (see ./playLobby.svelte.ts). This page is where you wait, so the lobby
+	// lives as long as it does.
 	import { goto } from '$app/navigation';
 	import { onMount, type Snippet } from 'svelte';
 	import { SIDE_NAME } from '#lib/words.ts';
@@ -20,6 +21,12 @@
 		/** Whether this page is searching, or about to: what it searches for is fixed meanwhile. */
 		searching = $bindable(false)
 	}: { size: number; color: ColorChoice; children: Snippet; searching?: boolean } = $props();
+
+	/** Whether an account would rather play rated or casual. */
+	let wantsRated = $state(true);
+	const account = $derived(!!me.player && !me.player.guest);
+	/** Rated games are for accounts: a guest's are always casual. */
+	const rated = $derived(account && wantsRated);
 
 	const lobby = new PlayLobby({
 		// This page's game has begun: it goes there, with a sound if nobody's looking.
@@ -54,13 +61,15 @@
 	// Each press readies the chime too: browsers let a page play sound only after a press.
 	function playOnline(): void {
 		primeChime();
-		lobby.playOnline(size, color);
+		lobby.playOnline(size, color, rated);
 	}
 
 	/** What a search is for, in words. */
 	function lookingFor(search: Searching): string {
 		const side = search.color === 'random' ? '' : ` as ${SIDE_NAME[search.color]}`;
-		return `Looking for a size ${search.size} game${side}`;
+		// Casual is said only when it was chosen: every game a guest plays is.
+		const kind = !search.rated && me.player && !me.player.guest ? 'casual ' : '';
+		return `Looking for a ${kind}size ${search.size} game${side}`;
 	}
 
 	/** How long a search has waited, as minutes and seconds. */
@@ -78,11 +87,27 @@
 	</div>
 {:else}
 	<div class="ways">
-		<button class="primary" onclick={playOnline} disabled={lobby.busy}>
-			{lobby.joining ? 'Joining…' : 'Play online'}
-		</button>
+		<div class="online">
+			<button class="primary" onclick={playOnline} disabled={lobby.busy}>
+				{lobby.joining ? 'Joining…' : 'Play online'}
+			</button>
+			<fieldset class="choices" disabled={lobby.busy}>
+				<legend class="visually-hidden">Rated or casual</legend>
+				<div class="segments">
+					<label title={account ? undefined : 'Rated games are for players with an account'}>
+						<input type="radio" name="kind" checked={rated} disabled={!account} onchange={() => (wantsRated = true)} />
+						Rated
+					</label>
+					<label>
+						<input type="radio" name="kind" checked={!rated} onchange={() => (wantsRated = false)} />
+						Casual
+					</label>
+				</div>
+			</fieldset>
+		</div>
 		{@render children()}
 	</div>
+	{#if !account}<p class="quiet">Rated games are for players with an account.</p>{/if}
 {/if}
 {#if !lobby.connected}<p class="quiet">Reconnecting…</p>{/if}
 {#if lobby.error}<p role="alert">{lobby.error}</p>{/if}
@@ -101,6 +126,13 @@
 
 	.ways > :first-child {
 		grid-column: 1 / -1;
+	}
+
+	/* Play online, with its choice of rated or casual beside it. */
+	.online {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: var(--space-2);
 	}
 
 	/* While searching, this stands where the ways to start a game were. */

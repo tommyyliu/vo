@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { GameResult } from "./live/wire";
-import { ending, outcome, percent } from "./words";
+import { ending, outcome, percent, rating, ratingMoved } from "./words";
 
 const NAMES = { B: "Odd Otter", W: "Bold Bee" };
 const won = (endedBy: GameResult["endedBy"], margin: number | null = null): GameResult => ({ endedBy, winner: "B", margin });
@@ -37,5 +37,20 @@ describe("outcome", () => {
     expect(outcome(won("passes", 0.067), "B")).toBe("Won by 6.7%");
     expect(outcome(won("time"), "W")).toBe("Lost on time");
     expect(outcome(unwon("aborted"), "W")).toBe("Called off");
+  });
+});
+
+describe("ratings", () => {
+  const settled = (value: number) => ({ rating: value, deviation: 60, provisional: false });
+  it("are whole points, with a question mark while provisional", () => {
+    expect(rating(settled(1611.6))).toBe("1612");
+    expect(rating({ rating: 1500, deviation: 350, provisional: true })).toBe("1500?");
+  });
+
+  it("say where a game left them, and how they moved", () => {
+    expect(ratingMoved({ before: settled(1612), after: settled(1621.2) })).toBe("1621, up 9");
+    expect(ratingMoved({ before: settled(1612), after: settled(1603) })).toBe("1603, down 9");
+    expect(ratingMoved({ before: settled(1612), after: settled(1612.3) })).toBe("1612, unchanged");
+    expect(ratingMoved({ before: settled(1612), after: null })).toBeNull();
   });
 });

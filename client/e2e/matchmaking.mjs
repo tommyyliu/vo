@@ -129,11 +129,13 @@ async function toMove(page) {
     () =>
       new Promise((resolve) => {
         const raw = new WebSocket(`ws://${location.host}/ws/lobby`);
-        raw.onopen = () => raw.send(JSON.stringify({ type: "search", size: 10, color: "random" }));
+        raw.onopen = () => raw.send(JSON.stringify({ type: "search", size: 10, color: "random", rated: true }));
         raw.onmessage = (event) => {
           const answer = JSON.parse(event.data);
           if (answer.type === "refused") resolve(answer.reason);
         };
+        // A message the server can't read gets no answer at all: this fails, rather than waits forever.
+        setTimeout(() => resolve("no answer"), 5000);
       }),
   );
   check(refused === "badSize", `a board of 10 is refused (${refused})`);

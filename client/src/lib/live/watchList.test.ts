@@ -20,6 +20,7 @@ function game(id: number, played: number): WatchedGame {
     size: 9,
     position: { radius: 1 / 18, komi: 0.09, stones: [], toMove: "B", passes: 0 },
     last: null,
+    ratings: null,
   };
 }
 

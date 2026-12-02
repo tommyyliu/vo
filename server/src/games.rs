@@ -9,13 +9,14 @@ use axum::routing::get;
 use axum::{Json, Router};
 use rules::Color;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{Acquire, PgConnection, PgPool, Postgres};
 use ts_rs::TS;
 
 use crate::App;
 use crate::auth::Player;
 use crate::errors::{ApiError, ApiResult, internal};
 use crate::random;
+use crate::ratings::{self, GameRatings};
 use crate::wire::PlayerName;
 
 pub fn routes() -> Router<App> {
@@ -252,6 +253,12 @@ impl EndedBy {
             _ => None,
         }
     }
+
+    /// Whether a game that ended this way was played to an end: one that was won, lost or tied
+    /// over the board. Only these are rated.
+    pub fn played_out(self) -> bool {
+        !matches!(self, EndedBy::Interrupted | EndedBy::Aborted)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, TS)]
@@ -294,6 +301,11 @@ pub struct Game {
     /// Each side's time left when the game ended. None while it goes on, and for a game a
     /// restart interrupted.
     pub stopped: Option<TimeLeft>,
+    /// Whether it's rated: both players have accounts, and chose a rated game.
+    pub rated: bool,
+    /// A rated game's ratings: before it, kept as it was made, and after too once it's rated.
+    /// One aborted or interrupted keeps only its before.
+    pub ratings: Option<GameRatings>,
 }
 
 /// A move as it's kept: the move, the fingerprint of the position it led to, which replaying the
@@ -317,17 +329,21 @@ impl Game {
     }
 }
 
-/// Makes a new game, with this size's komi.
+/// Makes a new game, with this size's komi. A rated one, which must be between two accounts, is
+/// made with both players' ratings before it.
 pub async fn create(
-    db: impl PgExecutor<'_>,
+    db: impl Acquire<'_, Database = Postgres>,
     black: i64,
     white: i64,
     size: i32,
     clock: Clock,
+    rated: bool,
 ) -> sqlx::Result<i64> {
-    sqlx::query_scalar(
-        "insert into game (black, white, size, komi, base_ms, increment_ms)
-         values ($1, $2, $3, $4, $5, $6) returning id",
+    let mut tx = db.begin().await?;
+    let game: i64 = sqlx::query_scalar(
+        "insert into game (black, white, size, komi, base_ms, increment_ms, rated)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         returning id",
     )
     .bind(black)
     .bind(white)
@@ -335,8 +351,20 @@ pub async fn create(
     .bind(komi(size))
     .bind(millis(clock.base))
     .bind(millis(clock.increment))
-    .fetch_one(db)
-    .await
+    .bind(rated)
+    .fetch_one(&mut *tx)
+    .await?;
+    if rated {
+        let point = ratings::GamePoint::of(size, clock);
+        let before = ratings::store::before(&mut tx, black, white, point).await?;
+        sqlx::query("update game set ratings = $2 where id = $1")
+            .bind(game)
+            .bind(sqlx::types::Json(before))
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(game)
 }
 
 /// How each of these games stands: None while it's being played, or how it ended.
@@ -368,6 +396,8 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         margin: Option<f64>,
         black_left_ms: Option<i32>,
         white_left_ms: Option<i32>,
+        rated: bool,
+        ratings: Option<sqlx::types::Json<GameRatings>>,
         black_id: i64,
         black_name: String,
         black_guest: bool,
@@ -378,6 +408,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     let row: Option<Row> = sqlx::query_as(
         "select game.size, game.komi, game.base_ms, game.increment_ms,
                 game.ended_by, game.winner, game.margin, game.black_left_ms, game.white_left_ms,
+                game.rated, game.ratings,
                 black.id as black_id, black.name as black_name, black.guest as black_guest,
                 white.id as white_id, white.name as white_name, white.guest as white_guest
          from game
@@ -440,18 +471,20 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
                 black: duration(black),
                 white: duration(white),
             }),
+        rated: row.rated,
+        ratings: row.ratings.map(|kept| kept.0),
     }))
 }
 
 /// Saves move `number` of a game, and when the move ended it, the game's result and its clocks
-/// as they stopped, together.
+/// as they stopped, together, rating it if it's rated. Answers a rated game's ratings.
 pub async fn record_move(
     db: &PgPool,
-    game: i64,
+    game: &Game,
     number: usize,
     saved: &SavedMove,
     ended: Option<(&GameResult, TimeLeft)>,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<Option<GameRatings>> {
     let (x, y) = match saved.chosen {
         Move::Place { x, y } => (Some(x), Some(y)),
         Move::Pass => (None, None),
@@ -461,7 +494,7 @@ pub async fn record_move(
         "insert into move (game, number, x, y, fingerprint, left_ms)
          values ($1, $2, $3, $4, $5, $6)",
     )
-    .bind(game)
+    .bind(game.id)
     .bind(i32::try_from(number).expect("a game has far fewer moves than i32::MAX"))
     .bind(x)
     .bind(y)
@@ -469,33 +502,53 @@ pub async fn record_move(
     .bind(millis(saved.left))
     .execute(&mut *tx)
     .await?;
-    if let Some((result, stopped)) = ended {
-        record_result(&mut *tx, game, result, stopped).await?;
-    }
-    tx.commit().await
+    let ratings = match ended {
+        Some((result, stopped)) => end(&mut tx, game, result, stopped).await?,
+        None => None,
+    };
+    tx.commit().await?;
+    Ok(ratings)
 }
 
-/// Ends a game with this result, its clocks stopped with this much left.
+/// Ends a game with this result, its clocks stopped with this much left, rating it if it's
+/// rated. Answers a rated game's ratings.
 pub async fn record_result(
-    db: impl PgExecutor<'_>,
-    game: i64,
+    db: &PgPool,
+    game: &Game,
     result: &GameResult,
     stopped: TimeLeft,
-) -> sqlx::Result<()> {
-    sqlx::query(
+) -> sqlx::Result<Option<GameRatings>> {
+    let mut tx = db.begin().await?;
+    let ratings = end(&mut tx, game, result, stopped).await?;
+    tx.commit().await?;
+    Ok(ratings)
+}
+
+/// Ends a game within a transaction, and rates it if it's rated and was played to an end. A game
+/// already ended is left as it was, and isn't rated again.
+async fn end(
+    tx: &mut PgConnection,
+    game: &Game,
+    result: &GameResult,
+    stopped: TimeLeft,
+) -> sqlx::Result<Option<GameRatings>> {
+    let ended = sqlx::query(
         "update game set ended = now(), ended_by = $2, winner = $3, margin = $4,
                          black_left_ms = $5, white_left_ms = $6
          where id = $1 and ended is null",
     )
-    .bind(game)
+    .bind(game.id)
     .bind(result.ended_by.as_str())
     .bind(result.winner.map(Side::as_str))
     .bind(result.margin)
     .bind(millis(stopped.black))
     .bind(millis(stopped.white))
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    Ok(())
+    if ended.rows_affected() == 0 || !game.rated || !result.ended_by.played_out() {
+        return Ok(None);
+    }
+    ratings::store::rate_game(tx, game, result).await.map(Some)
 }
 
 /// A duration as the database keeps it: whole milliseconds. A clock holds far fewer than

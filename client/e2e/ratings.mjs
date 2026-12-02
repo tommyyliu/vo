@@ -1,0 +1,127 @@
+// Ratings: a game found online between two accounts is rated, unless they ask for a casual one. A
+// guest's games, and a game by link, never are. A rated game shows each side's rating as it begins
+// and where it left them as it ends, and their profiles move with it.
+// The ladder shows only settled ratings: 30 rated games, written into the database and rated
+// again from scratch by `vo-server rerate`, settle two players, the stronger first.
+
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { DB, SITE, accountGame, api, check, clickBoard, done, guestGame, newPage, person, play, signUp } from "./lib.mjs";
+
+const profileOf = async (page, name) => JSON.parse((await api(page, "GET", `/players/${encodeURIComponent(name)}`)).text);
+/** A page's text with no-break spaces as plain ones. */
+const said = async (page, selector) => (await page.locator(selector).innerText()).replaceAll(" ", " ");
+
+// ---- A rated game ----
+{
+  const { black, white, blackName, whiteName } = await accountGame();
+  const heading = await said(black, "h1");
+  check(heading.includes(`${blackName} (you) 1500?`) && heading.includes(`${whiteName} 1500?`), `a rated game shows both ratings, new ones provisional: "${heading}"`);
+
+  await clickBoard(black, 0.5, 0.5);
+  await white.getByText("Your move").waitFor();
+  white.once("dialog", (dialog) => dialog.accept());
+  await white.getByRole("button", { name: "Resign" }).click();
+  await black.getByText(", up ").waitFor();
+  const winner = await said(black, ".moved >> nth=0");
+  const loser = await said(white, ".moved >> nth=1");
+  check(/^.+ \(you\): 1\d{3}\?, up \d+$/.test(winner), `where it left the winner: "${winner}"`);
+  check(/^.+ \(you\): 1\d{3}\?, down \d+$/.test(loser), `and the loser: "${loser}"`);
+
+  const won = await profileOf(black, blackName);
+  const at = (size) => won.ratings.find((r) => r.size === size).rating.rating;
+  check(at(9) > 1500 && at(13) > 1500 && at(19) > 1500, "the winner's profile rises at every size");
+  check(at(9) > at(13) && at(13) > at(19), "most at the size played, less the further from it");
+  check(won.ratings.every((r) => r.rating.provisional), "still provisional after one game");
+}
+
+// ---- A game with a guest ----
+{
+  const { black, white, blackName } = await guestGame();
+  check(!(await said(black, "h1")).includes("1500"), "a game between guests shows no ratings");
+  await clickBoard(black, 0.5, 0.5);
+  await white.getByText("Your move").waitFor();
+  white.once("dialog", (dialog) => dialog.accept());
+  await white.getByRole("button", { name: "Resign" }).click();
+  await black.getByText("won by resignation").waitFor();
+  check((await black.locator(".moved").count()) === 0 && (await profileOf(black, blackName)).ratings.length === 0, "nor moves any, and a guest has none");
+}
+
+// ---- Casual games ----
+{
+  /** Someone with a new account on the Play page, which offers them a rated game. */
+  const account = async (tab) => {
+    const page = await person(tab);
+    const name = await signUp(page);
+    await page.reload();
+    return { page, account: name };
+  };
+  const guest = await person("guest");
+  check(
+    (await guest.getByLabel("Rated", { exact: true }).isDisabled()) &&
+      (await guest.getByLabel("Casual", { exact: true }).isChecked()) &&
+      (await guest.getByText("Rated games are for players with an account.").isVisible()),
+    "a guest can't choose a rated game: Rated is disabled, Casual chosen, and the page says why",
+  );
+
+  // By link: casual, even between two accounts with Rated chosen.
+  const maker = await account("maker"), friend = await account("friend");
+  await maker.page.getByRole("button", { name: "Play a friend" }).click();
+  await maker.page.waitForURL(/\/c\/[0-9a-f]{12}$/);
+  await maker.page.getByText("A casual game, on a board 9 stones across.").waitFor();
+  await friend.page.goto(maker.page.url());
+  await friend.page.getByText("A casual game.", { exact: false }).waitFor();
+  await friend.page.getByRole("button", { name: "Accept" }).click();
+  await friend.page.waitForURL(/\/game\/\d+$/);
+  // Sides are drawn at random: the friend may have the first move.
+  await friend.page.getByText(/Your move|Waiting for/).waitFor();
+  check(!(await said(friend.page, "h1")).includes("1500"), "a link's game is casual, between accounts too");
+
+  // Online: two accounts both asking for a casual game meet, and it isn't rated.
+  const one = await account("one"), two = await account("two");
+  for (const { page } of [one, two]) await page.getByLabel("Casual", { exact: true }).check();
+  await play(one.page, 19);
+  await one.page.getByText("Looking for a casual size 19 game").waitFor();
+  await play(two.page, 19);
+  await two.page.waitForURL(/\/game\/\d+$/);
+  await one.page.waitForURL(two.page.url());
+  await two.page.getByText(/Your move|Waiting for/).waitFor();
+  check(!(await said(two.page, "h1")).includes("1500"), "nor does a casual game found online");
+  const rating19 = (await profileOf(two.page, two.account)).ratings.find((r) => r.size === 19).rating;
+  check(rating19.rating === 1500 && rating19.provisional, "and neither moves a rating");
+}
+
+// ---- The ladder ----
+{
+  const page = await newPage("ladder");
+  await page.goto(`${SITE}/`);
+  const strong = await signUp(page);
+  const other = await newPage("weak");
+  await other.goto(`${SITE}/`);
+  const weak = await signUp(other);
+  // 30 finished rated games at size 13: the first player wins 22 of them.
+  const quoted = (text) => `'${text.replaceAll("'", "''")}'`;
+  execFileSync("psql", ["-d", DB, "-qc", `
+    insert into game (black, white, size, komi, base_ms, increment_ms, rated, ended, ended_by, winner)
+    select s.id, w.id, 13, 0.04, 600000, 10000, true, now() - make_interval(mins => 60 - n), 'resignation',
+           case when n % 4 = 0 then 'W' else 'B' end
+    from player s, player w, generate_series(1, 30) as n
+    where s.name = ${quoted(strong)} and w.name = ${quoted(weak)}`]);
+  execFileSync(fileURLToPath(new URL("../../target/debug/vo-server", import.meta.url)), ["rerate"], {
+    env: { ...process.env, DATABASE_URL: `postgres://localhost/${DB}`, RUST_LOG: "warn" },
+  });
+  const settled = (await profileOf(page, strong)).ratings.find((r) => r.size === 13).rating;
+  check(!settled.provisional, `rerate rates the games, and 30 settle a rating (${Math.round(settled.rating)} ± ${Math.round(settled.deviation)})`);
+
+  await page.goto(`${SITE}/ladder`);
+  const rows = page.locator("tbody tr");
+  await rows.first().waitFor();
+  const names = await rows.evaluateAll((trs) => trs.map((tr) => tr.cells[1].innerText.trim()));
+  const [strongAt, weakAt] = [names.indexOf(strong), names.indexOf(weak)];
+  check(strongAt >= 0 && weakAt > strongAt, `the ladder lists settled players, the stronger first (${strongAt + 1}, ${weakAt + 1})`);
+  await page.getByLabel("9", { exact: true }).check();
+  await page.waitForURL(/size=9$/);
+  check(true, "and can rank at another size");
+}
+
+await done();

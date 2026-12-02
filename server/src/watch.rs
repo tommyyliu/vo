@@ -13,6 +13,7 @@ use ts_rs::TS;
 use crate::App;
 use crate::errors::{ApiResult, internal};
 use crate::games::{GameResult, Move, Side};
+use crate::ratings::GameRatings;
 use crate::wire::PlayerName;
 
 pub fn routes() -> Router<App> {
@@ -27,7 +28,8 @@ const LATELY_HOURS: i32 = 24;
 #[derive(Serialize, TS)]
 #[ts(export)]
 pub struct Watching {
-    /// The games being played, newest first.
+    /// The games being played: the strongest first, by their players' ratings, then the
+    /// newest unrated ones.
     pub live: Vec<WatchedGame>,
     /// The games finished lately, the latest first: those played to an end. Games called off, or
     /// interrupted by a restart, aren't among them; a deploy would otherwise fill the list.
@@ -48,6 +50,8 @@ pub struct WatchedGame {
     pub position: ShownPosition,
     /// The last move, if there's been one, for the page to mark.
     pub last: Option<Move>,
+    /// A rated game's ratings, as they stood when it began.
+    pub ratings: Option<GameRatings>,
 }
 
 /// A board as it stands, in the shape the rules door in the browser takes it
@@ -106,10 +110,18 @@ pub struct FinishedGame {
 
 async fn watch(State(app): State<App>) -> ApiResult<Json<Watching>> {
     let mut live = app.rooms.live().await;
-    live.sort_by_key(|game| std::cmp::Reverse(game.id));
+    live.sort_by(|a, b| strength(b).total_cmp(&strength(a)).then(b.id.cmp(&a.id)));
     live.truncate(SHOWN);
     let finished = finished_lately(&app.db).await.map_err(internal)?;
     Ok(Json(Watching { live, finished }))
+}
+
+/// How strong a game is, to put the strongest first: its players' average rating, or nothing
+/// for an unrated one.
+fn strength(game: &WatchedGame) -> f64 {
+    game.ratings.map_or(f64::NEG_INFINITY, |ratings| {
+        (ratings.black.before.rating + ratings.white.before.rating) / 2.0
+    })
 }
 
 /// The games played to an end in the last `LATELY_HOURS`, the latest first.

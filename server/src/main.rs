@@ -2,10 +2,12 @@ mod auth;
 mod challenges;
 mod errors;
 mod games;
+mod ladder;
 mod lobby;
 mod names;
 mod players;
 mod random;
+mod ratings;
 mod rooms;
 mod sockets;
 mod watch;
@@ -51,9 +53,23 @@ async fn main() {
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL is not set");
     let db = PgPool::connect(&url).await.unwrap();
     sqlx::migrate!().run(&db).await.unwrap();
+    // `vo-server rerate` rates every rated game again and stops, without touching games being
+    // played: for the end-to-end tests, which make rated games straight in the database.
+    if std::env::args().nth(1).as_deref() == Some("rerate") {
+        let rated = ratings::store::rerate(&db).await.unwrap();
+        tracing::info!(rated, "rated every game again");
+        return;
+    }
     let interrupted = games::interrupt_unfinished(&db).await.unwrap();
     if interrupted > 0 {
         tracing::info!(interrupted, "ended unfinished games as interrupted");
+    }
+    // After a change to the rating model, every rated game is rated again before anyone can
+    // play: a rated game can't be made or end while a player's belief is in the old model. Every
+    // game has ended by now and none can start, so none ends partway through.
+    if ratings::store::outdated(&db).await.unwrap() {
+        let rated = ratings::store::rerate(&db).await.unwrap();
+        tracing::info!(rated, "the rating model changed: rated every game again");
     }
     let app = App {
         db,
@@ -72,7 +88,8 @@ async fn main() {
                 .merge(challenges::routes())
                 .merge(games::routes())
                 .merge(players::routes())
-                .merge(watch::routes()),
+                .merge(watch::routes())
+                .merge(ladder::routes()),
         )
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))

@@ -2,7 +2,8 @@
 //! whose makers are waiting on them. The design is the doc "Finding a game: the clean flow".
 //!
 //! Play online is automatch. A search pairs with the oldest search that fits it, on the same size
-//! of board and not asking for the same side, or waits until one does. Nobody else sees it: a page
+//! of board, not asking for the same side, and asking for the same kind of game, rated or casual
+//! (only an account may ask for rated); or it waits until one does. Nobody else sees it: a page
 //! is told only about its own search.
 //!
 //! You wait on the page that shows you're waiting. A search lives in memory, tied to the
@@ -87,6 +88,8 @@ enum PlayStatus {
 struct Search {
     size: i32,
     color: ColorChoice,
+    /// Whether it asks for a rated game.
+    rated: bool,
     since: Instant,
 }
 
@@ -115,6 +118,8 @@ enum Decision {
         size: i32,
         /// The side the waiter takes. Either, when neither of them minded.
         waiter_plays: ColorChoice,
+        /// Whether both asked for a rated game, which only accounts can.
+        rated: bool,
     },
 }
 
@@ -222,9 +227,10 @@ impl Lobby {
                 taker,
                 size,
                 waiter_plays,
+                rated,
             } => {
                 let (waiter_id, taker_id) = (lobby.player_at(waiter)?, lobby.player_at(taker)?);
-                let game = start_game(app, waiter_id, taker_id, size, waiter_plays).await?;
+                let game = start_game(app, waiter_id, taker_id, size, waiter_plays, rated).await?;
                 lobby.record_pairing(waiter, taker, game);
                 Ok(())
             }
@@ -277,6 +283,7 @@ async fn start_game(
     taker: i64,
     size: i32,
     waiter_plays: ColorChoice,
+    rated: bool,
 ) -> Result<i64, LobbyRefusal> {
     let not_saved = |error: &dyn std::fmt::Display| {
         tracing::error!(%error, "couldn't start a game");
@@ -286,7 +293,7 @@ async fn start_game(
         Side::B => (waiter, taker),
         Side::W => (taker, waiter),
     };
-    let game = games::create(&app.db, black, white, size, Clock::STANDARD)
+    let game = games::create(&app.db, black, white, size, Clock::STANDARD, rated)
         .await
         .map_err(|error| not_saved(&error))?;
     rooms::keep_time(app, game).await;
@@ -331,25 +338,34 @@ impl Waiting {
             return Ok(Decision::Done);
         }
         match message {
-            FromPlay::Search { size, color } => {
+            FromPlay::Search { size, color, rated } => {
                 if !games::SIZES.contains(&size) {
                     return Err(LobbyRefusal::BadSize);
                 }
-                let player = self.player_at(me)?;
-                if let Some((waiter, asked)) = self.oldest_fitting(size, color, player) {
+                let player = self.play[me]
+                    .player
+                    .as_ref()
+                    .ok_or(LobbyRefusal::NotSignedIn)?;
+                if rated && !player.may_play_rated() {
+                    return Err(LobbyRefusal::RatedNeedsAccount);
+                }
+                let search = Search {
+                    size,
+                    color,
+                    rated,
+                    since: Instant::now(),
+                };
+                if let Some((waiter, theirs)) = self.oldest_fitting(me, &search) {
                     return Ok(Decision::Pair {
                         waiter,
                         taker: me,
                         size,
-                        waiter_plays: waiters_side(asked, color),
+                        waiter_plays: waiters_side(theirs.color, color),
+                        rated,
                     });
                 }
                 // Nobody to play: this page waits, its search replacing any it had.
-                self.play[me].status = PlayStatus::Searching(Search {
-                    size,
-                    color,
-                    since: Instant::now(),
-                });
+                self.play[me].status = PlayStatus::Searching(search);
                 self.tell(me);
                 Ok(Decision::Done)
             }
@@ -361,26 +377,23 @@ impl Waiting {
         }
     }
 
-    /// The page with the oldest search that fits this one, from anyone but `player`, and the
-    /// side that search asked for.
-    fn oldest_fitting(
-        &self,
-        size: i32,
-        color: ColorChoice,
-        player: i64,
-    ) -> Option<(usize, ColorChoice)> {
+    /// The page with the oldest search that fits the one page `me` makes, from anyone but its own
+    /// player, and that search.
+    fn oldest_fitting(&self, me: usize, mine: &Search) -> Option<(usize, &Search)> {
+        let player = self.play[me].player.as_ref()?;
         self.play
             .iter()
             .enumerate()
-            .filter(|&(other, _)| self.player_at(other).is_ok_and(|id| id != player))
             .filter_map(|(other, play)| {
-                let search = play
-                    .search()
-                    .filter(|search| search.size == size && search.color.fits(color))?;
-                Some((other, search))
+                let theirs = play.search()?;
+                let them = play.player.as_ref()?;
+                let fits = them.id != player.id
+                    && theirs.size == mine.size
+                    && theirs.color.fits(mine.color)
+                    && theirs.rated == mine.rated;
+                fits.then_some((other, theirs))
             })
-            .min_by_key(|&(_, search)| search.since)
-            .map(|(other, search)| (other, search.color))
+            .min_by_key(|&(_, theirs)| theirs.since)
     }
 
     /// Two pages have been paired into a game: both are done searching, both are told, and the
@@ -410,6 +423,7 @@ impl Waiting {
         let yours = page.search().map(|search| Searching {
             size: search.size,
             color: search.color,
+            rated: search.rated,
             waited: search.since.elapsed().as_secs_f64(),
         });
         page.connection.send(&ToPlay::Lobby { yours });
@@ -525,18 +539,55 @@ mod tests {
         Page { id, sent }
     }
 
+    /// Someone with an account, on the Play page.
+    fn arrive_account(lobby: &mut Waiting, tab: &str, player: i64) -> Page {
+        let (connection, sent) = test_connection();
+        let id = connection.id;
+        let account = Player {
+            id: player,
+            name: format!("account{player}"),
+            guest: false,
+        };
+        lobby.arrive(connection, Some(tab.to_owned()), Some(account));
+        Page { id, sent }
+    }
+
+    /// A search for a rated game, or a casual one, from someone who doesn't mind their side.
+    fn search_kind(
+        lobby: &mut Waiting,
+        page: &Page,
+        rated: bool,
+    ) -> Result<Decision, LobbyRefusal> {
+        lobby.handle_message(
+            page.id,
+            FromPlay::Search {
+                size: 9,
+                color: ColorChoice::Random,
+                rated,
+            },
+        )
+    }
+
     /// A search from someone who doesn't mind which side they play.
     fn search(lobby: &mut Waiting, page: &Page, size: i32) -> Result<Decision, LobbyRefusal> {
         search_as(lobby, page, size, ColorChoice::Random)
     }
 
+    /// A guest's search, which is for a casual game: only an account may ask for a rated one.
     fn search_as(
         lobby: &mut Waiting,
         page: &Page,
         size: i32,
         color: ColorChoice,
     ) -> Result<Decision, LobbyRefusal> {
-        lobby.handle_message(page.id, FromPlay::Search { size, color })
+        lobby.handle_message(
+            page.id,
+            FromPlay::Search {
+                size,
+                color,
+                rated: false,
+            },
+        )
     }
 
     fn index(lobby: &Waiting, page: &Page) -> usize {
@@ -569,6 +620,7 @@ mod tests {
             taker: index(&lobby, &dee),
             size: 9,
             waiter_plays: ColorChoice::Random,
+            rated: false,
         };
         assert_eq!(search(&mut lobby, &dee, 9), Ok(expected));
     }
@@ -593,6 +645,7 @@ mod tests {
             taker: index(&lobby, &cal),
             size: 9,
             waiter_plays: black,
+            rated: false,
         };
         let cal_white = search_as(&mut lobby, &cal, 9, ColorChoice::W);
         assert_eq!(cal_white, Ok(white_meets_ann));
@@ -602,6 +655,7 @@ mod tests {
             taker: index(&lobby, &dee),
             size: 9,
             waiter_plays: black,
+            rated: false,
         };
         assert_eq!(search(&mut lobby, &dee, 9), Ok(either_meets_ben));
     }
@@ -725,5 +779,61 @@ mod tests {
         // Neither is there to pair with.
         assert_eq!(search(&mut lobby, &cal, 9), Ok(Decision::Done));
         assert_eq!(search(&mut lobby, &dee, 13), Ok(Decision::Done));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn accounts_asking_for_rated_and_casual_games_wait_apart() {
+        let mut lobby = Waiting::default();
+        let (ann, ben) = (
+            arrive_account(&mut lobby, "a", 1),
+            arrive_account(&mut lobby, "b", 2),
+        );
+        assert_eq!(search_kind(&mut lobby, &ann, true), Ok(Decision::Done));
+        a_moment().await;
+        assert_eq!(
+            search_kind(&mut lobby, &ben, false),
+            Ok(Decision::Done),
+            "Ben waits too"
+        );
+
+        let cal = arrive_account(&mut lobby, "c", 3);
+        let casual = Decision::Pair {
+            waiter: index(&lobby, &ben),
+            taker: index(&lobby, &cal),
+            size: 9,
+            waiter_plays: ColorChoice::Random,
+            rated: false,
+        };
+        assert_eq!(
+            search_kind(&mut lobby, &cal, false),
+            Ok(casual),
+            "casual meets casual"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guest_plays_only_casual_games_and_never_meets_a_rated_search() {
+        let mut lobby = Waiting::default();
+        let guest = arrive(&mut lobby, "g", Some(7));
+        assert_eq!(
+            search_kind(&mut lobby, &guest, true),
+            Err(LobbyRefusal::RatedNeedsAccount)
+        );
+
+        let ann = arrive_account(&mut lobby, "a", 1);
+        assert_eq!(search_kind(&mut lobby, &ann, true), Ok(Decision::Done));
+        a_moment().await;
+        assert_eq!(
+            search_kind(&mut lobby, &guest, false),
+            Ok(Decision::Done),
+            "the guest waits, not paired with Ann's rated search"
+        );
+
+        let ben = arrive_account(&mut lobby, "b", 2);
+        let paired = search_kind(&mut lobby, &ben, false);
+        assert!(
+            matches!(paired, Ok(Decision::Pair { waiter, rated: false, .. }) if waiter == index(&lobby, &guest)),
+            "a casual search from an account meets the guest's: {paired:?}"
+        );
     }
 }

@@ -70,6 +70,12 @@ pub struct Player {
 }
 
 impl Player {
+    /// Whether they may ask for a rated game: only an account may. A rated game is only ever
+    /// between two accounts that both chose one, so a guest's games are all casual.
+    pub fn may_play_rated(&self) -> bool {
+        !self.guest
+    }
+
     /// The player as others see them.
     pub fn shown(&self) -> PlayerName {
         PlayerName {

@@ -36,8 +36,8 @@ await black.getByText("won by resignation").waitFor();
 // And a game between the same two that was called off, and one a restart interrupted.
 const quoted = (text) => `'${text.replaceAll("'", "''")}'`;
 execFileSync("psql", ["-d", DB, "-qc", `
-  insert into game (black, white, size, komi, base_ms, increment_ms, ended, ended_by)
-  select b.id, w.id, 9, 0.09, 600000, 10000, now(), ended_by
+  insert into game (black, white, size, komi, base_ms, increment_ms, rated, ended, ended_by)
+  select b.id, w.id, 9, 0.09, 600000, 10000, false, now(), ended_by
   from player b, player w, unnest(array['aborted', 'interrupted']) as ended_by
   where b.name = ${quoted(blackName)} and w.name = ${quoted(whiteName)}`]);
 await watcher.goto(`${SITE}/watch`);

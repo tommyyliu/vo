@@ -48,6 +48,7 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
     clocks: CLOCKS,
     presence: BOTH_HERE,
     rematch: null,
+    ratings: null,
     ...more,
   };
 }
@@ -160,7 +161,7 @@ describe("LiveGame", () => {
     const t = gameFor();
     t.open();
     t.hear(gameMessage([]));
-    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "W", margin: null }, clocks: CLOCKS });
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "W", margin: null }, clocks: CLOCKS, ratings: null });
     expect(t.game.result?.winner).toBe("W");
     expect(t.game.myMove).toBe(false);
   });
@@ -190,5 +191,17 @@ describe("LiveGame", () => {
     watching.hear(gameMessage([], { you: null }));
     watching.hear({ type: "rematch", rematch: started });
     expect(watching.started).toEqual([]);
+  });
+
+  it("keeps a rated game's ratings, before it and then after", () => {
+    const at = (rating: number) => ({ rating, deviation: 200, provisional: true });
+    const before = { black: { before: at(1500), after: null }, white: { before: at(1500), after: null } };
+    const after = { black: { before: at(1500), after: at(1662) }, white: { before: at(1500), after: at(1338) } };
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([], { ratings: before }));
+    expect(t.game.ratings).toEqual(before);
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: after });
+    expect(t.game.ratings).toEqual(after);
   });
 });

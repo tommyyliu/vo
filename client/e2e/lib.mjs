@@ -145,6 +145,14 @@ export async function host(page, link) {
   await page.getByText("Waiting for your friend").waitFor();
 }
 
+/** Signs a page's browser up as a new account, with a name of its own, and answers the name. */
+export async function signUp(page) {
+  const name = `p${Date.now() % 1e9}${Math.floor(Math.random() * 1000)}`;
+  const answer = await api(page, "POST", "/signup", { name, email: `${name}@example.com`, password: "a long password" });
+  if (answer.status !== 201) throw new Error(`couldn't sign up ${name}: ${answer.text}`);
+  return name;
+}
+
 /** A game by link between two new guests, Black's maker, with both on the game's page and Black to move. */
 export async function guestGame() {
   const black = await newPage("black"), white = await newPage("white");
@@ -158,6 +166,24 @@ export async function guestGame() {
   await white.goto(`${SITE}/game/${game}`);
   await black.getByText("Your move").waitFor();
   return { black, white, game, blackName, whiteName };
+}
+
+/**
+ * A rated game between two new accounts, found online on size 9, with both on the game's page and
+ * Black to move.
+ */
+export async function accountGame() {
+  const black = await person("black"), white = await person("white");
+  const blackName = await signUp(black), whiteName = await signUp(white);
+  // Reloaded, so each Play page knows it's an account's and offers a rated game, its default.
+  await black.reload();
+  await white.reload();
+  await lookFor(black, 9, "Black");
+  await play(white, 9, "White");
+  await white.waitForURL(/\/game\/\d+$/);
+  await black.waitForURL(white.url());
+  await black.getByText("Your move").waitFor();
+  return { black, white, blackName, whiteName };
 }
 
 /** Asks ./run.mjs to restart the server, and waits until it's back up. */
