@@ -39,7 +39,7 @@ pub const COMPARISON_EPSILON: f64 = 1.0e-10;
 #[inline]
 #[must_use]
 pub fn length(dx: f64, dy: f64) -> f64 {
-    dx.mul_add(dx, dy * dy).sqrt()
+    (dx * dx + dy * dy).sqrt()
 }
 
 /// Whether `length(dx, dy) < threshold`, without the root on almost every call.
@@ -54,7 +54,7 @@ pub fn length_below(dx: f64, dy: f64, threshold: f64) -> bool {
     // to spare. Below this range the relative margin stops being meaningful.
     const SLACK: f64 = 4.0 * f64::EPSILON;
     const SMALLEST_THRESHOLD: f64 = 1e-140;
-    let square = dx.mul_add(dx, dy * dy);
+    let square = dx * dx + dy * dy;
     if threshold >= SMALLEST_THRESHOLD {
         let limit = threshold * threshold;
         if square > limit * (1.0 + SLACK) {
@@ -194,10 +194,8 @@ pub(crate) fn strictly_closer(
         lower: (threshold_interval.lower - candidate_interval.upper).next_down(),
         upper: (threshold_interval.upper - candidate_interval.lower).next_up(),
     };
-    let candidate_squared =
-        (origin.x - candidate.x).mul_add(origin.x - candidate.x, (origin.y - candidate.y).powi(2));
-    let threshold_squared =
-        (origin.x - threshold.x).mul_add(origin.x - threshold.x, (origin.y - threshold.y).powi(2));
+    let candidate_squared = (origin.x - candidate.x).powi(2) + (origin.y - candidate.y).powi(2);
+    let threshold_squared = (origin.x - threshold.x).powi(2) + (origin.y - threshold.y).powi(2);
     let signed_margin = threshold_squared - candidate_squared;
     let error_bound = (signed_margin - margin_interval.lower)
         .abs()

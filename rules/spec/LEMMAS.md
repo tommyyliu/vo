@@ -550,8 +550,9 @@ for a variant with per-stone radii.
 
 Notation: `n` is the stone count, `|x|` is Euclidean length, and `u = 2^-53` is unit
 roundoff. A rounded operation returns `x(1 + t)` with `|t| <= u`, absent overflow and
-underflow, and `FMA(a, b, c)` rounds `ab + c` once. Rounding is monotone: `x <= y`
-implies `rnd(x) <= rnd(y)`.
+underflow. Rounding is monotone: `x <= y` implies `rnd(x) <= rnd(y)`. The engine uses
+no fused multiply-add, which WebAssembly emulates in software: each product and sum
+rounds on its own.
 
 ### E4. Voronoi cutoff
 
@@ -663,7 +664,7 @@ immaterial. The stone buckets return the same answer as the full scan for the sa
 **Proof.** `validate` checks the radius, and each stone and each pair of stones on their
 own, so a subset of a valid list passes and only `p` needs checking. `contains` requires
 `p` finite and applies the same inset expressions. For each earlier stone it requires the
-computed `q = FMA(dx, dx, dy^2) >= rnd(m^2)` with `m = 2r - e`, and `validate` tests
+computed `q = rnd(rnd(dx^2) + rnd(dy^2)) >= rnd(m^2)` with `m = 2r - e`, and `validate` tests
 `rnd(sqrt(q)) < m` on the same `q`. Rounding is monotone, and `rnd(sqrt(rnd(m^2))) = m` for
 binary64 without overflow or underflow, so `rnd(sqrt(q)) >= m` and no issue is raised. QED
 

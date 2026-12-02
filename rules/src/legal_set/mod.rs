@@ -38,7 +38,7 @@ fn clear_of_stones(
         }
         let dx = x - stone.x;
         let dy = y - stone.y;
-        dx.mul_add(dx, dy * dy) >= minimum_squared
+        dx * dx + dy * dy >= minimum_squared
     })
 }
 

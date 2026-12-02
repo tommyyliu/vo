@@ -182,7 +182,7 @@ fn nearest_from(position: &Position, point: Point, known_vertices: Option<&[Poin
         .map(|candidate| {
             let dx = candidate.x - point.x;
             let dy = candidate.y - point.y;
-            total_order_key(dx.mul_add(dx, dy * dy))
+            total_order_key(dx * dx + dy * dy)
         })
         .collect();
     let mut best = None;

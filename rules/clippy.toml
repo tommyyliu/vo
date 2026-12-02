@@ -1,0 +1,5 @@
+# WebAssembly has no fused multiply-add, so `mul_add` there is a software routine computing the
+# exact result bit by bit: it took 41% of a move's time in the browser. Write `a * b + c`.
+disallowed-methods = [
+    { path = "f64::mul_add", reason = "emulated in software in WebAssembly, and slow there: write a * b + c" },
+]

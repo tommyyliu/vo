@@ -177,7 +177,7 @@ pub(super) fn clear_of_stones_pruned(
             let stone = &stones[index];
             let dx = x - stone.x;
             let dy = y - stone.y;
-            if dx.mul_add(dx, dy * dy) < minimum_squared {
+            if dx * dx + dy * dy < minimum_squared {
                 return false;
             }
         }

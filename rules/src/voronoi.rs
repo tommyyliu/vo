@@ -81,7 +81,7 @@ struct Constraint {
 }
 
 fn distance_squared(a: Point, b: Point) -> f64 {
-    (a.x - b.x).mul_add(a.x - b.x, (a.y - b.y) * (a.y - b.y))
+    (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
 }
 
 /// A polygon vertex and the constraint that produced the edge leaving it.
@@ -174,7 +174,7 @@ fn normalize_polygon(points: &mut Vec<Vertex>, scratch: &mut Scratch) {
             let aby = b.point.y - a.y;
             let bcx = c.x - b.point.x;
             let bcy = c.y - b.point.y;
-            let cross = abx.mul_add(bcy, -aby * bcx);
+            let cross = abx * bcy - aby * bcx;
             // Each length is at most its two components' sum, so most vertices
             // are ruled out here and never pay for the two roots: [E14].
             let longest = abx.abs() + aby.abs() + bcx.abs() + bcy.abs();
@@ -237,10 +237,7 @@ fn clip_half_plane(
     let sides = &mut scratch.sides;
     sides.clear();
     sides.extend(polygon.iter().map(|vertex| {
-        constraint
-            .nx
-            .mul_add(vertex.point.x, constraint.ny * vertex.point.y)
-            - constraint.offset
+        constraint.nx * vertex.point.x + constraint.ny * vertex.point.y - constraint.offset
     }));
     if normalized
         && sides
@@ -312,7 +309,7 @@ fn polygon_area(polygon: &[Point]) -> f64 {
     for index in 0..polygon.len() {
         let a = polygon[index];
         let b = polygon[next_index(index, polygon.len())];
-        twice_area += a.x.mul_add(b.y, -b.x * a.y);
+        twice_area += a.x * b.y - b.x * a.y;
     }
     twice_area.abs() / 2.0
 }
@@ -355,7 +352,7 @@ fn bisector_constraint(position: &Position, stone: usize, other: usize) -> Const
     Constraint {
         nx,
         ny,
-        offset: nx.mul_add((a.x + b.x) / 2.0, ny * (a.y + b.y) / 2.0),
+        offset: nx * (a.x + b.x) / 2.0 + ny * (a.y + b.y) / 2.0,
         source: EdgeSource::Bisector { stone, other },
     }
 }
@@ -366,7 +363,7 @@ fn residual(constraint: Constraint, point: Point) -> f64 {
     if length == 0.0 {
         return f64::INFINITY;
     }
-    (constraint.nx.mul_add(point.x, constraint.ny * point.y) - constraint.offset).abs() / length
+    (constraint.nx * point.x + constraint.ny * point.y - constraint.offset).abs() / length
 }
 
 /// The reverse lookup `compute` used before edge provenance was recorded at
@@ -549,7 +546,7 @@ fn compute_cell(position: &Position, stone: usize, near: f64, buffers: &mut Cell
         // high, which would stop a clip early and leave the cell wrong.
         // Erring the other way costs a no-op clip.
         let stop = *stop_for_polygon.get_or_insert_with(|| {
-            2.0f64.mul_add(circumradius(&polygon, site), numeric::COORDINATE_EPSILON)
+            2.0 * circumradius(&polygon, site) + numeric::COORDINATE_EPSILON
         });
         if distance > stop {
             stopping_at = Some(stop);
@@ -567,9 +564,9 @@ fn compute_cell(position: &Position, stone: usize, near: f64, buffers: &mut Cell
     let reach = if polygon.is_empty() {
         f64::INFINITY
     } else {
-        let stop = stopping_at.or(stop_for_polygon).unwrap_or_else(|| {
-            2.0f64.mul_add(circumradius(&polygon, site), numeric::COORDINATE_EPSILON)
-        });
+        let stop = stopping_at
+            .or(stop_for_polygon)
+            .unwrap_or_else(|| 2.0 * circumradius(&polygon, site) + numeric::COORDINATE_EPSILON);
         stop.max(last_clip)
     };
     normalize_polygon(&mut polygon, scratch);

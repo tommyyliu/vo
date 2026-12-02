@@ -61,7 +61,7 @@ fn admissible(
 fn wall_candidates(radius: f64, stone: Stone, emit: &mut impl FnMut(f64, f64)) {
     let diameter = 2.0 * radius;
     for x in [radius, 1.0 - radius] {
-        let discriminant = diameter.mul_add(diameter, -(x - stone.x).powi(2));
+        let discriminant = diameter * diameter - (x - stone.x).powi(2);
         if discriminant >= -numeric::COORDINATE_EPSILON {
             let offset = discriminant.max(0.0).sqrt();
             emit(x, stone.y + offset);
@@ -69,7 +69,7 @@ fn wall_candidates(radius: f64, stone: Stone, emit: &mut impl FnMut(f64, f64)) {
         }
     }
     for y in [radius, 1.0 - radius] {
-        let discriminant = diameter.mul_add(diameter, -(y - stone.y).powi(2));
+        let discriminant = diameter * diameter - (y - stone.y).powi(2);
         if discriminant >= -numeric::COORDINATE_EPSILON {
             let offset = discriminant.max(0.0).sqrt();
             emit(stone.x + offset, y);
@@ -90,7 +90,7 @@ fn pair_candidates(radius: f64, first: Stone, second: Stone, emit: &mut impl FnM
         return;
     }
     let along = separation / 2.0;
-    let height_squared = diameter.mul_add(diameter, -along * along);
+    let height_squared = diameter * diameter - along * along;
     if height_squared < -numeric::COORDINATE_EPSILON {
         return;
     }
@@ -234,7 +234,7 @@ fn extend(
             pending.next();
         }
         let (dx, dy) = (point.x - stone.x, point.y - stone.y);
-        if dx.mul_add(dx, dy * dy) >= minimum_squared {
+        if dx * dx + dy * dy >= minimum_squared {
             insert(&mut result, section, point, parent.keys[index]);
         }
     }

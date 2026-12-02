@@ -287,7 +287,7 @@ fn exhaustive_nearest(position: &Position, point: Point, known: &[Point]) -> (bo
         }
         let dx = candidate.x - point.x;
         let dy = candidate.y - point.y;
-        let squared = dx.mul_add(dx, dy * dy);
+        let squared = dx * dx + dy * dy;
         if best.is_none_or(|(best_squared, _)| squared < best_squared) {
             best = Some((squared, candidate));
         }
