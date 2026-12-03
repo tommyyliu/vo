@@ -82,13 +82,15 @@
 		background: none;
 	}
 
-	/* The stone, drawn inside a knob of a fixed size. */
+	/* The stone, drawn inside a knob of a fixed size. iOS gives every knob a drop shadow of its own
+	   (WebKit's html.css), which outlined the knob's square around the stone. */
 	input::-webkit-slider-thumb {
 		width: var(--knob);
 		height: var(--knob);
 		margin-top: calc(1px - var(--knob) / 2);
 		border: 0;
 		background: radial-gradient(circle, var(--ink) calc(var(--stone) / 2 - 0.5px), transparent calc(var(--stone) / 2));
+		box-shadow: none;
 		appearance: none;
 	}
 
