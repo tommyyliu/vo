@@ -2,6 +2,8 @@
 //! each size, the games they're playing now, and their finished games, newest first, a page at a
 //! time.
 
+use std::collections::BTreeMap;
+
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -11,7 +13,7 @@ use ts_rs::TS;
 
 use crate::App;
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::games::{EndedBy, GameResult, SIZES, Side};
+use crate::games::{EndedBy, GameResult, Side};
 use crate::ratings::{Estimate, store};
 use crate::wire::PlayerName;
 
@@ -30,7 +32,7 @@ pub struct Profile {
     /// When they first played, or signed up: milliseconds since 1970.
     #[ts(type = "number")]
     pub joined: i64,
-    /// An account's rating at each size games are played at, smallest first. A guest has none.
+    /// An account's rating at each of the ladder's sizes, smallest first. A guest has none.
     pub ratings: Vec<SizeRating>,
     /// Their wins, losses and ties at each size they've finished a game at, smallest first.
     pub record: Vec<SizeRecord>,
@@ -223,21 +225,16 @@ async fn record_of(db: &PgPool, player: i64) -> sqlx::Result<Vec<SizeRecord>> {
 }
 
 /// The record that games ending each way make: `(size, side played, how it ended, winner, how
-/// many games)`. A size with no game won, lost or tied isn't in it.
+/// many games)`, smallest size first. A size with no game won, lost or tied isn't in it.
 fn tally(counts: impl Iterator<Item = (i32, Side, EndedBy, Option<Side>, u32)>) -> Vec<SizeRecord> {
-    let mut record: Vec<SizeRecord> = SIZES
-        .iter()
-        .map(|&size| SizeRecord {
+    let mut record: BTreeMap<i32, SizeRecord> = BTreeMap::new();
+    for (size, side, ended_by, winner, count) in counts {
+        let at = record.entry(size).or_insert(SizeRecord {
             size,
             won: 0,
             lost: 0,
             tied: 0,
-        })
-        .collect();
-    for (size, side, ended_by, winner, count) in counts {
-        let Some(at) = record.iter_mut().find(|r| r.size == size) else {
-            continue;
-        };
+        });
         match (ended_by, winner) {
             (EndedBy::Interrupted | EndedBy::Aborted, _) => {}
             (_, Some(winner)) if winner == side => at.won += count,
@@ -245,8 +242,10 @@ fn tally(counts: impl Iterator<Item = (i32, Side, EndedBy, Option<Side>, u32)>) 
             (_, None) => at.tied += count,
         }
     }
-    record.retain(|r| r.won + r.lost + r.tied > 0);
     record
+        .into_values()
+        .filter(|r| r.won + r.lost + r.tied > 0)
+        .collect()
 }
 
 #[cfg(test)]
@@ -262,8 +261,9 @@ mod tests {
                 (9, B, Passes, Some(B), 3),
                 (9, W, Resignation, Some(B), 2),
                 (9, W, Time, Some(W), 1),
-                (9, B, Passes, None, 1),
                 (19, W, Passes, Some(B), 4),
+                (9, B, Passes, None, 1),
+                (11, B, Time, Some(B), 2),
             ]
             .into_iter(),
         );
@@ -275,6 +275,12 @@ mod tests {
                     won: 4,
                     lost: 2,
                     tied: 1
+                },
+                SizeRecord {
+                    size: 11,
+                    won: 2,
+                    lost: 0,
+                    tied: 0
                 },
                 SizeRecord {
                     size: 19,

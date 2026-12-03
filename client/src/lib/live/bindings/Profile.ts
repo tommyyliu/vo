@@ -10,7 +10,7 @@ export type Profile = { player: PlayerName,
  */
 joined: number, 
 /**
- * An account's rating at each size games are played at, smallest first. A guest has none.
+ * An account's rating at each of the ladder's sizes, smallest first. A guest has none.
  */
 ratings: Array<SizeRating>, 
 /**

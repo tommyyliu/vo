@@ -121,7 +121,7 @@ async function toMove(page) {
   await oz.context().close();
 }
 
-// ---- A board that isn't one is refused ----
+// ---- A board bigger than any game can have is refused ----
 {
   const quin = await person("quin");
   await quin.evaluate(() => fetch("/api/guest", { method: "POST" }));
@@ -129,7 +129,7 @@ async function toMove(page) {
     () =>
       new Promise((resolve) => {
         const raw = new WebSocket(`ws://${location.host}/ws/lobby`);
-        raw.onopen = () => raw.send(JSON.stringify({ type: "search", size: 10, color: "random", rated: true }));
+        raw.onopen = () => raw.send(JSON.stringify({ type: "search", size: 20, color: "random", rated: false }));
         raw.onmessage = (event) => {
           const answer = JSON.parse(event.data);
           if (answer.type === "refused") resolve(answer.reason);
@@ -138,7 +138,7 @@ async function toMove(page) {
         setTimeout(() => resolve("no answer"), 5000);
       }),
   );
-  check(refused === "badSize", `a board of 10 is refused (${refused})`);
+  check(refused === "badSize", `a board of 20 is refused (${refused})`);
 }
 
 // ---- A paired tab whose news is slow is sent its game when it next asks ----

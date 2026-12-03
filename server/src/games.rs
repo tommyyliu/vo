@@ -2,6 +2,7 @@
 //! order, and a result once the game ends; and a finished game's record, for reviewing it.
 //! Nothing here referees; `rooms` does, with the rules.
 
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use axum::extract::{Path, State};
@@ -55,8 +56,13 @@ async fn record(State(db): State<PgPool>, Path(id): Path<i64>) -> ApiResult<Json
     }))
 }
 
-/// The board sizes a game can have: stones across the board.
-pub const SIZES: [i32; 3] = [9, 13, 19];
+/// The board sizes a game can have: stones across the board. Any whole size from 9 to 19, the
+/// sizes the rating model was made for (ratings/MODEL.md).
+pub const SIZES: RangeInclusive<i32> = 9..=19;
+
+/// The sizes ratings are kept at and ranked at, on the ladder and on profiles. A game at any size
+/// moves a player's ratings at all of them (ratings/MODEL.md).
+pub const LADDER_SIZES: [i32; 3] = [9, 13, 19];
 
 /// The stone radius on a board `size` stones across. The rules measure in a unit square.
 pub fn radius(size: i32) -> f64 {
@@ -606,11 +612,11 @@ pub async fn interrupt_unfinished(db: &PgPool) -> sqlx::Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SIZES, komi};
+    use super::komi;
 
     #[test]
     fn komi_is_a_whole_percent_of_the_board() {
-        let komis: Vec<f64> = SIZES.iter().map(|&size| komi(size)).collect();
-        assert_eq!(komis, [0.09, 0.04, 0.02]);
+        let komis: Vec<f64> = [9, 11, 13, 19].into_iter().map(komi).collect();
+        assert_eq!(komis, [0.09, 0.06, 0.04, 0.02]);
     }
 }

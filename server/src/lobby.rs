@@ -695,7 +695,30 @@ mod tests {
             search(&mut lobby, &nobody, 9),
             Err(LobbyRefusal::NotSignedIn)
         );
-        assert_eq!(search(&mut lobby, &ann, 10), Err(LobbyRefusal::BadSize));
+        assert_eq!(search(&mut lobby, &ann, 8), Err(LobbyRefusal::BadSize));
+        assert_eq!(search(&mut lobby, &ann, 20), Err(LobbyRefusal::BadSize));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn any_size_between_pairs_only_with_its_own() {
+        let mut lobby = Waiting::default();
+        let (ann, ben, cal) = (
+            arrive(&mut lobby, "a", Some(1)),
+            arrive(&mut lobby, "b", Some(2)),
+            arrive(&mut lobby, "c", Some(3)),
+        );
+        assert_eq!(search(&mut lobby, &ann, 11), Ok(Decision::Done));
+        a_moment().await;
+        assert_eq!(search(&mut lobby, &ben, 12), Ok(Decision::Done));
+        a_moment().await;
+        let expected = Decision::Pair {
+            waiter: index(&lobby, &ann),
+            taker: index(&lobby, &cal),
+            size: 11,
+            waiter_plays: ColorChoice::Random,
+            rated: false,
+        };
+        assert_eq!(search(&mut lobby, &cal, 11), Ok(expected));
     }
 
     #[tokio::test(start_paused = true)]

@@ -10,7 +10,7 @@ use ts_rs::TS;
 
 use crate::App;
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::games::SIZES;
+use crate::games::LADDER_SIZES;
 use crate::ratings::{Estimate, store};
 use crate::wire::PlayerName;
 
@@ -45,7 +45,7 @@ struct Asked {
 
 async fn ladder(State(db): State<PgPool>, Query(asked): Query<Asked>) -> ApiResult<Json<Ladder>> {
     let size = asked.size.unwrap_or(FIRST_SIZE);
-    if !SIZES.contains(&size) {
+    if !LADDER_SIZES.contains(&size) {
         return Err(ApiError::BadSize);
     }
     let players = store::ladder(&db, size, SHOWN)

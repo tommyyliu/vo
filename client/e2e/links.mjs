@@ -1,4 +1,5 @@
-// Playing a friend by link: what can and can't be accepted, when, and by whom; cancelling; and forty
+// Playing a friend by link: what can and can't be accepted, when, and by whom, at any size from 9 to
+// 19; cancelling; and forty
 // guests accepting one link at the same moment, which once stalled the whole server.
 
 import { execFileSync } from "node:child_process";
@@ -10,10 +11,12 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
 {
   const maker = await person("maker"), friend = await person("friend"), other = await person("other");
   for (const page of [maker, friend, other]) await becomeGuest(page);
-  const made = JSON.parse((await api(maker, "POST", "/challenges", { size: 13, color: "random" })).text);
+  const made = JSON.parse((await api(maker, "POST", "/challenges", { size: 11, color: "random" })).text);
   check(refusal(await api(maker, "POST", `/challenges/${made.id}/accept`)) === "ownChallenge", "accepting your own link is refused");
-  const tooBig = await api(maker, "POST", "/challenges", { size: 10, color: "B" });
-  check(tooBig.status === 400 && refusal(tooBig) === "badSize", "a board of 10 is refused");
+  for (const size of [8, 20]) {
+    const refused = await api(maker, "POST", "/challenges", { size, color: "B" });
+    check(refused.status === 400 && refusal(refused) === "badSize", `a board of ${size} is refused`);
+  }
 
   const early = await api(friend, "POST", `/challenges/${made.id}/accept`);
   check(early.status === 409 && refusal(early) === "notWaiting", "a link can't be accepted while its maker's page is closed");
@@ -24,7 +27,8 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
   check(refusal(await api(other, "POST", `/challenges/${made.id}/accept`)) === "acceptedByOther", "a third person can't accept it");
   check(refusal(await api(maker, "POST", `/challenges/${made.id}/cancel`)) === "notCancellable", "an accepted link can't be cancelled");
   await maker.waitForURL(`${SITE}/game/${first.game}`);
-  check(true, "the maker's waiting page goes to the game");
+  await maker.getByText("Size 11 · Casual").waitFor();
+  check(true, "the maker's waiting page goes to the game, at the link's size between the usual ones");
   await maker.goto(`${SITE}/c/${made.id}`);
   await maker.waitForURL(`${SITE}/game/${first.game}`);
   check(true, "the maker reopening the link lands on the game");

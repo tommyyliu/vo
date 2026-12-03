@@ -1,5 +1,5 @@
 //! Ratings kept in the database: each player's belief about their strength (`player.strength`),
-//! their rating where games are played now, read off it (`rating`), and each rated game's ratings
+//! their rating at each of the ladder's sizes, read off it (`rating`), and each rated game's ratings
 //! before and after (`game.ratings`). See MODEL.md, "What's stored".
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use sqlx::{PgConnection, PgExecutor, PgPool};
 use super::{
     Belief, Estimate, GamePoint, GameRatings, MODEL, Moment, SideRating, days_settled, rate,
 };
-use crate::games::{Clock, Game, GameResult, SIZES, Side};
+use crate::games::{Clock, Game, GameResult, LADDER_SIZES, Side};
 use crate::wire::PlayerName;
 
 /// Now, by the database's clock, which keeps every other time in it. Within a transaction it's
@@ -140,14 +140,14 @@ pub async fn rate_game(
     Ok(ratings)
 }
 
-/// Keeps a player's belief, and their rating where games are played now, read off it.
+/// Keeps a player's belief, and their rating at each of the ladder's sizes, read off it.
 async fn keep(conn: &mut PgConnection, player: i64, belief: &Belief) -> sqlx::Result<()> {
     sqlx::query("update player set strength = $2 where id = $1")
         .bind(player)
         .bind(Json(belief))
         .execute(&mut *conn)
         .await?;
-    for size in SIZES {
+    for size in LADDER_SIZES {
         let (rating, variance) = belief.read(GamePoint::of(size, Clock::STANDARD));
         let settled_until =
             days_settled(variance, belief.level_variance()).map(|days| belief.at.plus_days(days));
@@ -188,7 +188,7 @@ impl Kept {
     }
 }
 
-/// A player's rating at each size games are played at now, as of now. Where they've never been
+/// A player's rating at each of the ladder's sizes, as of now. Where they've never been
 /// rated, they're where everyone starts.
 pub async fn at_each_size(db: &PgPool, player: i64) -> sqlx::Result<Vec<(i32, Estimate)>> {
     let kept: Vec<(i32, f64, f64, f64, f64)> = sqlx::query_as(
@@ -200,7 +200,7 @@ pub async fn at_each_size(db: &PgPool, player: i64) -> sqlx::Result<Vec<(i32, Es
     .fetch_all(db)
     .await?;
     let new = Belief::new(now(db).await?);
-    Ok(SIZES
+    Ok(LADDER_SIZES
         .iter()
         .map(|&size| {
             let estimate = kept

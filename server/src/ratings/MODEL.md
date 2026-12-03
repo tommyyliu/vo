@@ -136,7 +136,7 @@ The ladder ranks at a point, size 13 at 10+10 by default.
   when it was last taught, for time away, in seconds since 1970. Every time in ratings is the
   database's clock, as every other time the server keeps is, so a game is rated at exactly the
   moment its `ended` says.
-- Each player's rating where games are played now (sizes 9, 13 and 19 at 10+10), read off their
+- Each player's rating at the ladder's sizes (9, 13 and 19, at 10+10), read off their
   belief each time it changes, with the rating's variance and the level's (`rating`). The ladder
   and profiles read these, never beliefs: a belief is 81 weights and their covariance. Time
   away only adds to the level's variance, so a rating as of now is worked out from these exactly.
