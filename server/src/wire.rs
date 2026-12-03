@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::games::{ColorChoice, GameResult, Move, Side};
+use crate::games::{GameResult, Move, Side};
 use crate::ratings::GameRatings;
 
 /// A player as others see them: their name, and whether they're a guest, so a page can mark it.
@@ -247,15 +247,11 @@ pub enum Refusal {
 #[ts(export)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FromPlay {
-    /// Look for a game on a board this size, as this side: pair with someone's search that fits,
-    /// or wait for one, replacing any search this tab had.
+    /// Look for a game on a board this size: pair with someone's search that fits, or wait for
+    /// one, replacing any search this tab had.
     /// `rated` asks for a rated game, or a casual one: between two accounts, a search meets only
     /// one that asked the same. A guest's games are never rated, so theirs meets either.
-    Search {
-        size: i32,
-        color: ColorChoice,
-        rated: bool,
-    },
+    Search { size: i32, rated: bool },
     /// Stop this tab's search.
     Cancel,
 }
@@ -288,7 +284,6 @@ pub enum ToPlay {
 #[ts(export)]
 pub struct Searching {
     pub size: i32,
-    pub color: ColorChoice,
     pub rated: bool,
     /// Seconds waited so far.
     pub waited: f64,

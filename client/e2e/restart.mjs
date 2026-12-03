@@ -4,16 +4,23 @@
 
 import { execFileSync } from "node:child_process";
 import {
-  DB, SITE, api, becomeGuest, check, clickBoard, done, host, lookFor, newPage, person, play, restartServer, stones,
+  DB, SITE, api, becomeGuest, bySide, check, clickBoard, done, host, lookFor, newPage, person, play, restartServer, stones,
 } from "./lib.mjs";
 
+/** A game by link between two new guests, and their pages as Black's and White's. */
+async function linkGame() {
+  const maker = await person("maker"), friend = await person("friend");
+  await becomeGuest(maker);
+  await becomeGuest(friend);
+  const { id } = JSON.parse((await api(maker, "POST", "/challenges", { size: 9 })).text);
+  await host(maker, id);
+  const { game } = JSON.parse((await api(friend, "POST", `/challenges/${id}/accept`)).text);
+  const [black, white] = await bySide(game, maker, friend);
+  return { game, black, white };
+}
+
 // A game with one move played.
-const black = await person("black"), white = await person("white");
-await becomeGuest(black);
-await becomeGuest(white);
-const { id } = JSON.parse((await api(black, "POST", "/challenges", { size: 9, color: "B" })).text);
-await host(black, id);
-const { game } = JSON.parse((await api(white, "POST", `/challenges/${id}/accept`)).text);
+const { game, black, white } = await linkGame();
 await black.goto(`${SITE}/game/${game}`);
 await white.goto(`${SITE}/game/${game}`);
 await black.getByText("Your move").waitFor();
@@ -22,12 +29,7 @@ await white.getByText("Your move").waitFor();
 
 // And a game whose first move, as saved, no longer matches what the rules make of it, as if the rules
 // had changed since: its saved fingerprint is altered behind the server's back.
-const before = await person("black"), after = await person("white");
-await becomeGuest(before);
-await becomeGuest(after);
-const changed = JSON.parse((await api(before, "POST", "/challenges", { size: 9, color: "B" })).text);
-await host(before, changed.id);
-const { game: changedGame } = JSON.parse((await api(after, "POST", `/challenges/${changed.id}/accept`)).text);
+const { game: changedGame, black: before } = await linkGame();
 await before.goto(`${SITE}/game/${changedGame}`);
 await before.getByText("Your move").waitFor();
 await clickBoard(before, 0.5, 0.5);
@@ -35,12 +37,7 @@ await before.getByText("Waiting for").waitFor();
 execFileSync("psql", ["-d", DB, "-qc", `update move set fingerprint = '0000000000000000' where game = ${changedGame}`]);
 
 // And a game Black resigned while Black's clock ran, so it stopped short of what Black's last move left.
-const quitter = await person("black"), stayer = await person("white");
-await becomeGuest(quitter);
-await becomeGuest(stayer);
-const resigning = JSON.parse((await api(quitter, "POST", "/challenges", { size: 9, color: "B" })).text);
-await host(quitter, resigning.id);
-const { game: resigned } = JSON.parse((await api(stayer, "POST", `/challenges/${resigning.id}/accept`)).text);
+const { game: resigned, black: quitter, white: stayer } = await linkGame();
 await quitter.goto(`${SITE}/game/${resigned}`);
 await stayer.goto(`${SITE}/game/${resigned}`);
 await quitter.getByText("Your move").waitFor();

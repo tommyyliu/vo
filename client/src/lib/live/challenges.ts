@@ -2,14 +2,12 @@
 
 import { call } from "./api";
 import { ensurePlayer } from "./me.svelte";
-import type { ColorChoice, PlayerName } from "./wire";
+import type { PlayerName } from "./wire";
 
 export interface Challenge {
   readonly id: string;
   readonly challenger: PlayerName;
   readonly size: number;
-  /** The side the challenger takes. */
-  readonly color: ColorChoice;
   readonly status: "open" | "accepted" | "cancelled";
   /** The game it became, once accepted. */
   readonly game: number | null;
@@ -18,9 +16,9 @@ export interface Challenge {
 }
 
 /** Makes a challenge, as a guest if nobody's signed in, and gives back its id for the link. */
-export async function makeChallenge(size: number, color: ColorChoice): Promise<{ readonly id: string }> {
+export async function makeChallenge(size: number): Promise<{ readonly id: string }> {
   await ensurePlayer();
-  return call("POST", "/challenges", { size, color });
+  return call("POST", "/challenges", { size });
 }
 
 export function getChallenge(id: string): Promise<Challenge> {

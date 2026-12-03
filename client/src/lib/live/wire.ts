@@ -7,7 +7,6 @@
 
 export type { ApiError } from "./bindings/ApiError";
 export type { Clocks } from "./bindings/Clocks";
-export type { ColorChoice } from "./bindings/ColorChoice";
 export type { EndedBy } from "./bindings/EndedBy";
 export type { Estimate } from "./bindings/Estimate";
 export type { FromBrowser } from "./bindings/FromBrowser";

@@ -62,16 +62,15 @@ export const text = (page) => page.locator("body").innerText();
 export const pathOf = (page) => new URL(page.url()).pathname;
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Picks a board size and a side, and presses Play online. */
-export async function play(page, size, side = "Don't care") {
+/** Picks a board size, and presses Play online. */
+export async function play(page, size) {
   await page.getByLabel(String(size), { exact: true }).check();
-  await page.getByLabel(side, { exact: true }).check();
   await page.getByRole("button", { name: "Play online" }).click();
 }
 
 /** Like `play`, for when nobody fits: waits until the page says it's looking. */
-export async function lookFor(page, size, side) {
-  await play(page, size, side);
+export async function lookFor(page, size) {
+  await play(page, size);
   await page.getByText(`Looking for a size ${size} game`).waitFor();
 }
 
@@ -153,37 +152,59 @@ export async function signUp(page) {
   return name;
 }
 
-/** A game by link between two new guests, Black's maker, with both on the game's page and Black to move. */
+/**
+ * Two players' pages as Black's and White's, in `game`, which they're both playing: sides are drawn
+ * when a game starts. Read off the first one's profile, so neither page need be on the game.
+ */
+export async function bySide(game, one, other) {
+  const { name } = JSON.parse((await api(one, "GET", "/me")).text);
+  const profile = JSON.parse((await api(one, "GET", `/players/${encodeURIComponent(name)}`)).text);
+  const playing = profile.playing.find((summary) => summary.id === Number(game));
+  if (!playing) throw new Error(`${name} isn't playing game ${game}`);
+  return playing.side === "B" ? [one, other] : [other, one];
+}
+
+/** The game a page is on, by the number in its address. */
+export const gameOf = (page) => Number(pathOf(page).split("/").at(-1));
+
+/** A game by link between two new guests, with both on the game's page and Black to move. */
 export async function guestGame() {
-  const black = await newPage("black"), white = await newPage("white");
-  await black.goto(`${SITE}/`);
-  await white.goto(`${SITE}/`);
-  const blackName = (await becomeGuest(black)).me.name, whiteName = (await becomeGuest(white)).me.name;
-  const { id } = JSON.parse((await api(black, "POST", "/challenges", { size: 9, color: "B" })).text);
-  await host(black, id);
-  const { game } = JSON.parse((await api(white, "POST", `/challenges/${id}/accept`)).text);
+  const maker = await newPage("maker"), friend = await newPage("friend");
+  await maker.goto(`${SITE}/`);
+  await friend.goto(`${SITE}/`);
+  await becomeGuest(maker);
+  await becomeGuest(friend);
+  const { id } = JSON.parse((await api(maker, "POST", "/challenges", { size: 9 })).text);
+  await host(maker, id);
+  const { game } = JSON.parse((await api(friend, "POST", `/challenges/${id}/accept`)).text);
+  const [black, white] = await bySide(game, maker, friend);
   await black.goto(`${SITE}/game/${game}`);
   await white.goto(`${SITE}/game/${game}`);
   await black.getByText("Your move").waitFor();
-  return { black, white, game, blackName, whiteName };
+  return { black, white, game, blackName: await nameOf(black), whiteName: await nameOf(white) };
 }
+
+/** Who a page's browser plays as. */
+const nameOf = async (page) => JSON.parse((await api(page, "GET", "/me")).text).name;
 
 /**
  * A rated game between two new accounts, found online on size 9, with both on the game's page and
  * Black to move.
  */
 export async function accountGame() {
-  const black = await person("black"), white = await person("white");
-  const blackName = await signUp(black), whiteName = await signUp(white);
+  const one = await person("one"), other = await person("other");
+  await signUp(one);
+  await signUp(other);
   // Reloaded, so each Play page knows it's an account's and offers a rated game, its default.
-  await black.reload();
-  await white.reload();
-  await lookFor(black, 9, "Black");
-  await play(white, 9, "White");
-  await white.waitForURL(/\/game\/\d+$/);
-  await black.waitForURL(white.url());
+  await one.reload();
+  await other.reload();
+  await lookFor(one, 9);
+  await play(other, 9);
+  await other.waitForURL(/\/game\/\d+$/);
+  await one.waitForURL(other.url());
+  const [black, white] = await bySide(gameOf(other), one, other);
   await black.getByText("Your move").waitFor();
-  return { black, white, blackName, whiteName };
+  return { black, white, blackName: await nameOf(black), whiteName: await nameOf(white) };
 }
 
 /** Asks ./run.mjs to restart the server, and waits until it's back up. */

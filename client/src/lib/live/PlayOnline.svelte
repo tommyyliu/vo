@@ -6,24 +6,21 @@
 	// lives as long as it does.
 	import { goto } from '$app/navigation';
 	import { onMount, type Snippet } from 'svelte';
-	import { SIDE_NAME } from '#lib/words.ts';
 	import { chime, primeChime } from './chime';
 	import { me } from './me.svelte';
 	import { PlayLobby } from './playLobby.svelte';
-	import type { ColorChoice, Searching } from './wire';
+	import type { Searching } from './wire';
 
 	let {
 		/** The board size to look for. */
 		size,
-		/** The side to ask for. */
-		color,
 		/** The page's other ways to start a game, as buttons, shown beside Play online. */
 		children,
 		/** More ways to start a game, as quiet lines, shown under the buttons. */
 		lines,
 		/** Whether this page is searching, or about to: what it searches for is fixed meanwhile. */
 		searching = $bindable(false)
-	}: { size: number; color: ColorChoice; children: Snippet; lines?: Snippet; searching?: boolean } = $props();
+	}: { size: number; children: Snippet; lines?: Snippet; searching?: boolean } = $props();
 
 	/** Whether an account would rather play rated or casual. */
 	let wantsRated = $state(true);
@@ -64,15 +61,14 @@
 	// Each press readies the chime too: browsers let a page play sound only after a press.
 	function playOnline(): void {
 		primeChime();
-		lobby.playOnline(size, color, rated);
+		lobby.playOnline(size, rated);
 	}
 
 	/** What a search is for, in words. */
 	function lookingFor(search: Searching): string {
-		const side = search.color === 'random' ? '' : ` as ${SIDE_NAME[search.color]}`;
 		// Casual is said only when it was chosen: every game a guest plays is.
 		const kind = !search.rated && me.player && !me.player.guest ? 'casual ' : '';
-		return `Looking for a ${kind}size ${search.size} game${side}`;
+		return `Looking for a ${kind}size ${search.size} game`;
 	}
 
 	/** How long a search has waited, as minutes and seconds. */

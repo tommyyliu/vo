@@ -1,6 +1,6 @@
 // Matchmaking, where a search lives only as long as its Play page: Play online pairs people whose
-// searches fit (one size, and not both asking for the same side), each side as asked; leaving or
-// reloading ends a search at once; people pressing together meet; your own tabs never pair; and a
+// searches fit (one size), one of them drawn to move first; leaving or reloading ends a search at
+// once; people pressing together meet; your own tabs never pair; and a
 // paired tab whose news is slow is sent its game when it next asks. Nobody sees anyone else's search, so a search that should have gone is
 // checked by someone else searching the same and being left to wait.
 
@@ -17,8 +17,7 @@ async function toMove(page) {
   const ann = await person("ann"), ben = await person("ben");
   await lookFor(ann, 9);
   check(/Waiting \d/.test(await text(ann)), "the first to press waits");
-  const fixed = (await ann.getByLabel("13", { exact: true }).isDisabled()) && (await ann.getByLabel("White", { exact: true }).isDisabled());
-  check(fixed, "while she waits, the size and side she's looking for can't be changed");
+  check(await ann.getByLabel("13", { exact: true }).isDisabled(), "while she waits, the size she's looking for can't be changed");
   await play(ben, 9);
   await ben.waitForURL(/\/game\/\d+$/);
   await ann.waitForURL(ben.url(), { timeout: 5000 });
@@ -27,7 +26,7 @@ async function toMove(page) {
   check(turns.filter(Boolean).length === 1, "one of them has the first move, the other waits");
 }
 
-// ---- Sizes, sides, and Cancel ----
+// ---- Sizes, and Cancel ----
 {
   const cal = await person("cal"), dee = await person("dee"), eve = await person("eve");
   await lookFor(cal, 13);
@@ -37,25 +36,12 @@ async function toMove(page) {
   await eve.waitForURL(/\/game\/\d+$/);
   await cal.waitForURL(eve.url(), { timeout: 5000 });
   check(true, "a second size 13 search pairs with the first");
+  check(await stillLooking(dee), "and the size 9 search still waits");
+  // Closed, or its search would wait on for the searches below.
+  await dee.context().close();
 
-  // Dee doesn't mind her side; Fay asks for Black, and gets it.
-  const fay = await person("fay");
-  await play(fay, 9, "Black");
-  await fay.waitForURL(/\/game\/\d+$/);
-  await dee.waitForURL(fay.url(), { timeout: 5000 });
-  check((await toMove(fay)) && !(await toMove(dee)), "asking for Black against someone who doesn't mind plays Black, who moves first");
-
-  // Two asking for White wait apart; someone asking for Black meets the first of them.
-  const gus = await person("gus"), hal = await person("hal"), ivy = await person("ivy");
-  await lookFor(gus, 19, "White");
-  await lookFor(hal, 19, "White");
-  check(await stillLooking(gus), "two asking for the same side don't pair");
-  await play(ivy, 19, "Black");
-  await ivy.waitForURL(/\/game\/\d+$/);
-  await gus.waitForURL(ivy.url(), { timeout: 5000 });
-  check((await toMove(ivy)) && !(await toMove(gus)), "someone asking for Black meets the longest waiting White");
-  check(pathOf(hal) === "/", "and the other White still waits");
-
+  const hal = await person("hal");
+  await lookFor(hal, 19);
   await hal.getByRole("button", { name: "Cancel" }).click();
   await hal.getByRole("button", { name: "Play online" }).waitFor();
   const jo = await person("jo");
@@ -129,7 +115,7 @@ async function toMove(page) {
     () =>
       new Promise((resolve) => {
         const raw = new WebSocket(`ws://${location.host}/ws/lobby`);
-        raw.onopen = () => raw.send(JSON.stringify({ type: "search", size: 20, color: "random", rated: false }));
+        raw.onopen = () => raw.send(JSON.stringify({ type: "search", size: 20, rated: false }));
         raw.onmessage = (event) => {
           const answer = JSON.parse(event.data);
           if (answer.type === "refused") resolve(answer.reason);

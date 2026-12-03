@@ -13,7 +13,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   const name = `acct${Date.now() % 1e6}`;
   const signup = await api(account, "POST", "/signup", { name, email: `${name}@example.com`, password: "a long password" });
   check(signup.status === 201, "signing up works");
-  const made = await api(account, "POST", "/challenges", { size: 9, color: "random" });
+  const made = await api(account, "POST", "/challenges", { size: 9 });
   const me = JSON.parse((await api(account, "GET", "/me")).text);
   check(made.status === 201 && me.name === name && me.guest === false, "an account makes a link as itself, not as a new guest");
   const spaced = await api(await person("squatter"), "POST", "/signup", { name: "Odd Otter", email: `g${Date.now()}@example.com`, password: "a long password" });

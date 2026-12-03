@@ -4,7 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import {
-  SITE, api, becomeGuest, check, clickBoard, done, host, newPage, person, stones, stonesSoon, text,
+  SITE, api, becomeGuest, bySide, check, clickBoard, done, gameOf, host, newPage, person, stones, stonesSoon, text,
 } from "./lib.mjs";
 
 // The rules version the client ships, read from the same WebAssembly it plays with.
@@ -37,51 +37,51 @@ const refusals = async (page, game, messages) =>
   (await talk(page, game, [join, ...messages])).filter((m) => m.type === "refused").map((m) => m.reason);
 const settle = (page) => page.waitForTimeout(300);
 
-/** A game by link between two new guests on the Play page, the maker playing Black. */
+/** A game by link between two new guests on the Play page, with both on the game's page. */
 async function linkGame() {
-  const black = await person("black"), white = await person("white");
-  await black.getByLabel("Black").check();
-  await black.getByRole("button", { name: "Play a friend" }).click();
-  await black.waitForURL(/\/c\/[0-9a-f]{12}$/);
-  await black.getByText("Waiting for your friend").waitFor();
-  await white.goto(black.url());
-  await white.getByRole("button", { name: "Accept" }).click();
-  await white.waitForURL(/\/game\/\d+$/);
-  await black.waitForURL(white.url(), { timeout: 5000 });
+  const maker = await person("maker"), friend = await person("friend");
+  await maker.getByRole("button", { name: "Play a friend" }).click();
+  await maker.waitForURL(/\/c\/[0-9a-f]{12}$/);
+  await maker.getByText("Waiting for your friend").waitFor();
+  await friend.goto(maker.url());
+  await friend.getByRole("button", { name: "Accept" }).click();
+  await friend.waitForURL(/\/game\/\d+$/);
+  await maker.waitForURL(friend.url(), { timeout: 5000 });
+  const game = gameOf(friend);
+  const [black, white] = await bySide(game, maker, friend);
   await black.getByText("Your move").waitFor();
   await white.getByText("Waiting for").waitFor();
-  return { black, white, game: Number(white.url().split("/").at(-1)), started: Date.now() };
+  return { black, white, game, started: Date.now() };
 }
 
 // ---- A whole game by link, watched, with a reload ----
 {
   const alice = await person("challenger");
-  await alice.getByLabel("Black").check();
   await alice.getByRole("button", { name: "Play a friend" }).click();
   await alice.waitForURL(/\/c\/[0-9a-f]{12}$/);
   const link = alice.url();
   await alice.getByText("Waiting for your friend").waitFor();
-  check((await text(alice)).includes("You play Black."), "the challenger's page says they play Black");
 
   const bob = await newPage("friend");
   await bob.goto(link);
   await bob.getByRole("button", { name: "Accept" }).waitFor();
   const invite = (await text(bob)).split("\n").find((line) => line.includes("invites"));
-  check(/^[A-Z][a-z]+ [A-Z][a-z]+( \d+)? invites you/.test(invite) && invite.includes("You play White."), `the friend sees the invitation: "${invite}"`);
+  check(/^[A-Z][a-z]+ [A-Z][a-z]+( \d+)? invites you/.test(invite), `the friend sees the invitation: "${invite}"`);
   await bob.getByRole("button", { name: "Accept" }).click();
   await bob.waitForURL(/\/game\/\d+$/);
   const game = bob.url();
   await alice.waitForURL(game, { timeout: 5000 });
   check(true, "accepting takes both to the game");
-  await alice.getByText("Your move").waitFor();
-  await bob.getByText("Waiting for").waitFor();
   check((await alice.getByText("you", { exact: true }).count()) === 1, "the challenger's page marks them as you");
+  const [black, white] = await bySide(gameOf(bob), alice, bob);
+  await black.getByText("Your move").waitFor();
+  await white.getByText("Waiting for").waitFor();
 
   const moves = [[0.5, 0.5], [0.3, 0.3], [0.7, 0.7], [0.3, 0.7], [0.7, 0.3], [0.5, 0.2]];
   for (const [k, [x, y]] of moves.entries()) {
-    await clickBoard(k % 2 === 0 ? alice : bob, x, y);
-    const [a, b] = [await stonesSoon(alice, k + 1), await stonesSoon(bob, k + 1)];
-    check(a === k + 1 && b === k + 1, `move ${k + 1} lands on both boards (${a}, ${b})`);
+    await clickBoard(k % 2 === 0 ? black : white, x, y);
+    const [b, w] = [await stonesSoon(black, k + 1), await stonesSoon(white, k + 1)];
+    check(b === k + 1 && w === k + 1, `move ${k + 1} lands on both boards (${b}, ${w})`);
   }
 
   const carol = await newPage("watcher");
@@ -90,37 +90,38 @@ async function linkGame() {
   check((await stonesSoon(carol, moves.length)) === moves.length, "a watcher sees every stone");
   check((await carol.getByRole("button", { name: "Resign" }).count()) === 0, "a watcher has no Resign or Pass");
 
-  await bob.reload();
-  await bob.getByText("Waiting for").waitFor();
-  check((await stonesSoon(bob, moves.length)) === moves.length, "the friend's page catches up after a reload");
-  await clickBoard(alice, 0.85, 0.5);
-  await bob.getByText("Your move").waitFor();
-  await clickBoard(bob, 0.15, 0.5);
+  await white.reload();
+  await white.getByText("Waiting for").waitFor();
+  check((await stonesSoon(white, moves.length)) === moves.length, "White's page catches up after a reload");
+  await clickBoard(black, 0.85, 0.5);
+  await white.getByText("Your move").waitFor();
+  await clickBoard(white, 0.15, 0.5);
   const after = moves.length + 2;
-  check((await stonesSoon(alice, after)) === after && (await stonesSoon(carol, after)) === after, "the reloaded friend's move reaches the challenger and the watcher");
-  await clickBoard(bob, 0.15, 0.85);
-  await settle(bob);
-  check((await stones(alice)) === after, "a press out of turn plays nothing");
+  check((await stonesSoon(black, after)) === after && (await stonesSoon(carol, after)) === after, "the reloaded page's move reaches Black and the watcher");
+  await clickBoard(white, 0.15, 0.85);
+  await settle(white);
+  check((await stones(black)) === after, "a press out of turn plays nothing");
 
-  await alice.getByRole("button", { name: "Pass" }).click();
+  await black.getByRole("button", { name: "Pass" }).click();
   // The second pass in a row ends the game, and its button says so.
-  await bob.getByRole("button", { name: "Pass and end" }).click();
-  for (const [who, page] of [["challenger", alice], ["friend", bob], ["watcher", carol]]) {
+  await white.getByRole("button", { name: "Pass and end" }).click();
+  for (const [who, page] of [["Black", black], ["White", white], ["the watcher", carol]]) {
     await page.getByText(/won by|A tie/).waitFor({ timeout: 3000 }).catch(() => {});
     const line = (await text(page)).split("\n").find((l) => /won by|A tie/.test(l));
-    check(!!line, `two passes end the game, and the ${who} sees the result: "${line}"`);
+    check(!!line, `two passes end the game, and ${who} sees the result: "${line}"`);
   }
-  check((await alice.getByRole("button", { name: "Pass" }).count()) === 0, "no Pass once the game is over");
+  check((await black.getByRole("button", { name: "Pass" }).count()) === 0, "no Pass once the game is over");
 }
 
 // ---- What the server refuses, and resigning ----
 {
-  const black = await person("black"), white = await person("white"), watcher = await person("watcher");
-  await becomeGuest(black);
-  await becomeGuest(white);
-  const made = JSON.parse((await api(black, "POST", "/challenges", { size: 9, color: "B" })).text);
-  await host(black, made.id);
-  const { game } = JSON.parse((await api(white, "POST", `/challenges/${made.id}/accept`)).text);
+  const maker = await person("maker"), friend = await person("friend"), watcher = await person("watcher");
+  await becomeGuest(maker);
+  await becomeGuest(friend);
+  const made = JSON.parse((await api(maker, "POST", "/challenges", { size: 9 })).text);
+  await host(maker, made.id);
+  const { game } = JSON.parse((await api(friend, "POST", `/challenges/${made.id}/accept`)).text);
+  const [black, white] = await bySide(game, maker, friend);
 
   const stale = await talk(black, game, [{ ...join, rules: "not-these-rules" }]);
   check(stale.map((m) => m.type).join() === "reload", "a page running other rules is told to reload");

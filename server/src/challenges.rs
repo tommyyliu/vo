@@ -13,7 +13,7 @@ use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use crate::App;
 use crate::auth::{self, Player};
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::games::{self, Clock, ColorChoice, Side};
+use crate::games::{self, Clock};
 use crate::random;
 use crate::rooms;
 use crate::wire::PlayerName;
@@ -33,7 +33,6 @@ struct Challenge {
     challenger_name: String,
     challenger_guest: bool,
     size: i32,
-    color: String,
     cancelled: bool,
     /// The game it became, once accepted.
     game: Option<i64>,
@@ -44,7 +43,7 @@ impl Challenge {
     async fn find(db: impl PgExecutor<'_>, id: &str, lock: bool) -> sqlx::Result<Option<Self>> {
         let select = "select challenge.challenger, player.name as challenger_name,
                              player.guest as challenger_guest,
-                             challenge.size, challenge.color,
+                             challenge.size,
                              challenge.cancelled is not null as cancelled, challenge.game
                       from challenge join player_shown player on player.id = challenge.challenger
                       where challenge.id = $1";
@@ -59,16 +58,11 @@ impl Challenge {
             .fetch_optional(db)
             .await
     }
-
-    fn color(&self) -> ApiResult<ColorChoice> {
-        ColorChoice::parse(&self.color).ok_or_else(|| internal("a stored color is unknown"))
-    }
 }
 
 #[derive(Deserialize)]
 struct NewChallenge {
     size: i32,
-    color: ColorChoice,
 }
 
 #[derive(Serialize)]
@@ -90,7 +84,6 @@ struct Shown {
     id: String,
     challenger: PlayerName,
     size: i32,
-    color: ColorChoice,
     status: Status,
     /// The game it became, once accepted.
     game: Option<i64>,
@@ -111,7 +104,7 @@ async fn make(
 ) -> ApiResult<(StatusCode, Json<Made>)> {
     check_size(body.size)?;
     let player = auth::require_player(&app.db, &headers).await?;
-    let id = insert(&app.db, player.id, body.size, body.color).await?;
+    let id = insert(&app.db, player.id, body.size).await?;
     Ok((StatusCode::CREATED, Json(Made { id })))
 }
 
@@ -132,7 +125,6 @@ async fn show(
     };
     Ok(Json(Shown {
         id,
-        color: challenge.color()?,
         challenger: PlayerName {
             name: challenge.challenger_name,
             guest: challenge.challenger_guest,
@@ -255,7 +247,8 @@ pub async fn link_state(db: &PgPool, id: &str, player: i64) -> sqlx::Result<Link
     })
 }
 
-/// Starts the game a challenge was waiting for, `player` taking the side the challenger left.
+/// Starts the game a challenge was waiting for, between its challenger and `player`, their sides
+/// drawn at random.
 /// The challenge must be open and locked by `tx`, which this commits.
 async fn begin_game(
     app: &App,
@@ -264,10 +257,7 @@ async fn begin_game(
     challenge: &Challenge,
     player: i64,
 ) -> ApiResult<i64> {
-    let (black, white) = match challenge.color()?.side().map_err(internal)? {
-        Side::B => (challenge.challenger, player),
-        Side::W => (player, challenge.challenger),
-    };
+    let (black, white) = games::draw_sides(challenge.challenger, player).map_err(internal)?;
     // A link's game is casual: rated games are found online, against whoever's there.
     let rated = false;
     let game = games::create(
@@ -292,14 +282,13 @@ async fn begin_game(
 }
 
 /// Saves a new challenge, and answers its id.
-async fn insert(db: &PgPool, player: i64, size: i32, color: ColorChoice) -> ApiResult<String> {
+async fn insert(db: &PgPool, player: i64, size: i32) -> ApiResult<String> {
     // 48 random bits: nobody finds a challenge they weren't sent.
     let id = random::hex(6).map_err(internal)?;
-    sqlx::query("insert into challenge (id, challenger, size, color) values ($1, $2, $3, $4)")
+    sqlx::query("insert into challenge (id, challenger, size) values ($1, $2, $3)")
         .bind(&id)
         .bind(player)
         .bind(size)
-        .bind(color.as_str())
         .execute(db)
         .await
         .map_err(internal)?;

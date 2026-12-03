@@ -11,10 +11,10 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
 {
   const maker = await person("maker"), friend = await person("friend"), other = await person("other");
   for (const page of [maker, friend, other]) await becomeGuest(page);
-  const made = JSON.parse((await api(maker, "POST", "/challenges", { size: 11, color: "random" })).text);
+  const made = JSON.parse((await api(maker, "POST", "/challenges", { size: 11 })).text);
   check(refusal(await api(maker, "POST", `/challenges/${made.id}/accept`)) === "ownChallenge", "accepting your own link is refused");
   for (const size of [8, 20]) {
-    const refused = await api(maker, "POST", "/challenges", { size, color: "B" });
+    const refused = await api(maker, "POST", "/challenges", { size });
     check(refused.status === 400 && refusal(refused) === "badSize", `a board of ${size} is refused`);
   }
 
@@ -39,7 +39,7 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
   const maker = await person("maker"), friend = await person("friend");
   await becomeGuest(maker);
   await becomeGuest(friend);
-  const cancelled = JSON.parse((await api(maker, "POST", "/challenges", { size: 9, color: "W" })).text);
+  const cancelled = JSON.parse((await api(maker, "POST", "/challenges", { size: 9 })).text);
   check(refusal(await api(friend, "POST", `/challenges/${cancelled.id}/cancel`)) === "notCancellable", "only the maker can cancel");
   check((await api(maker, "POST", `/challenges/${cancelled.id}/cancel`)).status === 204, "the maker cancels it");
   await friend.goto(`${SITE}/c/${cancelled.id}`);

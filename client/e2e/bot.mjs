@@ -1,5 +1,5 @@
-// Games against the bot, with its real files and its real search: started from the Play page with
-// a size and a side, a move each, both taken back together, resigned and started again; the bot
+// Games against the bot, with its real files and its real search: started from the Play page at a
+// size, a move each, both taken back together, resigned and started again; the bot
 // moving first for a person with White; and the Play page's bot line making way for a search.
 // Easy, the quickest level, searches at most 4 seconds a move, Normal 8; the first move waits on
 // loading the bot's 40 MB too.
@@ -22,18 +22,19 @@ async function answered(page, before) {
 {
   const play = await person("black");
   await play.getByLabel("13", { exact: true }).check();
-  await play.getByLabel("Black", { exact: true }).check();
   await play.getByRole("link", { name: "Easy" }).click();
-  await play.waitForURL(`${SITE}/play/bot?level=easy&size=13&side=B`);
+  await play.waitForURL(`${SITE}/play/bot?level=easy&size=13`);
   await play.locator(".board").waitFor();
   const current = await play.getByRole("navigation", { name: "Pages" }).locator("[aria-current=page]").innerText();
   check(current === "Play", `the header counts it as one of Play's pages: "${current}"`);
   check((await play.locator(".table").innerText()).includes("Size 13 · Against the bot"), "it's the size the Play page chose");
+  // The side is drawn. The address can fix it, as here, so this game goes the same way every time.
+  await play.goto(`${SITE}/play/bot?level=easy&size=13&side=B`);
 
   const you = play.locator(".seat.lit");
   const undo = play.getByRole("button", { name: "Undo" });
   await you.waitFor();
-  check((await you.getAttribute("aria-label")) === "Black: You" && (await stones(play)) === 0, "you have Black, as chosen, and the first move");
+  check((await you.getAttribute("aria-label")) === "Black: You" && (await stones(play)) === 0, "you have Black, as the address asks, and the first move");
   check(await undo.isDisabled(), "with nothing to take back");
 
   await clickBoard(play, 0.3, 0.6);
@@ -72,7 +73,7 @@ async function answered(page, before) {
   const play = await person("searcher");
   const line = play.getByText("Play a bot:");
   check(await line.isVisible(), "the Play page offers the bot");
-  await lookFor(play, 19, "Don't care");
+  await lookFor(play, 19);
   check(!(await line.isVisible()), "and hides it while it looks for a game online");
   await play.getByRole("button", { name: "Cancel" }).click();
   await line.waitFor();

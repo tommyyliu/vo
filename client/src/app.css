@@ -292,19 +292,6 @@ fieldset:disabled .segments {
 	cursor: not-allowed;
 }
 
-/* Choices drawn rather than written, such as a stone for each side: the chosen one is ringed, so
-   what's drawn keeps its own colours. Each label keeps its words for screen readers. */
-.segments.drawn label {
-	display: flex;
-	justify-content: center;
-	padding: 0.4rem 0.7rem;
-}
-
-.segments.drawn label:has(:checked) {
-	background: var(--page);
-	box-shadow: inset 0 0 0 2px var(--ink);
-}
-
 /* ---- Layout ---- */
 
 /* The header and the page line up on the same column. */
