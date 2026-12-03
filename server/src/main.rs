@@ -15,7 +15,9 @@ mod wire;
 
 use axum::Router;
 use axum::extract::{FromRef, Request};
-use axum::middleware::map_request;
+use axum::http::{HeaderValue, header};
+use axum::middleware::{Next, from_fn, map_request};
+use axum::response::Response;
 use axum::routing::{get, get_service};
 use sqlx::PgPool;
 use tower_http::services::{ServeDir, ServeFile};
@@ -77,9 +79,20 @@ async fn main() {
         lobby: lobby::Lobby::default(),
     };
 
+    // The client's build: its pages and their files, and for a path no page was prerendered for,
+    // the page that boots the client. Each file goes compressed to a browser that takes it, from
+    // the copies the build wrote beside it (client/scripts/compress.mjs).
     let pages = Router::new()
-        .fallback_service(ServeDir::new(CLIENT))
-        .layer(map_request(add_html));
+        .route("/c/{id}", get_service(boot_page()))
+        .route("/game/{id}", get_service(boot_page()))
+        .route("/player/{name}", get_service(boot_page()))
+        .fallback_service(
+            ServeDir::new(CLIENT)
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
+        .layer(map_request(add_html))
+        .layer(from_fn(cache_control));
 
     let routes = Router::new()
         .nest(
@@ -94,12 +107,6 @@ async fn main() {
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))
         .route("/ws/game/{id}", get(rooms::socket))
-        .route("/c/{id}", get_service(ServeFile::new(CLIENT_FALLBACK)))
-        .route("/game/{id}", get_service(ServeFile::new(CLIENT_FALLBACK)))
-        .route(
-            "/player/{name}",
-            get_service(ServeFile::new(CLIENT_FALLBACK)),
-        )
         .with_state(app)
         .fallback_service(pages);
 
@@ -108,6 +115,34 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
     tracing::info!("Vo is on http://{addr}");
     axum::serve(listener, routes).await.unwrap();
+}
+
+/// The page that boots the client, for a path that has no page of its own to prerender: a
+/// challenge's, a game's or a player's, which only exist once someone makes them.
+fn boot_page() -> ServeFile {
+    ServeFile::new(CLIENT_FALLBACK)
+        .precompressed_br()
+        .precompressed_gzip()
+}
+
+/// How long a browser may keep what the client's build sends. A file whose name changes whenever
+/// what's in it does, as SvelteKit's under /_app/immutable/ and the bot's under /bot/<release>/
+/// do, is kept for a year without asking; anything else, a page above all, is asked about again
+/// each time, so a new build shows at once, as is a file that isn't there.
+async fn cache_control(request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    let named_for_contents = path.starts_with("/_app/immutable/") || path.starts_with("/bot/");
+    let mut response = next.run(request).await;
+    let kept = named_for_contents && response.status().is_success();
+    let value = if kept {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
+    response
 }
 
 /// SvelteKit writes the page at /learn as learn.html, so a path whose last part has no

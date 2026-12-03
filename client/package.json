@@ -8,6 +8,7 @@
 	"scripts": {
 		"prebuild": "../rules/wasm/build.sh && node scripts/fetch-bot.mjs",
 		"build": "vite build",
+		"postbuild": "node scripts/compress-build.mjs",
 		"check": "svelte-check --threshold error",
 		"test": "vitest run",
 		"e2e": "node e2e/run.mjs"

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Puts the bot's files in static/bot/, which the build copies to where the server serves them: the
-// release src/lib/bot/release.json pins, each checked against its hash (see ./botFiles.mjs). They
-// aren't committed: they're about 40 MB, and a new model would add as much again each time.
+// Puts the bot's files in static/bot/<tag>/, which the build copies to where the server serves them:
+// the release src/lib/bot/release.json pins, each checked against its size and hash, with their
+// compressed copies (see ./botFiles.mjs). They aren't committed: they're about 40 MB, and a new
+// model would add as much again each time.
 //
 // Run by the client's build (npm's prebuild), which stops if a file can't be had.
 

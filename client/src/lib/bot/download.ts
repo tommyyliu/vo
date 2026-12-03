@@ -1,25 +1,32 @@
 // Files fetched together, saying how far they've got: the bot's loader (./load.ts) fetches its two
 // large files this way, so the progress a page shows is all of them.
 
-/** Bytes downloaded so far, of a total when every server said its file's length. */
-export type Progress = (loaded: number, total: number | null) => void;
+/** Bytes downloaded so far, of the total. */
+export type Progress = (loaded: number, total: number) => void;
+
+/** A file to fetch, and its size as it will arrive. */
+export interface Wanted {
+  readonly address: string;
+  readonly size: number;
+}
 
 /**
- * The files at `addresses`, in order. The total is the files' lengths together, which is the bytes
- * that arrive while nothing compresses them on the way: Vo's server doesn't.
+ * The files `wanted`, in order. The progress counts against their sizes as given, not as the server
+ * says: a server that compresses a file says how long the compressed file is, while what arrives here
+ * is the file itself.
  */
-export async function download(addresses: readonly string[], progress: Progress): Promise<Uint8Array[]> {
-  const responses = await Promise.all(
-    addresses.map(async (address) => {
+export async function download(wanted: readonly Wanted[], progress: Progress): Promise<Uint8Array[]> {
+  const total = wanted.reduce((sum, file) => sum + file.size, 0);
+  const bodies = await Promise.all(
+    wanted.map(async ({ address }) => {
       const response = await fetch(address);
       if (!response.ok || !response.body) throw new Error(`couldn't load ${address} (${response.status})`);
-      return { body: response.body, length: response.headers.get("content-length") };
+      return response.body;
     })
   );
-  const total = responses.every((r) => r.length !== null) ? responses.reduce((sum, r) => sum + Number(r.length), 0) : null;
   let loaded = 0;
   return Promise.all(
-    responses.map(async ({ body }) => {
+    bodies.map(async (body) => {
       const chunks: Uint8Array[] = [];
       const reader = body.getReader();
       for (;;) {

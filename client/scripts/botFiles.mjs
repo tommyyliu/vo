@@ -1,14 +1,18 @@
-// Keeps a folder holding exactly the bot's files that a release pins (src/lib/bot/release.json),
-// each checked against the hash the release gives. scripts/fetch-bot.mjs runs it for the build.
+// Keeps a folder holding exactly the bot's files that a release pins (src/lib/bot/release.json), in
+// a folder of the release's own (bot/bot-v1.0/), each checked against the size and hash the release
+// gives, with its compressed copies beside it (./compress.mjs). scripts/fetch-bot.mjs runs it for the
+// build. A release's files are never changed under the same name, so a browser may keep them for good.
 //
 // A file already there with the right hash is kept, so the network is needed only for a file that's
-// missing or has changed. Anything else in the folder, such as an older release's model or a
-// download cut short, is removed. The network, the pause between attempts and what's said along the
-// way can be passed in, so this can be tested without any of them.
+// missing or has changed. Its copies are written before it, so where a file stands, so do they.
+// Anything else in the folder, such as an older release or a download cut short, is removed. The
+// network, the pause between attempts and what's said along the way can be passed in, so this can be
+// tested without any of them.
 
 import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { COPIES, writeCompressed } from "./compress.mjs";
 
 /** How many times a file is asked for before giving up, when the trouble might pass. */
 const ATTEMPTS = 3;
@@ -19,26 +23,23 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Makes `folder` hold the files `release` pins, and nothing else. Says what it did with each, and
- * throws, after trying them all, if any couldn't be had.
+ * Makes `folder` hold the files `release` pins, in its own folder, and nothing else. Says what it did
+ * with each, and throws, after trying them all, if any couldn't be had.
  *
- * @param {{ release: string, files: { name: string, sha256: string }[] }} release
+ * @param {{ repository: string, tag: string, files: { name: string, size: number, sha256: string }[] }} release
  * @param {string} folder
  */
 export async function syncBotFiles(release, folder, { fetch = globalThis.fetch, wait = sleep, say = console.log } = {}) {
-  await mkdir(folder, { recursive: true });
-  const pinned = new Set(release.files.map((file) => file.name));
-  for (const name of await readdir(folder)) {
-    if (!pinned.has(name)) {
-      await rm(path.join(folder, name), { recursive: true });
-      say(`bot: removed ${name}, which the release doesn't pin`);
-    }
-  }
+  const here = path.join(folder, release.tag);
+  await mkdir(here, { recursive: true });
+  await sweep(folder, new Set([release.tag]), say);
+  await sweep(here, new Set(release.files.flatMap(({ name }) => [name, ...COPIES.map((ending) => name + ending)])), say);
 
+  const from = `${release.repository}/releases/download/${release.tag}`;
   const missing = [];
   for (const file of release.files) {
     try {
-      say(`bot: ${await ensure(file, release.release, folder, { fetch, wait })} ${file.name}`);
+      say(`bot: ${await ensure(file, from, here, { fetch, wait })} ${file.name}`);
     } catch (e) {
       missing.push(file.name);
       say(`bot: couldn't get ${file.name}: ${e instanceof Error ? e.message : e}`);
@@ -47,14 +48,30 @@ export async function syncBotFiles(release, folder, { fetch = globalThis.fetch, 
   if (missing.length > 0) throw new Error(`the bot's files aren't all here: ${missing.join(", ")}`);
 }
 
-/** Makes the file the release pins under `name` stand in `folder`, fetching it unless it's there already. */
-async function ensure({ name, sha256: wanted }, from, folder, network) {
+/** Removes everything in `folder` but what's `kept`, by name. */
+async function sweep(folder, kept, say) {
+  for (const name of await readdir(folder)) {
+    if (kept.has(name)) continue;
+    await rm(path.join(folder, name), { recursive: true });
+    say(`bot: removed ${name}, which the release doesn't pin`);
+  }
+}
+
+/**
+ * Makes the file the release pins under `name` stand in `folder`, with its compressed copies,
+ * fetching it unless it's there already.
+ */
+async function ensure({ name, size, sha256: wanted }, from, folder, network) {
   const file = path.join(folder, name);
   if ((await hashOf(file)) === wanted) return "kept";
   const url = `${from}/${name}`;
   const bytes = await download(url, network);
+  if (bytes.length !== size) throw new Error(`${url} has ${bytes.length} bytes, not the pinned ${size}`);
   const got = sha256(bytes);
   if (got !== wanted) throw new Error(`${url} has sha256 ${got}, not the pinned ${wanted}`);
+  // A file left from before goes first, so it can't stand beside copies that aren't its own.
+  await rm(file, { force: true });
+  await writeCompressed(file, bytes);
   // Written beside it, then moved into place, so a write cut short never stands as the file.
   await writeFile(`${file}.part`, bytes);
   await rename(`${file}.part`, file);

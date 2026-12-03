@@ -2,27 +2,29 @@
 // with a stand-in for the network: each test says what each address answers.
 
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { syncBotFiles } from "./botFiles.mjs";
 
-const FROM = "https://example.test/bot-v1";
+const FROM = "https://example.test/vgo/releases/download/bot-v1";
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
-/** A release of two files, each pinned to its contents' hash. */
+/** The files: a bundle too short to compress, and a model that compresses well. */
+const CONTENTS = { "bundle.js": "the bundle", "model.onnx": "the model ".repeat(100) };
+/** A release of the two, each pinned to its contents' size and hash. */
 const RELEASE = {
-  release: FROM,
-  files: [
-    { name: "bundle.js", sha256: sha256("the bundle") },
-    { name: "model.onnx", sha256: sha256("the model") },
-  ],
+  repository: "https://example.test/vgo",
+  tag: "bot-v1",
+  files: Object.entries(CONTENTS).map(([name, text]) => ({ name, size: text.length, sha256: sha256(text) })),
 };
-const CONTENTS = { "bundle.js": "the bundle", "model.onnx": "the model" };
 
-let folder;
+/** The folder synced, and the release's own folder in it. */
+let folder, here;
 beforeEach(async () => {
   folder = await mkdtemp(path.join(tmpdir(), "bot-files-"));
+  here = path.join(folder, RELEASE.tag);
 });
 afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
@@ -43,17 +45,18 @@ function network(answers = {}) {
     return new Response(answer);
   };
   const waits = [];
-  return { asked, waits, options: { fetch, wait: async (ms) => waits.push(ms), say: () => {} } };
+  const said = [];
+  return { asked, waits, said, options: { fetch, wait: async (ms) => waits.push(ms), say: (line) => said.push(line) } };
 }
 
-const read = (name) => readFile(path.join(folder, name), "utf8");
+const read = (name) => readFile(path.join(here, name), "utf8");
 
 describe("syncBotFiles", () => {
   it("fetches what's missing, and keeps it next time without asking again", async () => {
     const first = network();
     await syncBotFiles(RELEASE, folder, first.options);
     expect(first.asked).toEqual([`${FROM}/bundle.js`, `${FROM}/model.onnx`]);
-    expect(await read("model.onnx")).toBe("the model");
+    expect(await read("model.onnx")).toBe(CONTENTS["model.onnx"]);
 
     const again = network();
     await syncBotFiles(RELEASE, folder, again.options);
@@ -62,24 +65,40 @@ describe("syncBotFiles", () => {
 
   it("fetches a file again when what's there isn't what the release pins", async () => {
     await syncBotFiles(RELEASE, folder, network().options);
-    await writeFile(path.join(folder, "model.onnx"), "damaged");
+    await writeFile(path.join(here, "model.onnx"), "damaged");
     const again = network();
     await syncBotFiles(RELEASE, folder, again.options);
     expect(again.asked).toEqual([`${FROM}/model.onnx`]);
-    expect(await read("model.onnx")).toBe("the model");
+    expect(await read("model.onnx")).toBe(CONTENTS["model.onnx"]);
   });
 
-  it("refuses a file whose hash isn't the pinned one, and leaves nothing of it behind", async () => {
-    const net = network({ [`${FROM}/model.onnx`]: ["not the model"] });
-    await expect(syncBotFiles(RELEASE, folder, net.options)).rejects.toThrow("model.onnx");
-    expect(await readdir(folder)).toEqual(["bundle.js"]);
-  });
-
-  it("removes whatever the release doesn't pin, an older model or a download cut short", async () => {
-    await writeFile(path.join(folder, "model-old.onnx"), "an older model");
-    await writeFile(path.join(folder, "model.onnx.part"), "half a mod");
+  it("writes compressed copies of a file that compresses, and none of one that doesn't", async () => {
     await syncBotFiles(RELEASE, folder, network().options);
-    expect((await readdir(folder)).sort()).toEqual(["bundle.js", "model.onnx"]);
+    expect((await readdir(here)).sort()).toEqual(["bundle.js", "model.onnx", "model.onnx.br", "model.onnx.gz"]);
+    const copy = (ending) => readFile(path.join(here, `model.onnx${ending}`));
+    expect(brotliDecompressSync(await copy(".br")).toString()).toBe(CONTENTS["model.onnx"]);
+    expect(gunzipSync(await copy(".gz")).toString()).toBe(CONTENTS["model.onnx"]);
+  });
+
+  it("refuses a file whose size or hash isn't the pinned one, and leaves nothing of it behind", async () => {
+    const wrong = "the modem ".repeat(100);
+    for (const [sent, why] of [[CONTENTS["model.onnx"] + "!", "bytes, not the pinned"], [wrong, "sha256"]]) {
+      const net = network({ [`${FROM}/model.onnx`]: [sent] });
+      await expect(syncBotFiles(RELEASE, folder, net.options)).rejects.toThrow("model.onnx");
+      expect(net.said.some((line) => line.includes(why))).toBe(true);
+      expect(await readdir(here)).toEqual(["bundle.js"]);
+    }
+  });
+
+  it("removes whatever the release doesn't pin: an older release, an older model, a download cut short", async () => {
+    await mkdir(path.join(folder, "bot-v0"), { recursive: true });
+    await writeFile(path.join(folder, "bot-v0", "model.onnx"), "an older release's model");
+    await mkdir(here, { recursive: true });
+    await writeFile(path.join(here, "model-old.onnx"), "an older model");
+    await writeFile(path.join(here, "model.onnx.part"), "half a mod");
+    await syncBotFiles(RELEASE, folder, network().options);
+    expect(await readdir(folder)).toEqual([RELEASE.tag]);
+    expect((await readdir(here)).sort()).toEqual(["bundle.js", "model.onnx", "model.onnx.br", "model.onnx.gz"]);
   });
 
   it("asks again, a little later each time, when the trouble might pass", async () => {
@@ -87,7 +106,7 @@ describe("syncBotFiles", () => {
     await syncBotFiles(RELEASE, folder, net.options);
     expect(net.asked.filter((url) => url.endsWith("model.onnx"))).toHaveLength(3);
     expect(net.waits).toEqual([1000, 2000]);
-    expect(await read("model.onnx")).toBe("the model");
+    expect(await read("model.onnx")).toBe(CONTENTS["model.onnx"]);
   });
 
   it("gives up after three tries", async () => {

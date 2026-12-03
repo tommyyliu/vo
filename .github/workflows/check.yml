@@ -42,12 +42,12 @@ jobs:
           cache-dependency-path: client/package-lock.json
       - run: npm ci
         working-directory: client
-      # The bot's files (client/scripts/fetch-bot.mjs), about 40 MB, kept between runs until the
-      # release they're pinned to changes.
+      # The bot's files (client/scripts/fetch-bot.mjs), about 40 MB, and their compressed copies, kept
+      # between runs until the release they're pinned to changes, or how they're kept does.
       - uses: actions/cache@v6
         with:
           path: client/static/bot
-          key: bot-${{ hashFiles('client/src/lib/bot/release.json') }}
+          key: bot-${{ hashFiles('client/src/lib/bot/release.json', 'client/scripts/botFiles.mjs', 'client/scripts/compress.mjs') }}
       - run: ./check.sh
       # The tests write the client's copies of the wire types; the ones committed must match.
       - name: The committed wire types are the generated ones

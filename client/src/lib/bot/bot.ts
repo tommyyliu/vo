@@ -22,7 +22,7 @@ export class Bot {
   /** Why the bot can't answer any more, once its worker has failed or it's been closed. */
   #gone: Error | null = null;
 
-  /** @param told how loading goes, from the start: the bot's files are about 40 MB the first time. */
+  /** @param told how loading goes, from the start: the bot's files are about 19 MB to download, compressed, the first time. */
   constructor(
     told: (status: Status) => void,
     worker: () => WorkerLike = () => new Worker(new URL("./bot.worker.ts", import.meta.url), { type: "module" })

@@ -46,11 +46,15 @@
 	/** The move aimed at, as it would leave the board: only on the person's move. */
 	const aimDrawn = $derived(game?.personToMove && model ? aiming?.drawnOn(model) : null);
 	/**
-	 * What the bot's seat says it's doing: how loading goes, then whether it's thinking. Loading goes
-	 * in tens: the line is read out as it changes.
+	 * What the bot's seat says it's doing: how loading goes, then whether it's thinking. The download
+	 * goes in tens, since the line is read out as it changes; before it starts, and once it's done
+	 * while the bot is made ready, it's just loading.
 	 */
 	const botDoing = $derived.by(() => {
-		if (status.phase === 'loading') return status.total ? `Loading ${10 * Math.floor((10 * status.loaded) / status.total)}%` : 'Loading…';
+		if (status.phase === 'loading') {
+			const { loaded, total } = status;
+			return total && loaded < total ? `Loading ${10 * Math.floor((10 * loaded) / total)}%` : 'Loading…';
+		}
 		return game?.thinking ? 'Thinking…' : '';
 	});
 	/** Why the bot can't play, in words for the player: why exactly is in the console. */
