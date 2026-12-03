@@ -1,7 +1,7 @@
 // What the Watch page shows: the games being played, each with its board as it stands, and the
-// games finished lately. The list is asked for again every 15 seconds while the page is in view,
-// and at once when it comes back into view. Each live game's board is drawn once the rules are
-// here, and again when its position or last move changes.
+// games finished lately, each with its board as it ended. The list is asked for again every 15
+// seconds while the page is in view, and at once when it comes back into view. Each game's board
+// is drawn once the rules are here, and again when its position or last move changes.
 //
 // Kept apart from the page, which only shows it, so it can be tested without one: asking the
 // server, and whether the page is in view, are passed in, and stood in for in the tests. Drawing a
@@ -9,7 +9,10 @@
 
 import type { BoardScene } from "../board/scene";
 import { call } from "./api";
-import type { WatchedGame, Watching } from "./wire";
+import type { FinishedGame, WatchedGame, Watching } from "./wire";
+
+/** A game Watch draws a board for: one being played, or one finished lately. */
+export type ListedGame = WatchedGame | FinishedGame;
 
 export const REFRESH_MS = 15_000;
 
@@ -23,12 +26,12 @@ export interface WatchListOptions {
 export class WatchList {
   watching = $state.raw<Watching | null>(null);
   failed = $state("");
-  /** Each live game's board, keyed by the data used to draw it. */
+  /** Each game's board, keyed by the data used to draw it. */
   #boards = $state.raw(new Map<number, { key: string; scene: BoardScene }>());
 
   readonly #ask: () => Promise<Watching>;
   readonly #inView: () => boolean;
-  #draw: ((game: WatchedGame) => BoardScene) | null = null;
+  #draw: ((game: ListedGame) => BoardScene) | null = null;
 
   constructor(options: WatchListOptions = {}) {
     this.#ask = options.ask ?? (() => call<Watching>("GET", "/watch"));
@@ -50,12 +53,12 @@ export class WatchList {
   }
 
   /** Draws the boards from now on, with the rules: until then the games are listed without them. */
-  drawWith(draw: (game: WatchedGame) => BoardScene): void {
+  drawWith(draw: (game: ListedGame) => BoardScene): void {
     this.#draw = draw;
     this.#drawBoards();
   }
 
-  /** A live game's board, once drawn. */
+  /** A game's board, once drawn. */
   board(game: number): BoardScene | undefined {
     return this.#boards.get(game)?.scene;
   }
@@ -75,7 +78,7 @@ export class WatchList {
     const draw = this.#draw;
     if (!draw || !this.watching) return;
     const next = new Map<number, { key: string; scene: BoardScene }>();
-    for (const game of this.watching.live) {
+    for (const game of [...this.watching.live, ...this.watching.finished]) {
       const kept = this.#boards.get(game.id);
       const key = JSON.stringify([game.position, game.last]);
       next.set(game.id, kept?.key === key ? kept : { key, scene: draw(game) });

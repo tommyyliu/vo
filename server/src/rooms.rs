@@ -57,7 +57,7 @@ use crate::errors::internal;
 use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
 use crate::ratings::GameRatings;
 use crate::sockets::{self, Connection};
-use crate::watch::{ShownPosition, WatchedGame};
+use crate::watch::{Ended, ShownPosition, WatchedGame};
 use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, Said, ToBrowser, UndoRequest};
 use attendance::Attendance;
 
@@ -92,6 +92,15 @@ impl Rooms {
             .entry(id)
             .or_insert_with(|| Arc::new(Mutex::new(room)));
         Ok(Some(room.clone()))
+    }
+
+    /// What Watch shows of a game that's over: its board as it ended, from its room, made if
+    /// nobody has opened the game since the server started. None when there's no such game.
+    pub async fn ended(&self, db: &PgPool, id: i64) -> sqlx::Result<Option<Ended>> {
+        let Some(room) = self.open(db, id).await? else {
+            return Ok(None);
+        };
+        Ok(Some(room.lock().await.as_ended()))
     }
 
     /// Every game being played, as it stands. Every such game has a room from its start, so the
@@ -664,6 +673,15 @@ impl Room {
             last: self.game.moves.last().map(|saved| saved.chosen),
             ratings: self.game.ratings,
         })
+    }
+
+    /// What Watch shows of this game once it's over.
+    fn as_ended(&self) -> Ended {
+        Ended {
+            position: ShownPosition::of(&self.position),
+            last: self.game.moves.last().map(|saved| saved.chosen),
+            ratings: self.game.ratings,
+        }
     }
 
     /// Whether the game goes on: it has no result, and the rules replay it.

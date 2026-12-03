@@ -1,7 +1,7 @@
 // Watch, and the nav bar that leads to it: a game being played is listed with its board as it
 // stands, and opens to watch; the list catches up when the page comes back into view; once the
-// game is over it's listed as finished, to review, while games called off or interrupted aren't.
-// The nav bar's pages go where they say, and mark the one you're on.
+// game is over it's listed as finished, with its board as it ended, to review, while games called
+// off or interrupted aren't. The nav bar's pages go where they say, and mark the one you're on.
 
 import { execFileSync } from "node:child_process";
 import { DB, SITE, check, clickBoard, done, guestGame, newPage, pathOf } from "./lib.mjs";
@@ -12,7 +12,15 @@ await watcher.goto(`${SITE}/watch`);
 /** This test's game on the Watch page: other tests' games may be listed too. */
 const card = () => watcher.locator(".live li", { hasText: blackName });
 
+/** Shows more of a list, while there's more, until `listed` is among it. */
+async function showUntil(listed, list) {
+  const more = watcher.getByRole("region", { name: list }).getByRole("button", { name: "Show more" });
+  while ((await listed().count()) === 0 && (await more.count()) > 0) await more.click();
+}
+
 // ---- Live ----
+await watcher.getByRole("heading", { name: /^Live now/ }).waitFor();
+await showUntil(card, /^Live now/);
 await card().waitFor();
 check((await card().innerText()).includes(whiteName) && (await card().innerText()).includes("no moves yet"), "a game being played is listed, with its players");
 check((await card().locator("svg circle").count()) === 0, "with its board, empty before the first move");
@@ -21,7 +29,7 @@ await clickBoard(black, 0.5, 0.5);
 await white.getByText("Your move").waitFor();
 // As if the page had been in another tab, and come back.
 await watcher.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-await card().getByText("move 1").waitFor();
+await card().getByText(/move 1 · White to play/).waitFor();
 check((await card().locator("svg circle").count()) >= 1, "coming back into view, the list catches up: the board shows the stone");
 
 await card().getByRole("link", { name: "Watch" }).click();
@@ -42,8 +50,12 @@ execFileSync("psql", ["-d", DB, "-qc", `
   where b.name = ${quoted(blackName)} and w.name = ${quoted(whiteName)}`]);
 await watcher.goto(`${SITE}/watch`);
 const finished = watcher.locator(".finished li", { hasText: blackName });
+await watcher.getByRole("heading", { name: "Finished lately" }).waitFor();
+await showUntil(() => finished, "Finished lately");
 await finished.waitFor();
 check((await finished.innerText()).includes(`${blackName} won by resignation`), "once over, it's listed as finished, with how it ended");
+await finished.locator("svg circle").first().waitFor();
+check(true, "and its board as it ended");
 check((await finished.getByRole("link", { name: "Review" }).getAttribute("href")) === `/analysis?game=${game}`, "to review");
 check((await card().count()) === 0, "and no longer as being played");
 check((await watcher.locator(".finished li", { hasText: blackName }).count()) === 1, "games called off or interrupted aren't listed as finished");

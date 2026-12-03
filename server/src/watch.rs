@@ -1,13 +1,14 @@
 //! Watch: the games being played now, each with its board as it stands, and the games finished
-//! lately. Every game being played has a room from the moment it starts (`rooms::keep_time`), so
-//! the rooms are the list of live games, and each already holds its position: the boards come
-//! from memory. The finished games come from the database.
+//! lately, each with its board as it ended. Every game being played has a room from the moment it
+//! starts (`rooms::keep_time`), so the rooms are the list of live games, and each already holds
+//! its position: the boards come from memory. The finished games are listed from the database,
+//! and their boards come from their rooms too, each made the first time it's needed: a finished
+//! game is replayed once, then kept.
 
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
-use sqlx::PgPool;
 use ts_rs::TS;
 
 use crate::App;
@@ -96,7 +97,7 @@ impl ShownPosition {
     }
 }
 
-/// A game finished lately.
+/// A game finished lately, with its board as it ended.
 #[derive(Serialize, TS)]
 #[ts(export)]
 pub struct FinishedGame {
@@ -106,13 +107,26 @@ pub struct FinishedGame {
     pub white: PlayerName,
     pub size: i32,
     pub result: GameResult,
+    pub position: ShownPosition,
+    /// The last move, for the page to mark.
+    pub last: Option<Move>,
+    /// A rated game's ratings, as they stood when it began.
+    pub ratings: Option<GameRatings>,
+}
+
+/// What Watch shows of a finished game's room: its board as it ended, its last move, and its
+/// ratings.
+pub struct Ended {
+    pub position: ShownPosition,
+    pub last: Option<Move>,
+    pub ratings: Option<GameRatings>,
 }
 
 async fn watch(State(app): State<App>) -> ApiResult<Json<Watching>> {
     let mut live = app.rooms.live().await;
     live.sort_by(|a, b| strength(b).total_cmp(&strength(a)).then(b.id.cmp(&a.id)));
     live.truncate(SHOWN);
-    let finished = finished_lately(&app.db).await.map_err(internal)?;
+    let finished = finished_lately(&app).await.map_err(internal)?;
     Ok(Json(Watching { live, finished }))
 }
 
@@ -125,7 +139,7 @@ fn strength(game: &WatchedGame) -> f64 {
 }
 
 /// The games played to an end in the last `LATELY_HOURS`, the latest first.
-async fn finished_lately(db: &PgPool) -> sqlx::Result<Vec<FinishedGame>> {
+async fn finished_lately(app: &App) -> sqlx::Result<Vec<FinishedGame>> {
     #[derive(sqlx::FromRow)]
     struct Row {
         id: i64,
@@ -153,12 +167,17 @@ async fn finished_lately(db: &PgPool) -> sqlx::Result<Vec<FinishedGame>> {
     )
     .bind(LATELY_HOURS)
     .bind(i64::try_from(SHOWN).expect("a page is small"))
-    .fetch_all(db)
+    .fetch_all(&app.db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| {
-            Some(FinishedGame {
+    let mut finished = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(ended) = app.rooms.ended(&app.db, row.id).await? else {
+            continue;
+        };
+        let result =
+            GameResult::from_columns(Some(&row.ended_by), row.winner.as_deref(), row.margin);
+        if let Some(result) = result {
+            finished.push(FinishedGame {
                 id: row.id,
                 size: row.size,
                 black: PlayerName {
@@ -169,12 +188,12 @@ async fn finished_lately(db: &PgPool) -> sqlx::Result<Vec<FinishedGame>> {
                     name: row.white,
                     guest: row.white_guest,
                 },
-                result: GameResult::from_columns(
-                    Some(&row.ended_by),
-                    row.winner.as_deref(),
-                    row.margin,
-                )?,
-            })
-        })
-        .collect())
+                result,
+                position: ended.position,
+                last: ended.last,
+                ratings: ended.ratings,
+            });
+        }
+    }
+    Ok(finished)
 }
