@@ -2,11 +2,12 @@
 // ./analysisBoard.svelte.ts.
 
 import { describe, expect, it } from "vitest";
-import type { Move } from "../board/rules";
+import type { Color, Move } from "../board/rules";
 import { standInRules } from "../board/standInRules";
 import type { GameRecord } from "../live/wire";
 import { AnalysisBoard } from "./analysisBoard.svelte";
 import { SgfError } from "./sgf";
+import { moveNumber } from "./tree";
 
 const at = (x: number): Move => ({ kind: "place", x, y: 0.5 });
 const PASS: Move = { kind: "pass" };
@@ -14,6 +15,8 @@ const PASS: Move = { kind: "pass" };
 const ILLEGAL_X = 0.99;
 const ILLEGAL = at(ILLEGAL_X);
 const rules = standInRules(ILLEGAL_X);
+/** A move node's action: `move`, played by `color`. */
+const moved = (color: Color, move: Move) => ({ kind: "move", move: { ...move, color } });
 
 const empty = () => AnalysisBoard.empty(rules, 1 / 18, 0.09);
 
@@ -39,15 +42,15 @@ describe("AnalysisBoard", () => {
     board.back();
     board.play(at(0.3));
     expect(board.untouched).toBe(false);
-    expect(board.current.move).toEqual(at(0.3));
+    expect(board.current.action).toEqual(moved("W", at(0.3)));
     board.beside(-1);
-    expect(board.current.move).toEqual(at(0.2));
+    expect(board.current.action).toEqual(moved("W", at(0.2)));
     board.toStart();
     expect(board.current).toBe(board.tree.root);
     board.toEnd();
-    expect(board.current.move).toEqual(at(0.2));
+    expect(board.current.action).toEqual(moved("W", at(0.2)));
     board.on();
-    expect(board.current.move, "nothing after the end").toEqual(at(0.2));
+    expect(board.current.action, "nothing after the end").toEqual(moved("W", at(0.2)));
   });
 
   it("refuses what the rules refuse, and counts only what changed it", () => {
@@ -73,7 +76,7 @@ describe("AnalysisBoard", () => {
 
   it("opens a finished game at its last move, whose own moves stay put", () => {
     const board = AnalysisBoard.ofGame(rules, "7", record([at(0.1), at(0.2)]));
-    expect(board.current.move).toEqual(at(0.2));
+    expect(board.current.action).toEqual(moved("W", at(0.2)));
     expect(board.canTakeOut).toBe(false);
     board.back();
     board.play(at(0.3));
@@ -89,6 +92,21 @@ describe("AnalysisBoard", () => {
     expect(board.changed).toBe(true);
     board.comment("  ");
     expect(board.commented.has(board.current)).toBe(false);
+  });
+
+  it("keeps root and branch setups, the side to move, and the move number across a round trip", () => {
+    const text = "(;GM[VGO]RA[0.05]AB[0.15,0.5][0.35,0.5]PL[W];W[];AW[0.15,0.5]AE[0.35,0.5]PL[W]C[Setup];W[0.8,0.5])";
+    const { board, problems } = AnalysisBoard.ofFile(rules, "setup.sgf", text);
+    expect(problems).toEqual([]);
+    expect(moveNumber(board.current)).toBe(2);
+    expect(board.current.state.last?.move.color).toBe("W");
+    board.back();
+    expect(board.current.state.position.passes).toBe(0);
+    expect(board.current.state.position.stones).toEqual([{ x: 0.15, y: 0.5, c: "W" }]);
+    expect(board.current.comment).toBe("Setup");
+    const saved = board.sgf().text;
+    expect(saved).toContain("AB[0.15,0.5][0.35,0.5]PL[W];W[];AW[0.15,0.5]AE[0.35,0.5]PL[W]C[Setup];W[0.8,0.5]");
+    expect(AnalysisBoard.ofFile(rules, "setup.sgf", saved).board.sgf().text).toBe(saved);
   });
 
   it("forgets the comment markers of a removed branch", () => {
@@ -114,7 +132,7 @@ describe("AnalysisBoard", () => {
     const text = "(;GM[VO]RA[0.05]C[The start.];B[0.1,0.5]C[First.](;W[0.99,0.5])(;W[0.2,0.5]))";
     const { board, problems } = AnalysisBoard.ofFile(rules, "mine.sgf", text);
     expect(problems).toEqual(["Move 2 can't be played there: its line stops before it."]);
-    expect(board.current.move).toEqual(at(0.2));
+    expect(board.current.action).toEqual(moved("W", at(0.2)));
     expect(board.commented.size).toBe(2);
     expect(board.canTakeOut, "a file's moves aren't a game's").toBe(true);
     expect(board.changed).toBe(false);

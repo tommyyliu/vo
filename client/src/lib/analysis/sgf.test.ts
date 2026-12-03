@@ -1,39 +1,40 @@
-// SGF in and out, with the rules stood in for as in ./tree.test.ts: a board is the list of moves so
-// far, the sides take turns, and one point is off-limits. See ./sgf.ts.
+// SGF in and out, using stand-in rules that take turns and refuse one point.
 
 import { describe, expect, it } from "vitest";
-import type { Color, Move } from "../board/rules";
+import { emptyPosition, type Color, type Move } from "../board/rules";
+import { standInRules } from "../board/standInRules";
+import { stepWith } from "./analysisBoard.svelte";
 import { SgfError, parse, readRecord, readResult, replay, resultForRecord, writeRecord } from "./sgf";
-import { MoveTree, sameMove, type TreeNode } from "./tree";
+import { endOfLine, moveNumber, MoveTree, type TreeNode } from "./tree";
 import selfPlay from "./fixtures/vgo-self-play.sgf?raw";
 
 const at = (x: number, y = 0.5): Move => ({ kind: "place", x, y });
 const PASS: Move = { kind: "pass" };
-const ILLEGAL = at(0.99);
-const BOARD = { radius: 1 / 18, komi: 0.09 };
+const rules = standInRules(0.99);
+/** A move node's action: `move`, played by `color`. */
+const moved = (color: Color, move: Move) => ({ kind: "move", move: { ...move, color } });
 
-type Board = readonly Move[];
-function tree() {
-  return new MoveTree<Board>([], (moves, move) => (sameMove(move, ILLEGAL) ? null : [...moves, move]));
+function tree(position = emptyPosition(1 / 18, 0.09)) {
+  return new MoveTree({ position, last: null }, stepWith(rules));
 }
-const toMove = (moves: Board): Color => (moves.length % 2 === 0 ? "B" : "W");
 
 /** Plays a line of moves from `from`, and answers the last node. */
-function line(t: MoveTree<Board>, from: TreeNode<Board>, moves: Move[]) {
+function line(t: MoveTree, from: TreeNode, moves: Move[]) {
   let node = from;
   for (const move of moves) node = t.play(node, move)!;
   return node;
 }
 
 /** The tree as plain data, to compare two trees by. */
-function shape(node: TreeNode<Board>): unknown {
-  return { move: node.move, comment: node.comment, children: node.children.map(shape) };
+function shape(node: TreeNode): unknown {
+  return { action: node.action, comment: node.comment, children: node.children.map(shape) };
 }
 
 /** A tree read back from `text`, and what didn't go in. */
 function readBack(text: string) {
-  const t = tree();
-  const problems = replay(t, readRecord(text), toMove);
+  const record = readRecord(text);
+  const t = tree(record.position);
+  const problems = replay(t, record);
   return { t, problems };
 }
 
@@ -68,7 +69,7 @@ describe("writing and reading back", () => {
     line(t, third.parent!, [PASS, PASS]);
     line(t, t.root, [at(0.2, 0.8)]).comment = "Or the corner: [it's] a \\ choice.";
 
-    const text = writeRecord(t.root, BOARD, {}, "abc");
+    const text = writeRecord(t.root, {}, "abc");
     const { t: back, problems } = readBack(text);
     expect(problems).toEqual([]);
     expect(shape(back.root)).toEqual(shape(t.root));
@@ -78,45 +79,48 @@ describe("writing and reading back", () => {
     const t = tree();
     const second = line(t, t.root, [at(0.5), at(0.3)]);
     line(t, second.parent!, [PASS]);
-    const text = writeRecord(t.root, BOARD, {}, "abc");
+    const text = writeRecord(t.root, {}, "abc");
     expect(text).toBe(`(;FF[4]CA[UTF-8]AP[Vo:abc]GM[VO]SZ[1]RA[${1 / 18}]KM[0.09];B[0.5,0.5](;W[0.3,0.5])(;W[]))\n`);
   });
 
   it("keeps every point exactly, to the last bit", () => {
-    const t = tree();
+    const t = tree(emptyPosition(1 / 38, 1 / 7));
     const awkward = [0.1 + 0.2, 1 / 3, 0.9258291377108194, Math.SQRT1_2 / 2];
     line(t, t.root, awkward.map((x) => at(x, 1 - x)));
-    const { t: back } = readBack(writeRecord(t.root, { radius: 1 / 38, komi: 0.02 }, {}, "abc"));
+    const { t: back } = readBack(writeRecord(t.root, {}, "abc"));
     expect(shape(back.root)).toEqual(shape(t.root));
-    expect(readRecord(writeRecord(t.root, { radius: 1 / 38, komi: 1 / 7 }, {}, "")).komi).toBe(1 / 7);
+    expect(back.root.state.position).toEqual(t.root.state.position);
   });
 
   it("keeps who played and how it ended", () => {
     const info = { black: "Odd Otter", white: "zed]", result: "W+R" };
-    expect(readRecord(writeRecord(tree().root, BOARD, info, "abc")).info).toEqual(info);
-    expect(readRecord(writeRecord(tree().root, BOARD, {}, "abc")).info).toEqual({});
+    expect(readRecord(writeRecord(tree().root, info, "abc")).info).toEqual(info);
+    expect(readRecord(writeRecord(tree().root, {}, "abc")).info).toEqual({});
   });
 });
 
 describe("reading", () => {
   it("reads a record vgo's self-play wrote", () => {
     const record = readRecord(selfPlay);
-    expect(record.radius).toBe(0.05555555555555555);
+    expect(record.position.radius).toBe(0.05555555555555555);
     expect(record.info.result).toBe("B+0.067");
     const { t, problems } = readBack(selfPlay);
     expect(problems).toEqual([]);
-    let last = t.root;
-    while (last.children[0]) last = last.children[0];
-    expect(last.state).toHaveLength(41);
-    expect(last.move).toEqual(PASS);
-    expect(last.state).toContainEqual(at(0.9258291377108194, 0.08197272057566511));
+    const last = endOfLine(t.root);
+    expect(moveNumber(last)).toBe(41);
+    expect(last.action).toEqual(moved("B", PASS));
+    expect(last.state.position.stones).toContainEqual(
+      expect.objectContaining({ x: 0.9258291377108194, y: 0.08197272057566511 }),
+    );
   });
 
   it("refuses a file that isn't a Voronoi Go record, or can't be opened", () => {
     expect(() => readRecord("(;GM[1]SZ[19];B[dd])")).toThrow(/isn't a Voronoi Go record/);
     expect(() => readRecord("(;GM[VO]KM[0])")).toThrow(/radius/);
     expect(() => readRecord("(;GM[VO]RA[0.6])")).toThrow(/doesn't fit/);
-    expect(() => readRecord("(;GM[VO]RA[0.05]AB[0.5,0.5])")).toThrow(/stones set on the board/);
+    expect(() => readRecord("(;GM[VO]RA[0.05]PL[X])")).toThrow(/isn't B or W/);
+    expect(() => readRecord("(;GM[VO]RA[0.05];B[]AB[0.5,0.5])")).toThrow(/both a move and a setup/);
+    expect(() => readRecord("(;GM[VO]RA[0.05]AB[0.5,0.5]AW[0.5,0.5])")).toThrow(/same point/);
     expect(() => readRecord("(;GM[VO]RA[0.05];B[0.5])")).toThrow(/isn't a point/);
     expect(() => readRecord("(;GM[VO]RA[0.05];B[a,0.5])")).toThrow(/isn't a number/);
   });
@@ -128,19 +132,47 @@ describe("reading", () => {
       "Move 2 can't be played there: its line stops before it.",
     ]);
     const first = t.root.children[0]!;
-    expect(first.children.map((child) => child.move)).toEqual([at(0.2)]);
-    expect(first.children[0]!.children[0]!.move).toEqual(at(0.4));
+    expect(first.children.map((child) => child.action)).toEqual([moved("W", at(0.2))]);
+    expect(first.children[0]!.children[0]!.action).toEqual(moved("B", at(0.4)));
   });
 
-  it("goes through a node with no move, and stops a line that sets stones", () => {
-    const record = readRecord("(;GM[VO]RA[0.05];B[0.5,0.5];C[between];W[0.3,0.5](;AB[0.1,0.1];W[0.2,0.5])(;B[0.7,0.5]))");
-    expect(record.skipped).toEqual([
-      "A comment between moves, before move 2, was left out.",
-      "A line sets stones on the board at move 3, which Vo can't follow: it stops there.",
-    ]);
-    const second = record.moves[0]!.children[0]!;
-    expect(second.move).toEqual(at(0.3));
-    expect(second.children.map((child) => child.move)).toEqual([at(0.7)]);
+  it("takes whose turn it is after a setup from the move after it, when the setup doesn't say", () => {
+    const { t, problems } = readBack("(;GM[VO]RA[0.05]AB[0.2,0.2];W[0.8,0.8];B[0.5,0.5];AB[0.3,0.3];B[0.6,0.6])");
+    expect(problems).toEqual([]);
+    expect(t.root.state.position.toMove).toBe("W");
+    expect(moveNumber(endOfLine(t.root))).toBe(3);
+  });
+
+  it("finds the setup's next move through notes", () => {
+    const { t, problems } = readBack("(;GM[VO]RA[0.05]AB[0.2,0.2];C[White to play];C[Try the corner];W[0.8,0.8])");
+    expect(problems).toEqual([]);
+    expect(t.root.state.position.toMove).toBe("W");
+    expect(t.root.children[0]!.comment).toBe("White to play");
+    expect(endOfLine(t.root).action).toEqual(moved("W", at(0.8, 0.8)));
+  });
+
+  it("leaves a later setup to set its own turn", () => {
+    const { t, problems } = readBack("(;GM[VO]RA[0.05]AB[0.2,0.2];C[Before];AW[0.4,0.4]PL[W];W[0.8,0.8])");
+    expect(problems).toEqual([]);
+    expect(t.root.state.position.toMove).toBe("B");
+    expect(endOfLine(t.root).action).toEqual(moved("W", at(0.8, 0.8)));
+  });
+
+  it("keeps a comment between moves as a separate node", () => {
+    const { t, problems } = readBack("(;GM[VO]RA[0.05];B[0.5,0.5];C[between];W[0.3,0.5])");
+    expect(problems).toEqual([]);
+    const note = t.root.children[0]!.children[0]!;
+    expect(note.action).toEqual({ kind: "note" });
+    expect(note.comment).toBe("between");
+    expect(note.children[0]!.action).toEqual(moved("W", at(0.3)));
+    expect(writeRecord(t.root, {}, "abc")).toContain(";B[0.5,0.5];C[between];W[0.3,0.5]");
+  });
+
+  it("keeps branches starting with the same move distinct, with their comments and continuations", () => {
+    const { t, problems } = readBack("(;GM[VO]RA[0.05](;B[0.5,0.5]C[first];W[])(;B[0.5,0.5]C[second];W[0.2,0.5]))");
+    expect(problems).toEqual([]);
+    expect(t.root.children.map((child) => child.comment)).toEqual(["first", "second"]);
+    expect(shape(readBack(writeRecord(t.root, {}, "abc")).t.root)).toEqual(shape(t.root));
   });
 
   it("finds the result on whichever node of the main line it's noted", () => {

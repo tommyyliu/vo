@@ -7,17 +7,20 @@
 // longer gives them out; VO says plainly what game this is. The spec leaves a point's form to each
 // game: ours is "x,y" in board units, each number the shortest decimal that reads back to the very
 // same double, since legality turns on differences far below any rounding we'd choose. B[] is a
-// pass. RA, the stone radius, is a property of our own. SZ[1] says the board is the unit square.
+// pass. AB, AW and AE set stones on the board by hand and clear points, and PL says whose turn it is
+// after, as the spec has them. RA, the stone radius, is a property of our own. SZ[1] says the board
+// is the unit square.
 // Records from vgo, which wrote GM[VGO], read the same.
 //
 // `parse` reads any SGF into nodes of properties and knows nothing of the game; `readRecord` reads
 // Vo's properties off them. Neither knows the rules: `replay` plays a record into a MoveTree, which
 // has them.
 
-import type { Color, Move } from "../board/rules";
+import { emptyPosition, type Color, type PlayedMove, type Point, type Position } from "../board/rules";
 import type { GameResult } from "../live/wire";
 import { SIDE_NAME } from "../words";
-import { type MoveTree, type TreeNode } from "./tree";
+import { applySetup, pointKey, type SetupEdit } from "../board/setup";
+import { moveNumber, type MoveTree, type NodeAction, type TreeNode } from "./tree";
 
 /** A file that can't be read as a record, and why. */
 export class SgfError extends Error {}
@@ -119,28 +122,25 @@ export interface GameInfo {
   readonly result?: string | undefined;
 }
 
-/** A move a record holds, with what's said about the position it leads to, and the moves tried after it. */
-export interface RecordMove {
-  readonly color: Color;
-  readonly move: Move;
-  readonly comment: string;
-  readonly children: readonly RecordMove[];
-}
-
 /** A record read from a file, before the rules see its moves. */
 export interface SgfRecord {
-  readonly radius: number;
-  readonly komi: number;
+  /** The board it starts from: empty, or as its first node sets it up. */
+  readonly position: Position;
   readonly info: GameInfo;
-  /** What's said about the empty board. */
+  /** What's said about the board it starts from. */
   readonly comment: string;
-  /** The first moves: the main line's, then any variations. */
-  readonly moves: readonly RecordMove[];
-  /** What was in the file but left out, in words. */
-  readonly skipped: readonly string[];
+  /** The nodes after the first: the main line's, then any variations. */
+  readonly children: readonly RecordNode[];
 }
 
-const one = (props: ReadonlyMap<string, readonly string[]>, key: string) => props.get(key)?.[0];
+/** A node of a record after its first, as a tree node is: what it does, what's said of it, and what follows. */
+interface RecordNode {
+  readonly action: NodeAction;
+  readonly comment: string;
+  readonly children: readonly RecordNode[];
+}
+
+const one = (props: SgfNode["props"], key: string) => props.get(key)?.[0];
 
 function number(text: string, what: string): number {
   const value = Number(text);
@@ -148,20 +148,63 @@ function number(text: string, what: string): number {
   return value;
 }
 
-/** The move a node holds, or null for none. */
-function moveOf(props: ReadonlyMap<string, readonly string[]>): { color: Color; move: Move } | null {
+/** A point, from its "x,y". */
+function point(text: string): Point {
+  const parts = text.split(",");
+  if (parts.length !== 2) throw new SgfError(`"${text}" isn't a point: a point is "x,y"`);
+  return { x: number(parts[0]!, "x"), y: number(parts[1]!, "y") };
+}
+
+/** The move a node holds, with whose it is, or null for none. */
+function moveOf(props: SgfNode["props"]): PlayedMove | null {
+  if (props.has("B") && props.has("W")) throw new SgfError("A node has both a Black and a White move");
   for (const color of ["B", "W"] as const) {
     const text = one(props, color);
     if (text === undefined) continue;
-    if (text === "") return { color, move: { kind: "pass" } };
-    const parts = text.split(",");
-    if (parts.length !== 2) throw new SgfError(`"${text}" isn't a point: a point is "x,y"`);
-    return { color, move: { kind: "place", x: number(parts[0]!, "x"), y: number(parts[1]!, "y") } };
+    return text === "" ? { kind: "pass", color } : { kind: "place", color, ...point(text) };
   }
   return null;
 }
 
-const SETUP = ["AB", "AW", "AE"];
+/** Whether a node sets the board up: puts stones on it (AB, AW), clears points (AE), or says whose turn it is (PL). */
+const holdsSetup = (props: SgfNode["props"]) => ["AB", "AW", "AE", "PL"].some((key) => props.has(key));
+
+/** The first move on this line through any notes, leaving another setup to choose its own turn. */
+function nextMoveColor(node: SgfNode): Color | null {
+  for (let next = node.children[0]; next; next = next.children[0]) {
+    const { props } = next;
+    if (holdsSetup(props)) break;
+    if (props.has("B")) return "B";
+    if (props.has("W")) return "W";
+  }
+  return null;
+}
+
+/** The setup a node holds. Without PL, Vo takes the turn from the next move on its line. */
+function setupOf(node: SgfNode): SetupEdit | null {
+  const { props } = node;
+  if (!holdsSetup(props)) return null;
+  const said = one(props, "PL") ?? null;
+  if (said !== null && said !== "B" && said !== "W") throw new SgfError(`PL[${said}] isn't B or W`);
+  const add = (["B", "W"] as const).flatMap((c) => (props.get(`A${c}`) ?? []).map((text) => ({ ...point(text), c })));
+  const remove = (props.get("AE") ?? []).map(point);
+  const points = [...add, ...remove];
+  if (new Set(points.map(pointKey)).size !== points.length) throw new SgfError("A setup lists the same point more than once");
+  return { add, remove, toMove: said ?? nextMoveColor(node) };
+}
+
+function recordNode(node: SgfNode): RecordNode {
+  const { props, children } = node;
+  const move = moveOf(props);
+  const setup = setupOf(node);
+  if (move && setup) throw new SgfError("A node has both a move and a setup");
+  const action: NodeAction = move
+    ? { kind: "move", move }
+    : setup
+      ? { kind: "setup", edit: setup }
+      : { kind: "note" };
+  return { action, comment: one(props, "C") ?? "", children: children.map(recordNode) };
+}
 
 /** Reads a Vo record, or a vgo one: throws SgfError on a file that isn't one. */
 export function readRecord(text: string): SgfRecord {
@@ -173,68 +216,55 @@ export function readRecord(text: string): SgfRecord {
   if (radiusText === undefined) throw new SgfError("It doesn't give the stones' radius, RA[]");
   const radius = number(radiusText, "The radius");
   if (!(radius > 0 && radius < 0.5)) throw new SgfError(`A radius of ${radius} doesn't fit the board`);
-  if (SETUP.some((key) => props.has(key))) throw new SgfError("It starts from stones set on the board, which Vo can't open yet");
-  if (moveOf(props)) throw new SgfError("Its first node holds a move, where the empty board should be");
+  if (moveOf(props)) throw new SgfError("Its first node holds a move, where the starting position should be");
 
-  const skipped: string[] = [];
-  /** The moves after `node`, the `number`th move being the first of them. */
-  const movesAfter = (node: SgfNode, number: number): RecordMove[] =>
-    node.children.flatMap((child): RecordMove[] => {
-      if (SETUP.some((key) => child.props.has(key))) {
-        skipped.push(`A line sets stones on the board at move ${number}, which Vo can't follow: it stops there.`);
-        return [];
-      }
-      const played = moveOf(child.props);
-      if (!played) {
-        // A node with no move: its children go on from the move before it.
-        if (one(child.props, "C")) skipped.push(`A comment between moves, before move ${number}, was left out.`);
-        return movesAfter(child, number);
-      }
-      return [{ ...played, comment: one(child.props, "C") ?? "", children: movesAfter(child, number + 1) }];
-    });
-
+  // KM is always written; a record from before vgo wrote it was played without komi.
+  const start = emptyPosition(radius, number(one(props, "KM") ?? "0", "The komi"));
+  const setup = setupOf(root);
   // A result can be noted on any node of the main line: SGF says where the game ended.
   let result: string | undefined;
   for (let node: SgfNode | undefined = root; node && !result; node = node.children[0]) result = one(node.props, "RE");
   return {
-    radius,
-    // KM is always written; a record from before vgo wrote it was played without komi.
-    komi: number(one(props, "KM") ?? "0", "The komi"),
+    position: setup ? applySetup(start, setup) : start,
     info: { black: one(props, "PB") || undefined, white: one(props, "PW") || undefined, result: result || undefined },
     comment: one(props, "C") ?? "",
-    moves: movesAfter(root, 1),
-    skipped,
+    children: root.children.map(recordNode),
   };
 }
 
 /**
- * Plays a record's moves into `tree`, from its root, and answers what wasn't played, in words. A
- * move the rules refuse, or one that isn't its side's turn, ends its line there. `toMove` says
- * whose turn it is on a board of the tree.
+ * Puts a record's nodes into `tree` after its root, and answers what wasn't put in, in words. A
+ * node the rules refuse ends its line there: a move that isn't its side's turn, or can't be played
+ * where it is, or a setup that leaves a board they can't play on.
  */
-export function replay<S>(tree: MoveTree<S>, record: SgfRecord, toMove: (state: S) => Color): string[] {
+export function replay(tree: MoveTree, record: SgfRecord): string[] {
   const problems: string[] = [];
   tree.root.comment = record.comment;
-  const follow = (from: TreeNode<S>, moves: readonly RecordMove[], number: number): void => {
-    for (const { color, move, comment, children } of moves) {
-      const turn = toMove(from.state);
-      if (color !== turn) {
-        problems.push(`Move ${number} is ${SIDE_NAME[color]}'s, but it was ${SIDE_NAME[turn]}'s turn: its line stops before it.`);
-        continue;
-      }
-      const node = tree.play(from, move);
+  const follow = (from: TreeNode, children: readonly RecordNode[]): void => {
+    for (const { action, comment, children: next } of children) {
+      const node = tree.append(from, action);
       if (!node) {
-        problems.push(`Move ${number} can't be played there: its line stops before it.`);
+        problems.push(`${whyRefused(from, action)}: its line stops before it.`);
         continue;
       }
-      node.comment ||= comment;
-      follow(node, children, number + 1);
+      node.comment = comment;
+      follow(node, next);
     }
   };
-  follow(tree.root, record.moves, 1);
+  follow(tree.root, record.children);
   return problems;
 }
 
+/** Why the rules refused `action` after `from`, in words. */
+function whyRefused(from: TreeNode, action: NodeAction): string {
+  const number = moveNumber(from) + 1;
+  if (action.kind === "setup") return `The board set up before move ${number} can't be played on`;
+  if (action.kind === "note") throw new Error("a note changes nothing, so the rules can't refuse it");
+  const { color } = action.move;
+  const { toMove } = from.state.position;
+  if (color !== toMove) return `Move ${number} is ${SIDE_NAME[color]}'s, but it was ${SIDE_NAME[toMove]}'s turn`;
+  return `Move ${number} can't be played there`;
+}
 
 // ---- Writing ----
 
@@ -244,30 +274,45 @@ const escape = (value: string) => value.replace(/[\\\]]/g, (c) => "\\" + c);
 const exact = (value: number) => String(value);
 
 /**
- * The record of `root`'s tree, every variation and comment in it. Black moves first and the sides
- * take turns, as on every board Vo opens. `rules` is the rules' version, noted with the app's name.
+ * The record of `root`'s tree: every variation, setup and comment in it. `rules` is the rules'
+ * version, noted with the app's name.
  */
-export function writeRecord<S>(
-  root: TreeNode<S>,
-  board: { radius: number; komi: number },
-  info: GameInfo,
-  rules: string,
-): string {
+export function writeRecord(root: TreeNode, info: GameInfo, rules: string): string {
+  const pointText = ({ x, y }: Point) => `${exact(x)},${exact(y)}`;
   const property = (key: string, value: string | undefined) => (value ? `${key}[${escape(value)}]` : "");
-  let head = `;FF[4]CA[UTF-8]AP[Vo:${rules}]GM[VO]SZ[1]RA[${exact(board.radius)}]KM[${exact(board.komi)}]`;
+  const points = (key: string, values: readonly Point[]) =>
+    values.length ? key + values.map((p) => `[${pointText(p)}]`).join("") : "";
+  const setupText = ({ add, remove, toMove }: SetupEdit) =>
+    points("AB", add.filter((stone) => stone.c === "B")) +
+    points("AW", add.filter((stone) => stone.c === "W")) +
+    points("AE", remove) +
+    property("PL", toMove ?? undefined);
+
+  // The board it starts from, as a setup of an empty one. Black moves first on an empty board, so
+  // only White's turn needs saying.
+  const { radius, komi, stones, toMove } = root.state.position;
+  let head = `;FF[4]CA[UTF-8]AP[Vo:${rules}]GM[VO]SZ[1]RA[${exact(radius)}]KM[${exact(komi)}]`;
+  head += setupText({ add: stones, remove: [], toMove: toMove === "W" ? "W" : null });
   head += property("PB", info.black) + property("PW", info.white) + property("RE", info.result) + property("C", root.comment);
 
-  const sequence = (node: TreeNode<S>, color: Color): string => {
-    const move = node.move!;
-    const point = move.kind === "pass" ? "" : `${exact(move.x)},${exact(move.y)}`;
-    return `;${color}[${point}]` + property("C", node.comment) + after(node, color === "B" ? "W" : "B");
+  const sequence = (node: TreeNode): string => {
+    const { action } = node;
+    let text = ";";
+    if (action?.kind === "move") {
+      const { move } = action;
+      text += `${move.color}[${move.kind === "pass" ? "" : pointText(move)}]`;
+    } else if (action?.kind === "setup") {
+      text += setupText(action.edit);
+    }
+    // A note is a node with nothing but what's said of it.
+    return text + property("C", node.comment) + after(node);
   };
   // A line goes on in place; only where it branches does each way go in brackets.
-  const after = (node: TreeNode<S>, color: Color): string => {
-    if (node.children.length === 1) return sequence(node.children[0]!, color);
-    return node.children.map((child) => `(${sequence(child, color)})`).join("");
+  const after = (node: TreeNode): string => {
+    if (node.children.length === 1) return sequence(node.children[0]!);
+    return node.children.map((child) => `(${sequence(child)})`).join("");
   };
-  return `(${head}${after(root, "B")})\n`;
+  return `(${head}${after(root)})\n`;
 }
 
 /** How a game on the server ended, in SGF's words for RE. */

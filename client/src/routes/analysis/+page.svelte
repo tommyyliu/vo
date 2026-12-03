@@ -8,9 +8,9 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import TreeView from '#lib/analysis/TreeView.svelte';
-	import { AnalysisBoard, type Node } from '#lib/analysis/analysisBoard.svelte.ts';
+	import { AnalysisBoard } from '#lib/analysis/analysisBoard.svelte.ts';
 	import { SgfError, readResult, type GameInfo } from '#lib/analysis/sgf.ts';
-	import { moveNumber, onMainLine } from '#lib/analysis/tree.ts';
+	import { moveNumber, onMainLine, type TreeNode } from '#lib/analysis/tree.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { createAimer, type Aimer } from '#lib/board/aimer.ts';
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
@@ -165,7 +165,7 @@
 	/** Takes the move shown, and everything after it, out of the tree, after asking if there's more after it. */
 	function takeOut(): void {
 		if (!board?.canTakeOut) return;
-		if (board.current.children.length && !confirm('Take out this move and every move after it?')) return;
+		if (board.current.children.length && !confirm('Take out this position and every position after it?')) return;
 		board.takeOut();
 	}
 
@@ -187,14 +187,19 @@
 		step();
 	}
 
-	/** The move shown, in words. */
-	function whichMove(node: Node): string {
+	/** The node shown, in words: the move, or where on its line a setup or note is. */
+	function whichNode(node: TreeNode): string {
+		const { action } = node;
+		if (!action) return 'The start';
 		const number = moveNumber(node);
-		if (number === 0) return 'The start';
-		const side = SIDE_NAME[number % 2 === 1 ? 'B' : 'W'];
-		const what = node.move?.kind === 'pass' ? 'passed' : 'played';
 		const off = onMainLine(node) ? '' : ', a variation';
-		return `Move ${number}: ${side} ${what}${off}`;
+		if (action.kind === 'move') {
+			const what = action.move.kind === 'pass' ? 'passed' : 'played';
+			return `Move ${number}: ${SIDE_NAME[action.move.color]} ${what}${off}`;
+		}
+		const where = number ? `After move ${number}` : 'At the start';
+		const what = action.kind === 'setup' ? 'the board set up' : 'a note';
+		return `${where}: ${what}${off}`;
 	}
 
 	/** Who played the game in a file, and how it ended, in words: as much as the file says. */
@@ -261,7 +266,7 @@
 			{/if}
 
 			<p>
-				<strong>{whichMove(current)}.</strong>
+				<strong>{whichNode(current)}.</strong>
 				{#if over}
 					{ending({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }, SIDE_NAME)}.
 				{:else}
@@ -284,12 +289,12 @@
 				{current}
 				shape={board.shape}
 				commented={board.commented}
-				onselect={(node) => board?.show(node as Node)}
+				onselect={(node) => board?.show(node)}
 			/>
 
 			<div class="actions">
 				<button onclick={() => board?.play({ kind: 'pass' })} disabled={over}>Pass</button>
-				<button onclick={takeOut} disabled={!board.canTakeOut}>Take out this move</button>
+				<button onclick={takeOut} disabled={!board.canTakeOut}>{current.action && current.action.kind !== 'move' ? 'Take out this position' : 'Take out this move'}</button>
 			</div>
 
 			<label class="field">

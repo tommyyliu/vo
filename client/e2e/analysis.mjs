@@ -98,6 +98,51 @@ async function place(page, x, y) {
   check((await showing(fresh)) === "Move 1: Black played, a variation", "opening a file over changes asks first, and No keeps them");
 }
 
+// ---- SGF setup nodes and a White move ----
+{
+  const page = await newPage("setup reader");
+  await page.goto(`${SITE}/analysis`);
+  await page.getByText("The start").waitFor();
+  const text = "(;GM[VGO]RA[0.05];AB[0.2,0.2]PL[W]C[Set up for White];W[0.8,0.8])";
+  await page.locator("input[type=file]").setInputFiles({
+    name: "setup.sgf",
+    mimeType: "application/x-go-sgf",
+    buffer: Buffer.from(text),
+  });
+  await page.getByText("Move 1: White played").waitFor();
+  check((await dots(page)) === 3, "a setup and the move after it both open");
+  await page.keyboard.press("ArrowLeft");
+  check((await showing(page)) === "At the start: the board set up", "the setup is a separate tree position");
+  check((await page.locator("textarea").inputValue()) === "Set up for White", "the setup keeps its comment");
+  const saved = await download(page);
+  check(saved.text.includes(";AB[0.2,0.2]PL[W]C[Set up for White];W[0.8,0.8]"), "export keeps the setup and White's move");
+}
+
+// ---- Numbering two lines offset by a note ----
+{
+  const page = await newPage("numbered lines");
+  await page.goto(SITE + "/analysis");
+  await page.getByText("The start").waitFor();
+  const line = (y) => Array.from({ length: 10 }, (_, i) => {
+    const color = i % 2 === 0 ? "B" : "W";
+    return ";" + color + "[" + (8 * (i + 1) / 100) + "," + y + "]";
+  }).join("");
+  const text = "(;GM[VO]RA[0.02](;C[Main line]" + line(0.25) + ")(" + line(0.75) + "))";
+  await page.locator("input[type=file]").setInputFiles({
+    name: "numbered.sgf",
+    mimeType: "application/x-go-sgf",
+    buffer: Buffer.from(text),
+  });
+  await page.getByText("Move 10: White played", { exact: false }).waitFor();
+  const numbered = page.locator(".tree .move").filter({ has: page.locator(".number") });
+  check((await numbered.count()) === 2, "both lines have a tenth move numbered on their own row");
+  check((await numbered.locator(".number").allTextContents()).every((text) => text === "10"), "both labels say move 10");
+  await numbered.nth(1).locator(".white").click();
+  check((await showing(page)) === "Move 10: White played, a variation", "the variation's number sits on its tenth move");
+  await numbered.nth(0).locator(".white").click();
+  check((await showing(page)) === "Move 10: White played", "the main line's number sits on its tenth move");
+}
+
 /** Downloads the analysis as SGF: its file name, what it says, and the file as a file input takes it. */
 async function download(page) {
   const [saving] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download SGF" }).click()]);
