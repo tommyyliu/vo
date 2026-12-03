@@ -5,9 +5,12 @@
 	//
 	// On a wide screen the sizes stand side by side; on a phone, one at a time, chosen by tabs, size
 	// 13 unless the address asks for another (/ladder?size=9). Each shows its first ten, the top three
-	// larger, then All to show the rest. Your own row is outlined, as your seat is at the board.
+	// larger, then All to show the rest, or the top hundred when there are more than the server sends.
+	// Each player's row has their cells (#lib/Cells.svelte). Your own row is outlined, as your seat is
+	// at the board, and says "you" only to a screen reader.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import Cells from '#lib/Cells.svelte';
 	import { LADDER_SIZES } from '#lib/board/sizes.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
@@ -26,7 +29,8 @@
 	let showingAll = $state<number[]>([]);
 	/** The size a phone shows. */
 	let chosen = $state(13);
-	let failed = $state('');
+	/** Why a size's ladder didn't come, by size. */
+	let failed = $state<Partial<Record<number, string>>>({});
 
 	onMount(() => {
 		const asked = Number(new URLSearchParams(location.search).get('size'));
@@ -39,7 +43,7 @@
 			const ladder = await call<Ladder>('GET', `/ladder?size=${size}`);
 			ladders = { ...ladders, [size]: ladder };
 		} catch (e) {
-			failed = e instanceof Error ? e.message : String(e);
+			failed = { ...failed, [size]: e instanceof Error ? e.message : String(e) };
 		}
 	}
 
@@ -62,14 +66,14 @@
 	{/each}
 </div>
 
-{#if failed}<p role="alert">{failed}</p>{/if}
-
 <div class="ladders">
 	{#each LADDER_SIZES as size (size)}
 		{@const ladder = ladders[size]}
 		<section id="size-{size}" class:chosen={chosen === size} aria-labelledby="size-{size}-name">
 			<h2 id="size-{size}-name">Size {size}</h2>
-			{#if !ladder}
+			{#if failed[size]}
+				<p role="alert">{failed[size]}</p>
+			{:else if !ladder}
 				<p class="quiet">Loading…</p>
 			{:else if ladder.players.length === 0}
 				<div class="empty">
@@ -83,15 +87,19 @@
 						{@const you = me.player?.name === player.name}
 						<li class:top={rank < TOP} class:you>
 							<span class="rank">{rank + 1}</span>
-							<span class="name"><Name {player} link />{#if you}<span class="quiet"> you</span>{/if}</span>
+							<Cells name={player.name} size={rank < TOP ? '2.25rem' : '1.75rem'} />
+							<span class="name"><Name {player} link />{#if you}<span class="visually-hidden"> (you)</span>{/if}</span>
 							<span class="rating">{rating(at)}</span>
 						</li>
 					{/each}
 				</ol>
+				{@const more = ladder.count > ladder.players.length}
 				{#if all || ladder.count <= FIRST}
 					<p class="quiet">{ladder.count === 1 ? '1 player' : `${ladder.count} players`}</p>
 				{:else}
-					<button class="link" onclick={() => (showingAll = [...showingAll, size])}>All {ladder.count}</button>
+					<button class="link" onclick={() => (showingAll = [...showingAll, size])}>
+						{more ? `Top ${ladder.players.length}` : `All ${ladder.count}`}
+					</button>
 				{/if}
 			{/if}
 		</section>
@@ -184,13 +192,19 @@
 		border-top: 1px solid var(--line);
 	}
 
-	/* A row: rank, name, rating. */
+	/* A row: rank, cells, name, rating. The cells' column is as wide as the top three's, so every
+	   name starts in line. */
 	li {
 		display: grid;
-		grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+		grid-template-columns: 2rem 2.25rem minmax(0, 1fr) auto;
+		column-gap: var(--space-3);
 		align-items: center;
 		padding: 0.6rem 0.75rem;
 		border-bottom: 1px solid var(--line);
+	}
+
+	li > :global(svg) {
+		justify-self: center;
 	}
 
 	.rank,
@@ -209,12 +223,6 @@
 		font-weight: 600;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.name .quiet {
-		margin-left: 0.4em;
-		font-size: 0.875rem;
-		font-weight: 400;
 	}
 
 	.rating {

@@ -124,8 +124,15 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   const names = await rows.evaluateAll((items) => items.map((item) => item.querySelector("a").innerText.trim()));
   const [strongAt, weakAt] = [names.indexOf(strong), names.indexOf(weak)];
   check(strongAt >= 0 && weakAt > strongAt, `the ladder lists settled players, the stronger first (${strongAt + 1}, ${weakAt + 1})`);
-  const yours = rows.filter({ has: page.getByText("you", { exact: true }) });
-  check((await yours.count()) === 1 && (await yours.getByRole("link").innerText()) === strong, "and marks your own row");
+  // Your row is outlined, and says so only to a screen reader.
+  const yours = rows.filter({ has: page.getByText("(you)", { exact: true }) });
+  check(
+    (await yours.count()) === 1 &&
+      (await yours.getByRole("link").innerText()) === strong &&
+      (await yours.evaluate((row) => getComputedStyle(row).borderTopStyle)) === "solid" &&
+      (await yours.locator(".visually-hidden").innerText()).trim() === "(you)",
+    "and outlines your own row",
+  );
 
   // Nobody's settled at 19: the ladder says so, and offers a game there.
   await page.getByRole("button", { name: "Size 19" }).click();
