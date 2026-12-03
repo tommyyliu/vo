@@ -26,7 +26,7 @@ jobs:
     steps:
       # This repository's object IDs are SHA-256. actions/checkout has no input for that, and its
       # `git init` would otherwise make a SHA-1 repository that cannot fetch them.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         env:
           GIT_DEFAULT_HASH: sha256
       - uses: dtolnay/rust-toolchain@stable
@@ -35,7 +35,7 @@ jobs:
           targets: wasm32-unknown-unknown
       # Keeps builds, and the wasm-bindgen that rules/wasm/build.sh installs, between runs.
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
