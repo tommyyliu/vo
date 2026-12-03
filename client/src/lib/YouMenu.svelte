@@ -102,8 +102,11 @@
 	<div class="panel raised" id={panelId} hidden={!open}>
 		{#if me.player}
 			<div class="who">
-				<Cells name={me.player.name} size="3rem" />
-				<span class="your-name"><Name player={me.player} link /></span>
+				<!-- Your cells and name, one link to your profile. -->
+				<a class="profile-link" href="/player/{encodeURIComponent(me.player.name)}">
+					<Cells name={me.player.name} size="3rem" />
+					<span class="your-name"><Name player={me.player} /></span>
+				</a>
 				{#if account}<button class="small" onclick={leave}>Log out</button>{/if}
 			</div>
 		{/if}
@@ -195,11 +198,22 @@
 		display: none;
 	}
 
-	/* Your cells, your name, and for an account Log out at the end of the row. A long name wraps. */
+	/* Your cells and name, one link, and for an account Log out at the end of the row. A long name
+	   wraps. */
 	.who {
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
+	}
+
+	.profile-link {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		min-width: 0;
+		border-radius: var(--round);
+		color: inherit;
+		text-decoration: none;
 	}
 
 	.your-name {
@@ -209,11 +223,7 @@
 		font-weight: 600;
 	}
 
-	.your-name :global(a) {
-		text-decoration: none;
-	}
-
-	.your-name :global(a:hover) {
+	.profile-link:hover .your-name {
 		text-decoration: underline;
 	}
 

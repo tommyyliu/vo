@@ -57,6 +57,18 @@ for (const width of [320, 375]) {
   check(!(await isOpen(page)), "going to another page closes it");
 }
 
+// ---- Your cells and name lead to your profile ----
+{
+  const page = await newPage("visitor");
+  await page.goto(`${SITE}/`);
+  const { me } = await becomeGuest(page);
+  await page.reload();
+  const menu = await yourMenu(page);
+  await menu.locator(".profile-link svg").first().click();
+  await page.waitForURL(`${SITE}/player/${encodeURIComponent(me.name)}`);
+  check(!(await isOpen(page)), "pressing your cells in the menu opens your profile, and closes the menu");
+}
+
 // ---- The name, before the server says ----
 {
   const page = await newPage("returning");
