@@ -1,7 +1,7 @@
 // What the Watch page shows: the games being played, each with its board as it stands, and the
 // games finished lately. The list is asked for again every 15 seconds while the page is in view,
 // and at once when it comes back into view. Each live game's board is drawn once the rules are
-// here, and again only when the game has moved.
+// here, and again when its position or last move changes.
 //
 // Kept apart from the page, which only shows it, so it can be tested without one: asking the
 // server, and whether the page is in view, are passed in, and stood in for in the tests. Drawing a
@@ -23,8 +23,8 @@ export interface WatchListOptions {
 export class WatchList {
   watching = $state.raw<Watching | null>(null);
   failed = $state("");
-  /** Each live game's board, by game, and how many moves it had when drawn. */
-  #boards = $state.raw(new Map<number, { played: number; scene: BoardScene }>());
+  /** Each live game's board, keyed by the data used to draw it. */
+  #boards = $state.raw(new Map<number, { key: string; scene: BoardScene }>());
 
   readonly #ask: () => Promise<Watching>;
   readonly #inView: () => boolean;
@@ -70,14 +70,15 @@ export class WatchList {
     }
   }
 
-  /** Draws each live game's board. One that hasn't moved since keeps the board it has. */
+  /** Draws the boards whose position or last move changed. */
   #drawBoards(): void {
     const draw = this.#draw;
     if (!draw || !this.watching) return;
-    const next = new Map<number, { played: number; scene: BoardScene }>();
+    const next = new Map<number, { key: string; scene: BoardScene }>();
     for (const game of this.watching.live) {
       const kept = this.#boards.get(game.id);
-      next.set(game.id, kept?.played === game.played ? kept : { played: game.played, scene: draw(game) });
+      const key = JSON.stringify([game.position, game.last]);
+      next.set(game.id, kept?.key === key ? kept : { key, scene: draw(game) });
     }
     this.#boards = next;
   }

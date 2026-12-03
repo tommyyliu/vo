@@ -10,16 +10,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A live game this many moves in; its board isn't read, since drawing is stood in for. */
-function game(id: number, played: number): WatchedGame {
+/** A live game with a different board at each move count. */
+function game(id: number, played: number, x = played / 10): WatchedGame {
+  const point = { x, y: 0.5 };
   return {
     id,
     played,
     black: { name: "Odd Otter", guest: true },
     white: { name: "Bold Bee", guest: true },
     size: 9,
-    position: { radius: 1 / 18, komi: 0.09, stones: [], toMove: "B", passes: 0 },
-    last: null,
+    position: { radius: 1 / 18, komi: 0.09, stones: played ? [{ ...point, c: "B" }] : [], toMove: "B", passes: 0 },
+    last: played ? { kind: "place", ...point } : null,
     ratings: null,
   };
 }
@@ -76,6 +77,19 @@ describe("WatchList", () => {
     await list.refresh();
     expect(list.board(1), "a game no longer live has no board").toBeUndefined();
     expect(list.board(2)).toBeDefined();
+  });
+
+  it("redraws a replacement move even when the move count stays the same", async () => {
+    const { list, draw, drawn } = listFor([
+      { live: [game(1, 1, 0.25)], finished: [] },
+      { live: [game(1, 1, 0.75)], finished: [] },
+    ]);
+    list.drawWith(draw);
+    await list.refresh();
+    const original = list.board(1);
+    await list.refresh();
+    expect(drawn).toEqual(["1:1", "1:1"]);
+    expect(list.board(1)).not.toBe(original);
   });
 
   it("says why it couldn't ask, and forgets it once it can", async () => {
