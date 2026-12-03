@@ -59,7 +59,7 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
     return { page, account: name };
   };
   const guest = await person("guest");
-  const casual = guest.getByText("Casual. Sign up for rated games.");
+  const casual = guest.getByText("Sign up for rated games.", { exact: true });
   await casual.waitFor();
   check(
     (await guest.getByLabel("Rated", { exact: true }).count()) === 0 && (await casual.getByRole("link", { name: "Sign up" }).count()) === 1,

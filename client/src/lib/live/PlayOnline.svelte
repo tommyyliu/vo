@@ -72,7 +72,7 @@
 				</div>
 			</fieldset>
 		{:else}
-			<p class="quiet">Casual. <a href={signInLink('/signup', page.url)}>Sign up</a> for rated games.</p>
+			<p class="quiet"><a href={signInLink('/signup', page.url)}>Sign up</a> for rated games.</p>
 		{/if}
 	</div>
 	{@render children()}
