@@ -1,19 +1,28 @@
 <script lang="ts">
-	// The header's round button for you, and what it opens: who this browser plays as, the way to an
-	// account (Sign up and Log in) or out of one, and the colours. On a wide screen your name sits on
-	// the button, beside the circle, so a guest sees who they play as without a press.
+	// The header's button for you, and what it opens. The button is your cells (./Cells.svelte), with
+	// your name beside them on a wide screen. It opens on your cells and name, the name a link to your
+	// profile; then, for an account, Log out at the end of that row, or for a guest, Sign up and Log
+	// in below it; then the colours.
 	//
 	// What it opens is a panel of links and choices, not a menu of commands, so it's a disclosure: the
 	// button says whether it's open, and the panel follows it in the page's order. It closes on Escape,
 	// on a press outside it, and on going to another page.
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import Cells from './Cells.svelte';
 	import Name from './live/Name.svelte';
 	import { logOut, me } from './live/me.svelte';
 	import { signInLink } from './live/signingIn';
 	import { SCHEME_CHOICES, scheme, type SchemeChoice } from './scheme.svelte';
 
 	const CHOICE_NAME: Record<SchemeChoice, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+	/** Each choice's icon, as one path on a 24-unit square: a screen, a sun, a moon. */
+	const CHOICE_ICON: Record<SchemeChoice, string> = {
+		system: 'M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 20h8M12 16v4',
+		light:
+			'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4',
+		dark: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'
+	};
 
 	const panelId = $props.id();
 	let open = $state(false);
@@ -60,45 +69,44 @@
 		aria-label={me.player ? `You: ${me.player.name}` : 'You'}
 		onclick={() => (open = !open)}
 	>
-		{#if me.player}<span class="name">{me.player.name}</span>{/if}
-		<span class="circle">
-			<!-- A person, head and shoulders. -->
-			<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0" /></svg>
-		</span>
+		{#if me.player}
+			<span class="name">{me.player.name}</span>
+			<Cells name={me.player.name} size="2.125rem" />
+		{:else}
+			<!-- Someone who isn't anyone yet: a person, head and shoulders, where their cells will be. -->
+			<span class="nobody">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0" /></svg>
+			</span>
+		{/if}
 	</button>
 
-	<div class="panel" id={panelId} hidden={!open}>
+	<div class="panel raised" id={panelId} hidden={!open}>
 		{#if me.player}
-			<section>
-				<p class="quiet">{account ? 'Signed in as' : 'Playing as'}</p>
-				<p class="who"><Name player={me.player} link /></p>
-				{#if !account}<p class="quiet">A guest: your games are casual.</p>{/if}
-			</section>
+			<div class="who">
+				<Cells name={me.player.name} size="3rem" />
+				<span class="your-name"><Name player={me.player} link /></span>
+				{#if account}<button class="small" onclick={leave}>Log out</button>{/if}
+			</div>
 		{/if}
-		{#if me.known}
-			<section class="actions">
-				{#if account}
-					<button onclick={leave}>Log out</button>
-				{:else}
-					<a class="button primary" href={signInLink('/signup', page.url)}>Sign up</a>
-					<a class="button" href={signInLink('/login', page.url)}>Log in</a>
-				{/if}
-				{#if error}<p role="alert">{error}</p>{/if}
-			</section>
+		{#if me.known && !account}
+			<div class="actions">
+				<a class="button primary" href={signInLink('/signup', page.url)}>Sign up</a>
+				<a class="button" href={signInLink('/login', page.url)}>Log in</a>
+			</div>
 		{/if}
-		<section>
-			<fieldset class="choices colours">
-				<legend>Colours</legend>
-				<div class="segments">
-					{#each SCHEME_CHOICES as choice (choice)}
-						<label>
-							<input type="radio" name="{panelId}-colours" checked={scheme.choice === choice} onchange={() => scheme.choose(choice)} />
-							{CHOICE_NAME[choice]}
-						</label>
-					{/each}
-				</div>
-			</fieldset>
-		</section>
+		{#if error}<p role="alert">{error}</p>{/if}
+		<fieldset class="choices colours">
+			<legend>Colours</legend>
+			<div class="segments">
+				{#each SCHEME_CHOICES as choice (choice)}
+					<label>
+						<input type="radio" name="{panelId}-colours" checked={scheme.choice === choice} onchange={() => scheme.choose(choice)} />
+						<svg viewBox="0 0 24 24" aria-hidden="true"><path d={CHOICE_ICON[choice]} /></svg>
+						<span class="visually-hidden">{CHOICE_NAME[choice]}</span>
+					</label>
+				{/each}
+			</div>
+		</fieldset>
 	</div>
 </div>
 
@@ -108,39 +116,44 @@
 		margin-left: auto;
 	}
 
+	/* The button: a pill round the name and cells, filled under the pointer. */
 	.you > button {
-		gap: var(--space-3);
+		gap: var(--space-2);
 		min-height: 0;
-		padding: 0;
-		background: none;
-		font-weight: 600;
+		padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
 	}
 
-	.circle {
-		display: grid;
-		place-items: center;
-		width: 2.5rem;
-		height: 2.5rem;
-		border: 2px solid var(--ink);
-		border-radius: 50%;
-	}
-
-	.you > button:hover .circle,
-	.you > button[aria-expanded='true'] .circle {
+	.you > button[aria-expanded='true'] {
 		background: var(--panel);
 	}
 
-	svg {
-		width: 1.25rem;
-		height: 1.25rem;
+	.nobody {
+		display: grid;
+		place-items: center;
+		width: 2.125rem;
+		height: 2.125rem;
+		border-radius: 50%;
+		background: var(--panel);
+	}
+
+	/* The person and the colours' icons: drawn in lines, in the text's colour. */
+	.nobody svg,
+	.colours svg {
+		width: 1.125rem;
+		height: 1.125rem;
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 2;
 		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
-	/* On a phone the button is the circle alone: the pages need the row. */
+	/* On a phone the button is the cells alone: the pages need the row. */
 	@media (max-width: 40rem) {
+		.you > button {
+			padding: var(--space-1);
+		}
+
 		.name {
 			display: none;
 		}
@@ -151,11 +164,10 @@
 		top: calc(100% + var(--space-2));
 		right: 0;
 		z-index: 10;
-		width: min(20rem, calc(100vw - 2 * var(--space-3)));
-		padding: var(--space-3) var(--space-3) var(--space-3);
+		width: min(18rem, calc(100vw - 2 * var(--space-3)));
+		padding: var(--space-3);
 		border: 1px solid var(--line);
 		border-radius: 1.25rem;
-		background: color-mix(in oklab, var(--field) 55%, var(--page));
 		box-shadow: 0 12px 32px rgb(0 0 0 / 0.12);
 		font-size: 0.9375rem;
 	}
@@ -164,38 +176,53 @@
 		display: none;
 	}
 
-	section + section {
-		margin-top: var(--space-3);
-		padding-top: var(--space-3);
-		border-top: 1px solid var(--line);
-	}
-
-	p {
-		margin: 0;
-	}
-
-	.quiet {
-		color: var(--ink-quiet);
-		font-size: 0.875rem;
-	}
-
+	/* Your cells, your name, and for an account Log out at the end of the row. A long name wraps. */
 	.who {
-		margin-block: var(--space-1);
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+	}
+
+	.your-name {
+		min-width: 0;
+		overflow-wrap: anywhere;
+		font-size: 1.0625rem;
 		font-weight: 600;
 	}
 
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
+	.your-name :global(a) {
+		text-decoration: none;
 	}
 
-	/* The colours: the word, then the three choices beside it. */
+	.your-name :global(a:hover) {
+		text-decoration: underline;
+	}
+
+	button.small {
+		flex: none;
+		min-height: 2.25rem;
+		margin-left: auto;
+		padding-inline: 0.9rem;
+		font-size: 0.875rem;
+	}
+
+	.who + .actions {
+		margin-top: var(--space-3);
+	}
+
+	p[role='alert'] {
+		margin: var(--space-2) 0 0;
+	}
+
+	/* The colours: the word, then the three icons beside it, under a line. */
 	.colours {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-3);
+		margin-top: var(--space-3);
+		padding-top: var(--space-3);
+		border-top: 1px solid var(--line);
 	}
 
 	/* A floated legend is laid out like any other element, so it can sit in the row beside the choices. */
@@ -206,7 +233,9 @@
 	}
 
 	.colours .segments label {
-		padding: 0.3rem 0.8rem;
-		font-size: 0.875rem;
+		display: grid;
+		place-items: center;
+		flex: none;
+		padding: 0.4rem 0.6rem;
 	}
 </style>

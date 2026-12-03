@@ -86,8 +86,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   await guest.getByRole("button", { name: `You: ${madeGuest.me.name}` }).waitFor();
   const menu = await yourMenu(guest);
   check(
-    (await menu.getByText("Playing as").isVisible()) &&
-      (await menu.getByRole("link", { name: madeGuest.me.name }).isVisible()) &&
+    (await menu.getByRole("link", { name: madeGuest.me.name }).isVisible()) &&
       (await menu.locator('[aria-label="guest"]').count()) === 1 &&
       (await menu.getByRole("link", { name: "Sign up" }).isVisible()),
     "the header's menu shows a guest, with the name tag, and the way to an account",
@@ -112,8 +111,11 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   await mine.getByRole("button", { name: `You: ${name}` }).waitFor();
   const menu = await yourMenu(mine);
   check(
-    (await menu.getByText("Signed in as").isVisible()) && (await menu.getByRole("button", { name: "Log out" }).isVisible()),
-    "and the header's menu says it's signed in, with the way out",
+    (await menu.getByRole("link", { name }).isVisible()) &&
+      (await menu.locator('[aria-label="guest"]').count()) === 0 &&
+      (await menu.getByRole("button", { name: "Log out" }).isVisible()) &&
+      !(await menu.getByRole("link", { name: "Sign up" }).isVisible()),
+    "and the header's menu shows the account, with the way out",
   );
   await mine.getByRole("button", { name: "Play online" }).waitFor();
   const other = await person("someone else");

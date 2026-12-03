@@ -166,6 +166,14 @@ button.plain {
 	background: none;
 }
 
+/* A surface raised over the page, such as a menu. The buttons and choices on it are filled lighter
+   in the dark, where their usual fill would melt into it. */
+.raised {
+	--panel: light-dark(#e9e8e3, #2a3242);
+	--panel-hover: light-dark(#dedcd6, #343d50);
+	background: color-mix(in oklab, var(--field) 55%, var(--page));
+}
+
 /* A press that can't be taken back, such as a pass that ends the game: outlined in ink. */
 button.final {
 	box-shadow: inset 0 0 0 2px var(--ink);
