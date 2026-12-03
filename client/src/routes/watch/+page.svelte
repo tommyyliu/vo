@@ -77,15 +77,17 @@
 			{@const player = side === 'B' ? game.black : game.white}
 			{@const sideRating = game.ratings && (side === 'B' ? game.ratings.black : game.ratings.white)}
 			<p class="player" class:lost={winner && winner !== side}>
-				<span
+				<svg
 					class="stone"
 					class:to-play={toPlay === side}
-					style:--stone={look.current[side].stone}
-					style:--rim={look.current[side].rim}
+					viewBox="0 0 18 18"
 					style:--land={look.current[side].open}
 					role="img"
 					aria-label={SIDE_NAME[side]}
-				></span>
+				>
+					<rect width="18" height="18" rx="4.8" />
+					<circle cx="9" cy="9" r="6" fill={look.current[side].stone} stroke={look.current[side].rim} />
+				</svg>
 				<Name {player} link />
 				{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
 				{#if toPlay === side}<span class="visually-hidden">to play</span>{/if}
@@ -284,18 +286,14 @@
 	   on a dark one, where a black stone needs its land behind it. The side to play is outlined in
 	   ink. */
 	.stone {
-		--radius: 0.4rem;
 		flex: none;
 		width: 1.125rem;
 		height: 1.125rem;
 		border-radius: 0.3rem;
-		background: radial-gradient(
-			circle,
-			var(--stone) 0 var(--radius),
-			var(--rim) var(--radius) calc(var(--radius) + 1px),
-			light-dark(color-mix(in srgb, var(--land) 55%, transparent), var(--land))
-				calc(var(--radius) + 1px)
-		);
+	}
+
+	.stone rect {
+		fill: light-dark(color-mix(in srgb, var(--land) 55%, transparent), var(--land));
 	}
 
 	.stone.to-play {
