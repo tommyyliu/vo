@@ -129,7 +129,9 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   const [strongAt, weakAt] = [names.indexOf(strong), names.indexOf(weak)];
   check(strongAt >= 0 && weakAt > strongAt, `the ladder lists settled players, the stronger first (${strongAt + 1}, ${weakAt + 1})`);
   // Your row is outlined, and says so only to a screen reader.
+  // Marked once the page knows who you are, which may come after the ladder.
   const yours = rows.filter({ has: page.getByText("(you)", { exact: true }) });
+  await yours.first().waitFor();
   check(
     (await yours.count()) === 1 &&
       (await yours.getByRole("link").innerText()) === strong &&

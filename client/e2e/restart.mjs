@@ -67,7 +67,7 @@ const listed = watcher.locator(".finished li", { has: watcher.locator(`a[href="/
 const more = watcher.getByRole("region", { name: "Finished lately" }).getByRole("button", { name: "Show more" });
 await watcher.getByRole("heading", { name: "Finished lately" }).waitFor();
 while ((await listed.count()) === 0 && (await more.count()) > 0) await more.click();
-await listed.locator("svg circle").nth(1).waitFor({ timeout: 10_000 });
+await listed.locator(".board svg circle").nth(1).waitFor({ timeout: 10_000 });
 check(true, "Watch lists a game finished before the restart, with its board as it ended");
 
 for (const [who, page] of [["black", black], ["white", white]]) {

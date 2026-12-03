@@ -23,14 +23,14 @@ await watcher.getByRole("heading", { name: /^Live now/ }).waitFor();
 await showUntil(card, /^Live now/);
 await card().waitFor();
 check((await card().innerText()).includes(whiteName) && (await card().innerText()).includes("No moves yet"), "a game being played is listed, with its players");
-check((await card().locator("svg circle").count()) === 0, "with its board, empty before the first move");
+check((await card().locator(".board svg circle").count()) === 0, "with its board, empty before the first move");
 
 await clickBoard(black, 0.5, 0.5);
 await white.getByText("Your move").waitFor();
 // As if the page had been in another tab, and come back.
 await watcher.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 await card().getByText("Size 9 · Move 1").waitFor();
-check((await card().locator("svg circle").count()) >= 1, "coming back into view, the list catches up: the board shows the stone");
+check((await card().locator(".board svg circle").count()) >= 1, "coming back into view, the list catches up: the board shows the stone");
 const toPlay = await card().locator(".player:has(.to-play)").innerText();
 check(toPlay.includes(whiteName) && toPlay.includes("to play"), "and rings the stone of the side to play");
 
@@ -59,7 +59,7 @@ await finished.waitFor();
 check((await finished.innerText()).includes("Size 9 · By resignation"), "once over, it's listed as finished, with how it ended");
 const lost = await finished.locator(".player.lost").innerText();
 check(lost.includes(whiteName) && !lost.includes(blackName), "the loser quiet, so the winner stands out");
-await finished.locator("svg circle").first().waitFor();
+await finished.locator(".board svg circle").first().waitFor();
 check(true, "and its board as it ended");
 check((await finished.getByRole("link", { name: "Review" }).getAttribute("href")) === `/analysis?game=${game}`, "to review");
 check((await card().count()) === 0, "and no longer as being played");
