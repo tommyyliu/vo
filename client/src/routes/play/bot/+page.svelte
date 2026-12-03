@@ -1,7 +1,7 @@
 <script lang="ts">
-	// A game against the bot, in this browser: the level and the size from the address
-	// (/play/bot?level=hard&size=13, Normal and 9 when it names none), the sides drawn at random each
-	// game. What the game is is BotGame's (#lib/local/botGame.svelte.ts); this page seats it at the
+	// A game against the bot, in this browser: the level, the size and the person's side from the
+	// address (/play/bot?level=hard&size=13&side=W; Normal, 9 and drawn at random each game when it
+	// names none). What the game is is BotGame's (#lib/local/botGame.svelte.ts); this page seats it at the
 	// table (#lib/Table.svelte) as a game online is seated, the person at the bottom, and turns presses
 	// into moves. The bot loads when the page opens and serves every game until the page goes.
 	import { onMount } from 'svelte';
@@ -82,10 +82,11 @@
 		const asked = new URLSearchParams(location.search);
 		const askedSize = Number(asked.get('size'));
 		const askedLevel = asked.get('level') ?? '';
+		const askedSide = asked.get('side');
 		size = SIZES.includes(askedSize) ? askedSize : 9;
 		level = isLevel(askedLevel) ? askedLevel : 'normal';
 		game?.close();
-		const person: Color = Math.random() < 0.5 ? 'B' : 'W';
+		const person: Color = askedSide === 'B' || askedSide === 'W' ? askedSide : Math.random() < 0.5 ? 'B' : 'W';
 		game = new BotGame(rules, radiusForSize(size), komiForSize(size), person, opponent, BUDGET[level]);
 	}
 

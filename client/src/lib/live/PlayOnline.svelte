@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Playing whoever's around: Play online, with its choice of a rated game or a casual one, beside
-	// the page's other ways to start a game, which give way to the search while there is one. The
+	// the page's other ways to start a game, as buttons and quiet lines under them, which all give
+	// way to the search while there is one. The
 	// lobby does the talking (see ./playLobby.svelte.ts). This page is where you wait, so the lobby
 	// lives as long as it does.
 	import { goto } from '$app/navigation';
@@ -16,11 +17,13 @@
 		size,
 		/** The side to ask for. */
 		color,
-		/** The page's other ways to start a game, shown beside Play online. */
+		/** The page's other ways to start a game, as buttons, shown beside Play online. */
 		children,
+		/** More ways to start a game, as quiet lines, shown under the buttons. */
+		lines,
 		/** Whether this page is searching, or about to: what it searches for is fixed meanwhile. */
 		searching = $bindable(false)
-	}: { size: number; color: ColorChoice; children: Snippet; searching?: boolean } = $props();
+	}: { size: number; color: ColorChoice; children: Snippet; lines?: Snippet; searching?: boolean } = $props();
 
 	/** Whether an account would rather play rated or casual. */
 	let wantsRated = $state(true);
@@ -107,6 +110,7 @@
 		</div>
 		{@render children()}
 	</div>
+	{#if lines}<div class="lines">{@render lines()}</div>{/if}
 	{#if !account}<p class="quiet">Rated games are for players with an account.</p>{/if}
 {/if}
 {#if !lobby.connected}<p class="quiet">Reconnecting…</p>{/if}
@@ -133,6 +137,14 @@
 		display: grid;
 		grid-template-columns: 1fr auto;
 		gap: var(--space-2);
+	}
+
+	.lines {
+		margin-top: var(--space-2);
+	}
+
+	.lines :global(p) {
+		margin: 0;
 	}
 
 	/* While searching, this stands where the ways to start a game were. */

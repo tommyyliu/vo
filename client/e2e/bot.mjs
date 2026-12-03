@@ -1,42 +1,81 @@
-// A game against the bot, with its real files and its real search: started from the Play page, a
-// move each, both taken back together, and resigned. Easy, the quickest level, searches at most
-// 4 seconds a move; the first move waits on loading its 40 MB too.
+// Games against the bot, with its real files and its real search: started from the Play page with
+// a size and a side, a move each, both taken back together, resigned and started again; the bot
+// moving first for a person with White; and the Play page's bot line making way for a search.
+// Easy, the quickest level, searches at most 4 seconds a move, Normal 8; the first move waits on
+// loading the bot's 40 MB too.
 
-import { SITE, check, clickBoard, done, person, stones } from "./lib.mjs";
+import { SITE, check, clickBoard, done, lookFor, person, stones } from "./lib.mjs";
 
 /** How long the bot may take to move: loading it, and a search on a slow machine without a GPU. */
 const PATIENCE = 120_000;
 
-const play = await person("player");
-await play.getByLabel("13", { exact: true }).check();
-await play.getByRole("link", { name: "Easy" }).click();
-await play.waitForURL(`${SITE}/play/bot?level=easy&size=13`);
-await play.locator(".board").waitFor();
-const current = await play.getByRole("navigation", { name: "Pages" }).locator("[aria-current=page]").innerText();
-check(current === "Play", `the header counts it as one of Play's pages: "${current}"`);
-check((await play.locator(".table").innerText()).includes("Size 13 · Against the bot"), "it's the size and the game the Play page chose");
+/**
+ * Waits for the bot to answer, and whether it did as it may: with a stone, so the board has one more
+ * than `before`, or with a pass.
+ */
+async function answered(page, before) {
+  await page.locator(".seat.lit").waitFor({ timeout: PATIENCE });
+  return (await stones(page)) === before + 1 || (await page.locator(".news").innerText()).includes("The bot passed.");
+}
 
-const bot = play.locator('section[aria-label$=": Easy bot"]');
-const you = play.locator(".seat.lit");
-// The sides are drawn at random: with White, you wait for the bot's first move.
-await you.waitFor({ timeout: PATIENCE });
-const side = await you.getAttribute("aria-label");
-const first = await stones(play);
-check(side === "Black: You" ? first === 0 : side === "White: You" && first === 1, `your move, as ${side}, with ${first} stones down`);
+// ---- With Black, from the Play page ----
+{
+  const play = await person("black");
+  await play.getByLabel("13", { exact: true }).check();
+  await play.getByLabel("Black", { exact: true }).check();
+  await play.getByRole("link", { name: "Easy" }).click();
+  await play.waitForURL(`${SITE}/play/bot?level=easy&size=13&side=B`);
+  await play.locator(".board").waitFor();
+  const current = await play.getByRole("navigation", { name: "Pages" }).locator("[aria-current=page]").innerText();
+  check(current === "Play", `the header counts it as one of Play's pages: "${current}"`);
+  check((await play.locator(".table").innerText()).includes("Size 13 · Against the bot"), "it's the size the Play page chose");
 
-await clickBoard(play, 0.3, 0.6);
-// Thinking, or still loading when your move as Black came first.
-const doing = await bot.locator(".call").innerText();
-check(doing === "Thinking…" || doing.startsWith("Loading"), `the bot's seat says it's on your move: "${doing}"`);
-await you.waitFor({ timeout: PATIENCE });
-check((await stones(play)) === first + 2, "and answers it with a stone");
+  const you = play.locator(".seat.lit");
+  const undo = play.getByRole("button", { name: "Undo" });
+  await you.waitFor();
+  check((await you.getAttribute("aria-label")) === "Black: You" && (await stones(play)) === 0, "you have Black, as chosen, and the first move");
+  check(await undo.isDisabled(), "with nothing to take back");
 
-await play.getByRole("button", { name: "Undo" }).click();
-check((await stones(play)) === first && (await you.count()) === 1, "Undo takes back the bot's answer and your move with it");
+  await clickBoard(play, 0.3, 0.6);
+  // Thinking, or still loading: your move may come before the bot has its files.
+  const doing = await play.locator('section[aria-label="White: Easy bot"] .call').innerText();
+  check(doing === "Thinking…" || doing.startsWith("Loading"), `the bot's seat says it's on your move: "${doing}"`);
+  check(await answered(play, 1), "and the bot answers it");
 
-play.on("dialog", (dialog) => dialog.accept());
-await play.getByRole("button", { name: "Resign" }).click();
-const news = await play.locator(".news").innerText();
-check(news.includes("The bot won by resignation.") && (await play.getByRole("button", { name: "New game" }).count()) === 1, `resigning ends it: "${news}"`);
+  await undo.click();
+  check((await stones(play)) === 0 && (await you.count()) === 1 && (await undo.isDisabled()), "Undo takes back the bot's answer and your move with it");
+
+  play.on("dialog", (dialog) => dialog.accept());
+  await play.getByRole("button", { name: "Resign" }).click();
+  const news = await play.locator(".news").innerText();
+  check(news.includes("The bot won by resignation."), `resigning ends it: "${news}"`);
+  await play.getByRole("button", { name: "New game" }).click();
+  check(
+    (await stones(play)) === 0 && (await you.getAttribute("aria-label")) === "Black: You" && (await undo.isDisabled()),
+    "New game starts again, on the same side",
+  );
+}
+
+// ---- With White, at a level that isn't one ----
+{
+  const play = await person("white");
+  await play.goto(`${SITE}/play/bot?level=expert&size=9&side=W`);
+  await play.locator('section[aria-label="Black: Normal bot"]').waitFor();
+  check(true, "a level that isn't one falls back to Normal");
+  check(await answered(play, 0), "the bot, with Black, makes the first move itself");
+  check((await play.locator(".seat.lit").getAttribute("aria-label")) === "White: You", "and then it's yours");
+}
+
+// ---- The Play page's bot line gives way to a search ----
+{
+  const play = await person("searcher");
+  const line = play.getByText("Play a bot:");
+  check(await line.isVisible(), "the Play page offers the bot");
+  await lookFor(play, 19, "Don't care");
+  check(!(await line.isVisible()), "and hides it while it looks for a game online");
+  await play.getByRole("button", { name: "Cancel" }).click();
+  await line.waitFor();
+  check(true, "showing it again once the search is cancelled");
+}
 
 await done();
