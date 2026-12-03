@@ -1,21 +1,17 @@
 <script lang="ts">
-	// What every page sits in: a header with the site's pages and who this browser plays as, then
-	// the page.
+	// What every page sits in: a header with the site's pages and a round button for you (who this
+	// browser plays as, signing in or out, and the colours), then the page. One row on any screen.
 	import '@fontsource-variable/figtree';
 	import '@fontsource-variable/space-grotesk';
 	import '../app.css';
 	import { page } from '$app/state';
 	import type { RouteId } from '$app/types';
 	import { onMount } from 'svelte';
-	import SchemeToggle from '#lib/SchemeToggle.svelte';
-	import Name from '#lib/live/Name.svelte';
-	import { logOut, me, whoAmI } from '#lib/live/me.svelte.ts';
+	import YouMenu from '#lib/YouMenu.svelte';
+	import { whoAmI } from '#lib/live/me.svelte.ts';
 	import { scheme } from '#lib/scheme.svelte.ts';
-	import { signInLink } from '#lib/live/signingIn.ts';
 
 	let { children } = $props();
-
-	let error = $state('');
 
 	/**
 	 * The site's pages, each with the routes it counts as its own, by SvelteKit's route ids, so a route
@@ -37,15 +33,6 @@
 	onMount(whoAmI);
 	// The system's light or dark, followed for the whole site, for as long as it's open.
 	onMount(() => scheme.follow());
-
-	async function leave(): Promise<void> {
-		error = '';
-		try {
-			await logOut();
-		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
-		}
-	}
 </script>
 
 <div class="site" class:wide>
@@ -56,18 +43,7 @@
 				<a {href} aria-current={page.route.id !== null && routes.includes(page.route.id) ? 'page' : undefined}>{label}</a>
 			{/each}
 		</nav>
-		<nav aria-label="Account" class="account">
-			{#if me.player && !me.player.guest}
-				<span class="who"><span class="said">Signed in as</span> <strong><Name player={me.player} link /></strong></span>
-				<button class="plain" onclick={leave}>Log out</button>
-			{:else if me.known}
-				{#if me.player}<span class="who"><span class="said">Playing as</span> <strong><Name player={me.player} link /></strong></span>{/if}
-				<a href={signInLink('/login', page.url)}>Log in</a>
-				<a class="button" href={signInLink('/signup', page.url)}>Sign up</a>
-			{/if}
-			{#if error}<span role="alert">{error}</span>{/if}
-		</nav>
-		<SchemeToggle />
+		<YouMenu />
 	</header>
 
 	<main>
@@ -79,9 +55,8 @@
 	header {
 		min-height: var(--header-height);
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-2) var(--space-4);
+		gap: var(--space-4);
 		padding-block: var(--space-3);
 	}
 
@@ -96,15 +71,17 @@
 
 	nav {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-2) var(--space-4);
+		gap: var(--space-4);
 		font-size: 0.9375rem;
 	}
 
-	/* The account sits at the far end, whatever room the pages leave. */
-	.account {
-		margin-left: auto;
+	/* On a phone everything closes up, to fit one row. */
+	@media (max-width: 30rem) {
+		header,
+		nav {
+			gap: var(--space-3);
+		}
 	}
 
 	.pages a {
@@ -122,21 +99,5 @@
 		text-decoration: underline;
 		text-decoration-thickness: 2px;
 		text-underline-offset: 0.35em;
-	}
-
-	/* On a phone the name says it alone. */
-	@media (max-width: 32rem) {
-		.said {
-			display: none;
-		}
-	}
-
-	.who {
-		color: var(--ink-quiet);
-	}
-
-	.who strong {
-		color: var(--ink);
-		font-weight: 600;
 	}
 </style>

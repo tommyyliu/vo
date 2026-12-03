@@ -3,7 +3,7 @@
 // page's header comes back to that page. The sign-up and log-in forms say a broken rule at its
 // field, and a username or email that's taken at its field too.
 
-import { SITE, api, becomeGuest, check, done, lookFor, newPage, person, play, refusal, stillLooking } from "./lib.mjs";
+import { SITE, api, becomeGuest, check, done, lookFor, newPage, person, play, refusal, stillLooking, yourMenu } from "./lib.mjs";
 
 /** A guest's name: two capitalized words that start with the same letter, maybe with a number. */
 const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
@@ -83,9 +83,15 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   const again = await becomeGuest(guest);
   check(again.status === 200 && again.me.name === madeGuest.me.name, "asking again keeps the same guest");
   await guest.goto(`${SITE}/`);
-  await guest.getByText("Playing as").waitFor();
-  const tags = await guest.locator('nav:has-text("Playing as") [aria-label="guest"]').count();
-  check((await guest.getByText(`Playing as ${madeGuest.me.name}`).count()) === 1 && tags === 1, "the Play page shows a guest, with the name tag");
+  await guest.getByRole("button", { name: `You: ${madeGuest.me.name}` }).waitFor();
+  const menu = await yourMenu(guest);
+  check(
+    (await menu.getByText("Playing as").isVisible()) &&
+      (await menu.getByRole("link", { name: madeGuest.me.name }).isVisible()) &&
+      (await menu.locator('[aria-label="guest"]').count()) === 1 &&
+      (await menu.getByRole("link", { name: "Sign up" }).isVisible()),
+    "the header's menu shows a guest, with the name tag, and the way to an account",
+  );
 }
 
 // ---- Signing up in another tab ends the guest's search ----
@@ -103,7 +109,12 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   await signup.getByRole("button", { name: "Sign up" }).click();
   await signup.waitForURL(`${SITE}/`);
 
-  await mine.getByText(`Signed in as ${name}`).waitFor();
+  await mine.getByRole("button", { name: `You: ${name}` }).waitFor();
+  const menu = await yourMenu(mine);
+  check(
+    (await menu.getByText("Signed in as").isVisible()) && (await menu.getByRole("button", { name: "Log out" }).isVisible()),
+    "and the header's menu says it's signed in, with the way out",
+  );
   await mine.getByRole("button", { name: "Play online" }).waitFor();
   const other = await person("someone else");
   await lookFor(other, 13);
@@ -120,16 +131,17 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
 {
   const reader = await newPage("ladder reader");
   await reader.goto(`${SITE}/ladder?size=9`);
-  await reader.getByRole("link", { name: "Log in" }).click();
+  await (await yourMenu(reader)).getByRole("link", { name: "Log in" }).click();
+  await reader.waitForURL(/\/login\?/);
   // No account yet: on to signing up, from the Log in page.
-  await reader.getByRole("link", { name: "Sign up" }).last().click();
+  await reader.getByRole("main").getByRole("link", { name: "Sign up" }).click();
   const name = `acct${Date.now() % 1e6}`;
   await reader.getByLabel("Username").fill(name);
   await reader.getByLabel("Email").fill(`${name}@example.com`);
   await reader.getByLabel("Password").fill("a long password");
   await reader.getByRole("button", { name: "Sign up" }).click();
   await reader.waitForURL(`${SITE}/ladder?size=9`);
-  await reader.getByText(`Signed in as ${name}`).waitFor();
+  await reader.getByRole("button", { name: `You: ${name}` }).waitFor();
   check(true, "signing up from the ladder's header, by way of Log in, comes back to the ladder at 9");
 }
 

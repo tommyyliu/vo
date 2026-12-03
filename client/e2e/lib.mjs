@@ -50,6 +50,13 @@ export async function newPage(name, { options, context } = {}) {
   return page;
 }
 
+/** Opens the header's menu for you, if it isn't open, and gives back what it opened. */
+export async function yourMenu(page) {
+  const button = page.getByRole("button", { name: /^You\b/ });
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  return page.locator(`[id="${await button.getAttribute("aria-controls")}"]`);
+}
+
 /** Someone on the Play page. */
 export async function person(name, { site = SITE, options, context } = {}) {
   const page = await newPage(name, { options, context });

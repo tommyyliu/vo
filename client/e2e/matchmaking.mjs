@@ -4,7 +4,7 @@
 // paired tab whose news is slow is sent its game when it next asks. Nobody sees anyone else's search, so a search that should have gone is
 // checked by someone else searching the same and being left to wait.
 
-import { check, done, lookFor, pathOf, person, play, sizeSlider, stillLooking, text } from "./lib.mjs";
+import { check, done, lookFor, pathOf, person, play, sizeSlider, stillLooking, text, yourMenu } from "./lib.mjs";
 
 /** Waits for a page to be in a game, and answers whether it's that page's move there. */
 async function toMove(page) {
@@ -67,7 +67,7 @@ async function toMove(page) {
   check(await leeWaitsAlone(), "a reload ends the search at once");
 
   await lookFor(kim, 19);
-  await kim.getByRole("link", { name: "Log in" }).click();
+  await (await yourMenu(kim)).getByRole("link", { name: "Log in" }).click();
   await kim.waitForURL(/\/login$/);
   check(await leeWaitsAlone(), "leaving the page for another ends the search at once");
 

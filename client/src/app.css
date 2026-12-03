@@ -37,8 +37,8 @@
 	/* A pill's corners: fully round. */
 	--round: 999px;
 
-	/* The site's header, on a screen wide enough for it to sit on one line: a page that fills the
-	   screen, such as a game's, takes it off the screen's height. */
+	/* The site's header, one row on any screen: a page that fills the screen, such as a game's,
+	   takes it off the screen's height. */
 	--header-height: 4.5rem;
 
 	/* The room a board keeps round itself for the ring that says whose move it is, half of it a gap
