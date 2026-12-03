@@ -12,8 +12,14 @@
 		look: Look;
 		/** A move being aimed: the scene of the board after it, and what to mark. */
 		aim?: { after: BoardScene; marks: AimMarks } | null;
-		/** The side to play, ringed round the board in its settled shade. Null draws no ring. */
+		/** The side to play, which the board's label names. Null once nobody is to play. */
 		turn?: Color | null;
+		/**
+		 * How the board rings whose move it is. `side` rings it in the settled shade of the side to
+		 * play, for two players at one board; `yours` in ink, standing off the board, for a player
+		 * online on their own move; null not at all.
+		 */
+		ring?: 'side' | 'yours' | null;
 		/** Where the pointer aims, in board units, at most once a frame; null when it aims off the board. */
 		onaim?: (at: Point | null) => void;
 		/** A click, a tap, or a finger lifted, here. Without it the board takes no input. */
@@ -22,7 +28,7 @@
 		notice?: { text: string } | null;
 	}
 
-	let { scene, look, aim = null, turn = null, onaim, onplay, notice = null }: Props = $props();
+	let { scene, look, aim = null, turn = null, ring = 'side', onaim, onplay, notice = null }: Props = $props();
 	/** Starts the ids of the SVG elements this board defines, so they are unique on the page. */
 	const id = $props.id();
 
@@ -173,8 +179,9 @@
 <div
 	class="board"
 	class:playable={!!onplay}
-	class:turn={turn !== null}
-	style:--turn={turn === null ? null : side(look, turn).settled}
+	class:turn={ring === 'side' && turn !== null}
+	class:yours={ring === 'yours'}
+	style:--turn={ring === 'side' && turn !== null ? side(look, turn).settled : null}
 	bind:this={host}
 	role="img"
 	aria-label={turn === null ? 'Voronoi Go board' : `Voronoi Go board: ${turn === 'B' ? 'Black' : 'White'} to play`}
@@ -208,10 +215,18 @@
 		touch-action: pinch-zoom;
 	}
 
-	/* Whose turn it is, where the eye is when a stone is placed. */
+	/* Whose turn it is, where the eye is when a stone is placed. Both rings stay within the room a board
+	   keeps for them, --ring-room (app.css). */
 	.board.turn {
-		box-shadow: 0 0 0 4px var(--turn);
+		box-shadow: 0 0 0 min(4px, var(--ring-room)) var(--turn);
 		transition: box-shadow 150ms ease;
+	}
+
+	/* Your move: a gap the page's colour, then the ink, so the ring never meets the land. */
+	.board.yours {
+		box-shadow:
+			0 0 0 calc(var(--ring-room) / 2) var(--page),
+			0 0 0 var(--ring-room) var(--ink);
 	}
 
 	svg {

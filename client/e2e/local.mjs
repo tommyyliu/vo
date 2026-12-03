@@ -1,7 +1,7 @@
-// Two people at one screen, on /play/local: playing and passing, the board size from the Play page, and
-// how fingers, pens and mice aim and play.
+// Two people at one screen, on /play/local: playing, taking back and passing, the board size from the
+// Play page, and how fingers, pens and mice aim and play.
 
-import { SITE, check, done, newPage, person } from "./lib.mjs";
+import { SITE, check, done, newPage, person, stones } from "./lib.mjs";
 
 /** How far above a finger a held or sliding touch aims, in pixels. */
 const LIFT = 44;
@@ -14,8 +14,11 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
   await play.getByRole("link", { name: "Same device" }).click();
   await play.waitForURL(/\/play\/local/);
   await play.locator(".board").waitFor();
-  const status = async () => (await play.locator(".game p").allInnerTexts()).join(" | ");
-  check((await status()) === "Black 0% · White 0% + 9% komi | Black to play. Pass", `a new game: "${await status()}"`);
+  /** The side to play, as its lit seat names it. */
+  const toPlay = () => play.locator(".seat.lit").getAttribute("aria-label");
+  const news = () => play.locator(".news").innerText();
+  const undo = play.getByRole("button", { name: "Undo" });
+  check((await toPlay()) === "Black" && (await undo.isDisabled()), "a new game: Black to play, with nothing to take back");
 
   const box = await play.locator(".board").boundingBox();
   const at = (x, y) => [box.x + x * box.width, box.y + y * box.height];
@@ -27,15 +30,19 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
     await play.mouse.click(...at(x, y));
   }
   await play.waitForTimeout(100);
-  check((await status()).includes("White to play"), `three moves later, it's White's turn: "${await status()}"`);
+  check((await toPlay()) === "White", "three moves later, it's White's turn");
 
   await play.mouse.move(0, 0);
+  await undo.click();
+  check((await stones(play)) === 2 && (await toPlay()) === "Black", "Undo takes back the last move");
+
   await play.getByRole("button", { name: "Pass" }).click();
-  check((await status()).includes("after White passed"), "White's pass is noted");
-  await play.getByRole("button", { name: "Pass" }).click();
-  check(/won by|A tie/.test(await status()) && (await play.locator(".board.playable").count()) === 0, `two passes end it, and the board takes no more: "${await status()}"`);
+  check((await news()).includes("Black passed. If White passes too, the game ends."), `Black's pass is noted, as one more would end it: "${await news()}"`);
+  await play.getByRole("button", { name: "Pass and end" }).click();
+  check(/won by|A tie/.test(await news()) && (await play.locator(".board.playable").count()) === 0, `two passes end it, and the board takes no more: "${await news()}"`);
+  check((await undo.count()) === 0, "and nothing can be taken back once it's over");
   await play.getByRole("button", { name: "New game" }).click();
-  check((await status()).startsWith("Black 0% · White 0%"), "New game starts over");
+  check((await stones(play)) === 0 && (await toPlay()) === "Black", "New game starts over");
 }
 
 // ---- The board size comes from the Play page ----
@@ -44,11 +51,14 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
   await play.getByLabel("13", { exact: true }).check();
   await play.getByRole("link", { name: "Same device" }).click();
   await play.waitForURL("**/play/local?size=13");
-  await play.getByText("komi").waitFor();
-  check((await play.locator(".game p").first().innerText()).includes("+ 4% komi"), "a size 13 game has 4% komi");
+  // Black needs half the board, and half the komi more.
+  const blackNeeds = async () => {
+    await play.locator(".board").waitFor();
+    return play.locator('section[aria-label="Black"]').innerText();
+  };
+  check((await blackNeeds()).includes("needs 52%"), "a size 13 game has 4% komi");
   await play.goto(`${SITE}/play/local?size=7`);
-  await play.getByText("komi").waitFor();
-  check((await play.locator(".game p").first().innerText()).includes("+ 9% komi"), "a size that isn't one falls back to 9");
+  check((await blackNeeds()).includes("needs 54.5%"), "a size that isn't one falls back to 9");
 }
 
 /** A local game in a fresh page, with helpers to watch what one gesture does to it. */
@@ -81,7 +91,7 @@ async function board(name, options) {
     );
   const aims = async () => (await page.evaluate(() => window.aims.splice(0))).map((aim) => aim.at);
   const lastAim = async () => (await page.evaluate(() => window.aims.map((aim) => aim.at))).at(-1);
-  const status = async () => (await page.locator(".game p").allInnerTexts()).join(" | ");
+  const status = () => page.locator(".table").innerText();
   const notice = async () => (await page.locator(".notice").allInnerTexts()).join(" ");
   const toBoard = (px, py) => ({ x: (px - box.x) / box.width, y: (py - box.y) / box.height });
   const toScreen = (x, y) => [box.x + x * box.width, box.y + y * box.height];

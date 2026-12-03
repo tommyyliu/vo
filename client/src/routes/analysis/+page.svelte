@@ -12,12 +12,11 @@
 	import { SgfError, readResult, type GameInfo } from '#lib/analysis/sgf.ts';
 	import { moveNumber, onMainLine } from '#lib/analysis/tree.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
-	import { createAimer, type Aimer } from '#lib/board/aimer.ts';
+	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
-	import { defaultLook, followSystemLook } from '#lib/board/looks.ts';
-	import { aimMarks, boardModel, boardScene, type Aim } from '#lib/board/model.ts';
-	import { pressed } from '#lib/board/play.ts';
+	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import type { Point, Rules } from '#lib/board/rules.ts';
+	import { systemLook } from '#lib/board/systemLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
 	import type { GameRecord } from '#lib/live/wire.ts';
@@ -26,7 +25,8 @@
 	const SIZES = [9, 13, 19];
 
 	let rules: Rules;
-	let aimer: Aimer;
+	/** Made once the rules are loaded. */
+	let aiming = $state.raw<Aiming | null>(null);
 	let board = $state.raw<AnalysisBoard | null>(null);
 	/** The size of an empty board, which can change until a move is played on it. */
 	let size = $state(9);
@@ -34,32 +34,25 @@
 	/** What came of opening a file, when it wasn't all opened. */
 	let opening = $state('');
 	let filePicker = $state<HTMLInputElement>();
-	let aimed = $state.raw<Aim | null>(null);
 	let notice = $state.raw<{ text: string } | null>(null);
-	let look = $state.raw(defaultLook(false));
+	const look = systemLook();
 
 	const current = $derived(board?.current ?? null);
 	const model = $derived(board && current && boardModel(board.boardAt(current)));
 	const scene = $derived(model && boardScene(model));
 	const over = $derived(board?.over ?? false);
-	const aim = $derived.by(() => {
-		if (!aimed || !model) return null;
-		const after = aimer.after(aimed);
-		return { after: boardScene(after), marks: aimMarks(aimed, model, after) };
-	});
+	const aim = $derived(aiming?.aimed && model ? aiming.drawn(model, aiming.aimed).drawing : null);
 
 	// Whatever is aimed at was aimed on the board shown before.
 	$effect(() => {
 		void current;
-		aimed = null;
+		aiming?.clear();
 	});
 
 	onMount(() => {
 		open();
-		const stopFollowing = followSystemLook((systemLook) => (look = systemLook));
 		addEventListener('keydown', onkey);
 		return () => {
-			stopFollowing();
 			removeEventListener('keydown', onkey);
 		};
 	});
@@ -72,7 +65,7 @@
 			failed = `Couldn't load the rules: ${e instanceof Error ? e.message : e}.`;
 			return;
 		}
-		aimer = createAimer(rules);
+		aiming = new Aiming(rules);
 		const asked = new URLSearchParams(location.search);
 		const id = asked.get('game');
 		if (id === null) {
@@ -146,12 +139,13 @@
 	}
 
 	function onaim(at: Point | null): void {
-		aimed = at && model && !over ? aimer.at(model, at) : null;
+		if (model && !over) aiming?.aimAt(model, at);
+		else aiming?.clear();
 	}
 
 	function onplay(at: Point): void {
-		if (!board || !model || over) return;
-		const press = pressed(aimer, model, at);
+		if (!board || !model || !aiming || over) return;
+		const press = aiming.press(model, at);
 		if ('refusal' in press) {
 			notice = { text: press.refusal };
 			return;
@@ -220,7 +214,7 @@
 		<div class="game-board">
 			<BoardView
 				{scene}
-				{look}
+				look={look.current}
 				{aim}
 				{notice}
 				turn={over ? null : position.toMove}

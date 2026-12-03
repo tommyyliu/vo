@@ -22,6 +22,9 @@
 		{ href: '/analysis', label: 'Analysis', owns: (path: string) => path === '/analysis' }
 	];
 
+	/** Whether the page is a game, online or at one screen, whose board takes all the room the screen has, so the site widens for it. */
+	const wide = $derived(page.url.pathname.startsWith('/game/') || page.url.pathname === '/play/local');
+
 	// Asked once for the whole site, so pages find `me` ready, or about to be.
 	onMount(whoAmI);
 
@@ -35,7 +38,7 @@
 	}
 </script>
 
-<div class="site">
+<div class="site" class:wide>
 	<header>
 		<a href="/" class="home">Vo</a>
 		<nav aria-label="Pages" class="pages">
@@ -63,6 +66,7 @@
 
 <style>
 	header {
+		min-height: var(--header-height);
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;

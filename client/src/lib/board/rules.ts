@@ -155,6 +155,22 @@ export function isStep(result: Step | { readonly refused: Refusal }): result is 
   return !("refused" in result);
 }
 
+/** Whether passing in `position` would end the game, as the rules say. */
+export function passWouldEnd(rules: Pick<Rules, "play">, position: Position): boolean {
+  const step = rules.play(position, { kind: "pass" });
+  return isStep(step) && step.finished;
+}
+
+/**
+ * The share of the board `side` must hold to win, komi counted. Black wins by holding more than
+ * White's share plus the komi (rules/spec/FORMAL.md, rule 7), and once a stone is down the two
+ * shares make the whole board, so it's half the board, moved by half the komi. Holding exactly this
+ * much is a tie.
+ */
+export function shareToWin(side: Color, komi: number): number {
+  return (1 + (side === "B" ? komi : -komi)) / 2;
+}
+
 /**
  * Whether the rules counted this placement as a pass: its stone was the only one taken as it landed,
  * leaving the board as it was (rules/spec/FORMAL.md, rule 6). Read off Rust's own count, since any

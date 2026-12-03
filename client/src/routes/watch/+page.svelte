@@ -5,8 +5,8 @@
 	import { onMount } from 'svelte';
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
 	import { loadRules } from '#lib/board/load.ts';
-	import { defaultLook, followSystemLook } from '#lib/board/looks.ts';
 	import { glanceScene } from '#lib/board/model.ts';
+	import { systemLook } from '#lib/board/systemLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { WatchList } from '#lib/live/watchList.svelte.ts';
 	import { ending, rating } from '#lib/words.ts';
@@ -15,10 +15,9 @@
 	const GLANCE_PX = 112;
 
 	const list = new WatchList();
-	let look = $state.raw(defaultLook(false));
+	const look = systemLook();
 
 	onMount(() => {
-		const stopFollowing = followSystemLook((systemLook) => (look = systemLook));
 		const stopRefreshing = list.start();
 		// The boards wait for the rules, which work out each one's land.
 		loadRules().then((rules) =>
@@ -29,7 +28,6 @@
 		};
 		document.addEventListener('visibilitychange', onVisible);
 		return () => {
-			stopFollowing();
 			stopRefreshing();
 			document.removeEventListener('visibilitychange', onVisible);
 		};
@@ -52,7 +50,7 @@
 					{@const scene = list.board(game.id)}
 					<li>
 						{#if scene}
-							<BoardGlance {scene} {look} px={GLANCE_PX} />
+							<BoardGlance {scene} look={look.current} px={GLANCE_PX} />
 						{:else}
 							<div class="no-board" style:width="{GLANCE_PX}px" style:height="{GLANCE_PX}px"></div>
 						{/if}

@@ -40,11 +40,10 @@ await white.waitForURL(black.url());
 const rematch = Number(pathOf(black).split("/").at(-1));
 check(true, `agreeing takes both players to the rematch, game ${rematch}`);
 await white.getByText("Your move").waitFor();
-// The page keeps "(you)" with the name by a no-break space.
-const blacksLine = (await black.locator(".game-status p").nth(1).innerText()).replaceAll("\u00a0", " ");
-check(blacksLine.includes(`White: ${blackName} (you)`), `with the colours swapped: "${blacksLine}"`);
+const blacksSeat = black.getByRole("region", { name: `White: ${blackName}` });
+check((await blacksSeat.count()) === 1 && (await blacksSeat.innerText()).includes("you"), "with the colours swapped");
 await watcher.getByText("They're playing again.").waitFor();
-check((await watcher.locator(".game-status").getByRole("link", { name: "Watch" }).getAttribute("href")) === `/game/${rematch}`, "a watcher of the old game is shown the way to the new one");
+check((await watcher.locator(".news").getByRole("link", { name: "Watch" }).getAttribute("href")) === `/game/${rematch}`, "a watcher of the old game is shown the way to the new one");
 
 await black.goto(`${SITE}/game/${game}`);
 await black.getByText("You played again.").waitFor();

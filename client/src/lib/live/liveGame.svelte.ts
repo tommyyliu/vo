@@ -15,9 +15,9 @@
 // rules' `unplay`, and only the position shown is analysed. Drawing it is the page's.
 
 import type { Aim } from "../board/model";
-import { boardOf, emptyPosition, isStep, type Board, type Color, type Move, type Played, type Position, type Rules } from "../board/rules";
+import { boardOf, emptyPosition, isStep, passWouldEnd, type Board, type Color, type Move, type Played, type Position, type Rules } from "../board/rules";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
-import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, Said, ToBrowser, UndoRequest } from "./wire";
+import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, Said, SideRating, ToBrowser, UndoRequest } from "./wire";
 
 type GameMessage = Extract<ToBrowser, { type: "game" }>;
 type MovedMessage = Extract<ToBrowser, { type: "moved" }>;
@@ -66,6 +66,8 @@ interface Told<T> {
 export class LiveGame {
   /** The players, and the side this page plays, or null when it's watching. */
   players = $state.raw<{ B: PlayerName; W: PlayerName; you: Color | null } | null>(null);
+  /** The board's size, in stones across: 9, 13 or 19. Null while the page waits for the game. */
+  size = $state<number | null>(null);
   /** Whether each side has made a first move: until then, a side slow to make one calls the game off, and no clock runs. */
   started = $state(false);
   result = $state.raw<GameResult | null>(null);
@@ -116,6 +118,16 @@ export class LiveGame {
   get myMove(): boolean {
     const you = this.players?.you;
     return this.connected && !this.result && !this.sent && !!you && this.position?.toMove === you;
+  }
+
+  /** One side's rating in a rated game: before it, and after once it's over. Null for a casual game. */
+  ratingOf(side: Color): SideRating | null {
+    return this.ratings && (side === "B" ? this.ratings.black : this.ratings.white);
+  }
+
+  /** Whether passing now would end the game, as the rules say. Only ever on this page's move. */
+  get passEnds(): boolean {
+    return this.myMove && !!this.position && passWouldEnd(this.#rules, this.position);
   }
 
   /**
@@ -276,6 +288,7 @@ export class LiveGame {
   /** Takes in the game: the players, and the moves this page doesn't have yet. */
   #start(game: GameMessage): void {
     this.players = { B: game.black, W: game.white, you: game.you };
+    this.size = game.size;
     this.result = game.result;
     this.started = game.started;
     this.clocks = this.#told(game.clocks);

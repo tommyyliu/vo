@@ -75,7 +75,7 @@ async function linkGame() {
   check(true, "accepting takes both to the game");
   await alice.getByText("Your move").waitFor();
   await bob.getByText("Waiting for").waitFor();
-  check((await text(alice)).includes("(you)"), "the challenger's page marks them as you");
+  check((await alice.getByText("you", { exact: true }).count()) === 1, "the challenger's page marks them as you");
 
   const moves = [[0.5, 0.5], [0.3, 0.3], [0.7, 0.7], [0.3, 0.7], [0.7, 0.3], [0.5, 0.2]];
   for (const [k, [x, y]] of moves.entries()) {
@@ -103,8 +103,8 @@ async function linkGame() {
   check((await stones(alice)) === after, "a press out of turn plays nothing");
 
   await alice.getByRole("button", { name: "Pass" }).click();
-  await bob.getByText("after").waitFor();
-  await bob.getByRole("button", { name: "Pass" }).click();
+  // The second pass in a row ends the game, and its button says so.
+  await bob.getByRole("button", { name: "Pass and end" }).click();
   for (const [who, page] of [["challenger", alice], ["friend", bob], ["watcher", carol]]) {
     await page.getByText(/won by|A tie/).waitFor({ timeout: 3000 }).catch(() => {});
     const line = (await text(page)).split("\n").find((l) => /won by|A tie/.test(l));
@@ -193,11 +193,14 @@ async function linkGame() {
 {
   const { black, white } = await linkGame();
   /** Black's and White's time left, as a page shows them, in seconds. */
-  const clocks = async (page) =>
-    (await page.locator(".clock").allInnerTexts()).map((shown) => {
-      const [minutes, seconds] = shown.split(":");
-      return Number(minutes) * 60 + Number(seconds);
-    });
+  const clocks = (page) =>
+    Promise.all(
+      ["Black", "White"].map(async (side) => {
+        const shown = await page.locator(`section[aria-label^="${side}:"] .clock`).innerText();
+        const [minutes, seconds] = shown.split(":");
+        return Number(minutes) * 60 + Number(seconds);
+      }),
+    );
   check((await clocks(black)).join() === "600,600", "a game starts with ten minutes a side");
 
   await clickBoard(black, 0.5, 0.5);

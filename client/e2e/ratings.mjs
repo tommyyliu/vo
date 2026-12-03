@@ -15,8 +15,10 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
 // ---- A rated game ----
 {
   const { black, white, blackName, whiteName } = await accountGame();
-  const heading = await said(black, "h1");
-  check(heading.includes(`${blackName} (you) 1500?`) && heading.includes(`${whiteName} 1500?`), `a rated game shows both ratings, new ones provisional: "${heading}"`);
+  // A seat sets its name and rating apart by layout, which reads back as a line break.
+  const seatOf = async (side, name) => (await said(black, `section[aria-label="${side}: ${name}"]`)).replace(/\s+/g, " ");
+  const blackSeat = await seatOf("Black", blackName), whiteSeat = await seatOf("White", whiteName);
+  check(blackSeat.includes(`${blackName} 1500?`) && whiteSeat.includes(`${whiteName} 1500?`), `a rated game shows both ratings, new ones provisional: "${blackSeat}", "${whiteSeat}"`);
 
   await clickBoard(black, 0.5, 0.5);
   await white.getByText("Your move").waitFor();
@@ -38,7 +40,7 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
 // ---- A game with a guest ----
 {
   const { black, white, blackName } = await guestGame();
-  check(!(await said(black, "h1")).includes("1500"), "a game between guests shows no ratings");
+  check(!(await said(black, ".table")).includes("1500"), "a game between guests shows no ratings");
   await clickBoard(black, 0.5, 0.5);
   await white.getByText("Your move").waitFor();
   white.once("dialog", (dialog) => dialog.accept());
@@ -75,7 +77,7 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   await friend.page.waitForURL(/\/game\/\d+$/);
   // Sides are drawn at random: the friend may have the first move.
   await friend.page.getByText(/Your move|Waiting for/).waitFor();
-  check(!(await said(friend.page, "h1")).includes("1500"), "a link's game is casual, between accounts too");
+  check(!(await said(friend.page, ".table")).includes("1500"), "a link's game is casual, between accounts too");
 
   // Online: two accounts both asking for a casual game meet, and it isn't rated.
   const one = await account("one"), two = await account("two");
@@ -86,7 +88,7 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   await two.page.waitForURL(/\/game\/\d+$/);
   await one.page.waitForURL(two.page.url());
   await two.page.getByText(/Your move|Waiting for/).waitFor();
-  check(!(await said(two.page, "h1")).includes("1500"), "nor does a casual game found online");
+  check(!(await said(two.page, ".table")).includes("1500"), "nor does a casual game found online");
   const rating19 = (await profileOf(two.page, two.account)).ratings.find((r) => r.size === 19).rating;
   check(rating19.rating === 1500 && rating19.provisional, "and neither moves a rating");
 }

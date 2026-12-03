@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Aim } from "../board/model";
 import { emptyPosition, isStep, type Move, type Position } from "../board/rules";
 import { standInRules } from "../board/standInRules";
-import { LiveGame, REFUSED } from "./liveGame.svelte";
+import { LiveGame, REFUSED, type GameRules } from "./liveGame.svelte";
 import type { LiveHandlers, LiveSocket } from "./socket";
 import type { Clocks, FromBrowser, Presence, ToBrowser } from "./wire";
 
@@ -57,14 +57,14 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
 }
 
 /** A game whose socket is a stand-in, which records what it sends and lets the test be the server. */
-function gameFor() {
+function gameFor(gameRules: GameRules = rules) {
   const sent: FromBrowser[] = [];
   const started: number[] = [];
   let asked = 0;
   let undoAsked = 0;
   let handlers!: LiveHandlers<ToBrowser>;
   let clock = 1000;
-  const game = new LiveGame(7, rules, {
+  const game = new LiveGame(7, gameRules, {
     rematchStarted: (rematch) => started.push(rematch),
     rematchAsked: () => asked++,
     undoAsked: () => undoAsked++,
@@ -88,7 +88,28 @@ describe("LiveGame", () => {
     expect(t.sent).toEqual([{ type: "join", rules: rules.version, seen: 0 }]);
     t.hear(gameMessage([]));
     expect(t.game.players?.you).toBe("B");
+    expect(t.game.size).toBe(9);
     expect(t.game.myMove).toBe(true);
+  });
+
+  it("asks the rules whether passing would end the game, and only on its own move", () => {
+    // The stand-in never ends a game; these rules end it on a second pass in a row, as Vo's do.
+    const twoPassesEnd: GameRules = {
+      ...rules,
+      play: (position, move) => {
+        const step = rules.play(position, move);
+        return isStep(step) ? { ...step, finished: move.kind === "pass" && position.passes > 0 } : step;
+      },
+    };
+    const PASS: Move = { kind: "pass" };
+    const t = gameFor(twoPassesEnd);
+    t.open();
+    t.hear(gameMessage([]));
+    expect(t.game.passEnds).toBe(false);
+    t.hear(gameMessage([CENTRE, PASS]));
+    expect(t.game.passEnds).toBe(true);
+    t.hear(gameMessage([CENTRE, PASS], { you: "W" }));
+    expect(t.game.passEnds).toBe(false);
   });
 
   it("sends a move with its number, and keeps it as sent until the server plays it", () => {

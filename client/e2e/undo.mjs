@@ -16,7 +16,7 @@ await white.getByText(`${blackName} asks to undo their last move.`).waitFor();
 await black.getByText("to answer your undo request").waitFor();
 await white.getByRole("button", { name: "Decline" }).click();
 await black.getByText("declined to let you undo your last move").waitFor();
-check((await undo(black).count()) === 0, "a move whose undo was declined can't be asked about again");
+check(await undo(black).isDisabled(), "a move whose undo was declined can't be asked about again");
 
 // ---- Allowed ----
 await clickBoard(white, 0.3, 0.3);
@@ -47,6 +47,6 @@ await undo(white).click();
 await black.getByRole("button", { name: "Allow" }).click();
 await white.getByText("Your move").waitFor();
 check((await stonesSoon(black, 3)) === 3, "with Black's move last again, after White's was taken back");
-check((await undo(black).count()) === 0, "playing on instead of answering declined it, so it can't be asked about again");
+check(await undo(black).isDisabled(), "playing on instead of answering declined it, so it can't be asked about again");
 
 await done();

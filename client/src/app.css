@@ -37,8 +37,18 @@
 	/* A pill's corners: fully round. */
 	--round: 999px;
 
-	/* The widest a page gets, and the width of a column of text and forms. */
+	/* The site's header, on a screen wide enough for it to sit on one line: a page that fills the
+	   screen, such as a game's, takes it off the screen's height. */
+	--header-height: 4.5rem;
+
+	/* The room a board at the table keeps round itself for the ring that says whose move it is
+	   (lib/Table.svelte). The board draws no ring wider (lib/board/BoardView.svelte). */
+	--ring-room: 6px;
+
+	/* The widest a page gets, and the width of a column of text and forms. A game widens the site,
+	   so its board can be as big as the screen is tall. */
 	--page-width: 64rem;
+	--wide-page-width: 96rem;
 	--text-width: 24rem;
 
 	background: var(--page);
@@ -153,6 +163,11 @@ a.button.primary:hover {
 
 button.plain {
 	background: none;
+}
+
+/* A press that can't be taken back, such as a pass that ends the game: outlined in ink. */
+button.final {
+	box-shadow: inset 0 0 0 2px var(--ink);
 }
 
 button.plain:hover {
@@ -299,6 +314,10 @@ fieldset:disabled .segments {
 	padding-inline: var(--space-3);
 }
 
+.site.wide > * {
+	max-width: var(--wide-page-width);
+}
+
 main {
 	padding-block: var(--space-4) var(--space-5);
 }
@@ -309,7 +328,7 @@ main {
 	margin-inline: auto;
 }
 
-/* A game: the board, and beside it (below it on a narrow screen) who is to play and what to press. */
+/* Analysis: the board, and beside it (below it on a narrow screen) where it stands and what to press. */
 .game {
 	display: grid;
 	gap: var(--space-4);
