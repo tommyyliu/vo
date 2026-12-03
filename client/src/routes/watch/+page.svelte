@@ -80,13 +80,11 @@
 				<svg
 					class="stone"
 					class:to-play={toPlay === side}
-					viewBox="0 0 18 18"
-					style:--land={look.current[side].open}
+					viewBox="0 0 20 20"
 					role="img"
 					aria-label={SIDE_NAME[side]}
 				>
-					<rect width="18" height="18" rx="4.8" />
-					<circle cx="9" cy="9" r="6" fill={look.current[side].stone} stroke={look.current[side].rim} />
+					<circle cx="10" cy="10" r="9.25" fill={look.current[side].stone} stroke={look.current[side].rim} stroke-width="1.5" />
 				</svg>
 				<Name {player} link />
 				{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
@@ -244,6 +242,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
+		font-size: 1.0625rem;
 		font-weight: 600;
 		white-space: nowrap;
 	}
@@ -281,29 +280,23 @@
 		text-decoration: underline;
 	}
 
-	/* A side's stone as the board draws it, on a patch of its land: the two sides tell apart on any
-	   page, and match the board above. Softened on a light page, where the stones show anyway; full
-	   on a dark one, where a black stone needs its land behind it. The side to play is outlined in
-	   ink. */
+	/* A side's stone as the board draws it, a little larger than the text beside it. The side to
+	   play is outlined in ink. */
 	.stone {
 		flex: none;
 		width: 1.125rem;
 		height: 1.125rem;
-		border-radius: 0.3rem;
-	}
-
-	.stone rect {
-		fill: light-dark(color-mix(in srgb, var(--land) 55%, transparent), var(--land));
+		border-radius: 50%;
 	}
 
 	.stone.to-play {
-		outline: 2px solid var(--ink);
-		outline-offset: 1px;
+		outline: 1.5px solid var(--ink);
+		outline-offset: 2px;
 	}
 
 	.line {
 		margin-top: var(--space-1);
-		font-size: 0.875rem;
+		font-size: 0.9375rem;
 	}
 
 	/* Nothing live: says so, and offers a game. */
