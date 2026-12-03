@@ -2,8 +2,12 @@
 //! lately, each with its board as it ended. Every game being played has a room from the moment it
 //! starts (`rooms::keep_time`), so the rooms are the list of live games, and each already holds
 //! its position: the boards come from memory. The finished games are listed from the database,
-//! and their boards come from their rooms too, each made the first time it's needed: a finished
-//! game is replayed once, then kept.
+//! and their boards come from their rooms while they have one. A game that finished before the
+//! server started has none, and is replayed without one: its board is kept while it's listed, so
+//! it's replayed once.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
 use axum::routing::get;
@@ -57,7 +61,7 @@ pub struct WatchedGame {
 
 /// A board as it stands, in the shape the rules door in the browser takes it
 /// (client/src/lib/board/rules.ts), for the page to work out its land from.
-#[derive(Serialize, TS)]
+#[derive(Clone, Serialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct ShownPosition {
@@ -68,7 +72,7 @@ pub struct ShownPosition {
     pub passes: u32,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Clone, Serialize, TS)]
 #[ts(export)]
 pub struct ShownStone {
     pub x: f64,
@@ -114,12 +118,29 @@ pub struct FinishedGame {
     pub ratings: Option<GameRatings>,
 }
 
-/// What Watch shows of a finished game's room: its board as it ended, its last move, and its
-/// ratings.
+/// What Watch shows of a finished game: its board as it ended, its last move, and its ratings.
+#[derive(Clone)]
 pub struct Ended {
     pub position: ShownPosition,
     pub last: Option<Move>,
     pub ratings: Option<GameRatings>,
+}
+
+/// The finished games' boards Watch has worked out, by game, kept to those it last listed.
+#[derive(Clone, Default)]
+pub struct FinishedBoards(Arc<Mutex<HashMap<i64, Ended>>>);
+
+impl FinishedBoards {
+    /// A game's board, if it's kept.
+    fn get(&self, id: i64) -> Option<Ended> {
+        let boards = self.0.lock().expect("no panic while holding it");
+        boards.get(&id).cloned()
+    }
+
+    /// Keeps these boards, and no others.
+    fn keep_only(&self, boards: HashMap<i64, Ended>) {
+        *self.0.lock().expect("no panic while holding it") = boards;
+    }
 }
 
 async fn watch(State(app): State<App>) -> ApiResult<Json<Watching>> {
@@ -172,10 +193,16 @@ async fn finished_lately(app: &App) -> sqlx::Result<Vec<FinishedGame>> {
     .fetch_all(&app.db)
     .await?;
     let mut finished = Vec::with_capacity(rows.len());
+    let mut boards = HashMap::with_capacity(rows.len());
     for row in rows {
-        let Some(ended) = app.rooms.ended(&app.db, row.id).await? else {
-            continue;
+        let ended = match app.finished_boards.get(row.id) {
+            Some(ended) => ended,
+            None => match app.rooms.ended(&app.db, row.id).await? {
+                Some(ended) => ended,
+                None => continue,
+            },
         };
+        boards.insert(row.id, ended.clone());
         let result =
             GameResult::from_columns(Some(&row.ended_by), row.winner.as_deref(), row.margin);
         if let Some(result) = result {
@@ -197,5 +224,6 @@ async fn finished_lately(app: &App) -> sqlx::Result<Vec<FinishedGame>> {
             });
         }
     }
+    app.finished_boards.keep_only(boards);
     Ok(finished)
 }

@@ -94,13 +94,24 @@ impl Rooms {
         Ok(Some(room.clone()))
     }
 
-    /// What Watch shows of a game that's over: its board as it ended, from its room, made if
-    /// nobody has opened the game since the server started. None when there's no such game.
+    /// What Watch shows of a game that's over: its board as it ended. From its room when it has
+    /// one; otherwise its moves are replayed, but no room is made, as nobody is at the game. None
+    /// when there's no such game.
     pub async fn ended(&self, db: &PgPool, id: i64) -> sqlx::Result<Option<Ended>> {
-        let Some(room) = self.open(db, id).await? else {
+        let room = self
+            .0
+            .lock()
+            .expect("no panic while holding it")
+            .get(&id)
+            .cloned();
+        if let Some(room) = room {
+            let room = room.lock().await;
+            return Ok(Some(ended(&room.game, &room.position)));
+        }
+        let Some(game) = games::load(db, id).await? else {
             return Ok(None);
         };
-        Ok(Some(room.lock().await.as_ended()))
+        Ok(Some(ended(&game, &replay(&game).position)))
     }
 
     /// Every game being played, as it stands. Every such game has a room from its start, so the
@@ -675,15 +686,6 @@ impl Room {
         })
     }
 
-    /// What Watch shows of this game once it's over.
-    fn as_ended(&self) -> Ended {
-        Ended {
-            position: ShownPosition::of(&self.position),
-            last: self.game.moves.last().map(|saved| saved.chosen),
-            ratings: self.game.ratings,
-        }
-    }
-
     /// Whether the game goes on: it has no result, and the rules replay it.
     fn going_on(&self) -> bool {
         self.game.result.is_none() && self.unreadable_from.is_none()
@@ -861,6 +863,15 @@ fn replay(game: &Game) -> Replayed {
         position,
         undos,
         unreadable_from: None,
+    }
+}
+
+/// What Watch shows of a game once it's over, from the position its moves left.
+fn ended(game: &Game, position: &Position) -> Ended {
+    Ended {
+        position: ShownPosition::of(position),
+        last: game.moves.last().map(|saved| saved.chosen),
+        ratings: game.ratings,
     }
 }
 

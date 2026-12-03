@@ -1,6 +1,7 @@
 // Across a server restart: a game being played ends as interrupted, and both its pages say so; a Play
 // page that was searching reconnects and searches again by itself; a finished game's clocks stay as
-// they stopped; and a game the rules no longer replay as it was played says it can't be shown. Needs ./run.mjs, which restarts the server when asked.
+// they stopped, and Watch lists it with its board; and a game the rules no longer replay as it was
+// played says it can't be shown. Needs ./run.mjs, which restarts the server when asked.
 
 import { execFileSync } from "node:child_process";
 import {
@@ -50,12 +51,24 @@ quitter.once("dialog", (dialog) => dialog.accept());
 await quitter.getByRole("button", { name: "Resign" }).click();
 await quitter.getByText("won by resignation").waitFor();
 const clocksBefore = (await quitter.locator(".clock").allInnerTexts()).join(" ");
+// Its pages closed, so nothing opens the game again after the restart before Watch is asked for it.
+await quitter.close();
+await stayer.close();
 
 // And a search.
 const searcher = await person("searcher");
 await lookFor(searcher, 13);
 
 await restartServer();
+
+const watcher = await newPage("watcher");
+await watcher.goto(`${SITE}/watch`);
+const listed = watcher.locator(".finished li", { has: watcher.locator(`a[href="/analysis?game=${resigned}"]`) });
+const more = watcher.getByRole("region", { name: "Finished lately" }).getByRole("button", { name: "Show more" });
+await watcher.getByRole("heading", { name: "Finished lately" }).waitFor();
+while ((await listed.count()) === 0 && (await more.count()) > 0) await more.click();
+await listed.locator("svg circle").nth(1).waitFor({ timeout: 10_000 });
+check(true, "Watch lists a game finished before the restart, with its board as it ended");
 
 for (const [who, page] of [["black", black], ["white", white]]) {
   await page.getByText("Interrupted by a restart").waitFor({ timeout: 30_000 });

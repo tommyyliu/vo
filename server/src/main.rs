@@ -34,6 +34,7 @@ const CLIENT_FALLBACK: &str = "client/build/200.html";
 pub struct App {
     pub db: PgPool,
     pub rooms: rooms::Rooms,
+    pub finished_boards: watch::FinishedBoards,
     pub lobby: lobby::Lobby,
 }
 
@@ -76,6 +77,7 @@ async fn main() {
     let app = App {
         db,
         rooms: rooms::Rooms::default(),
+        finished_boards: watch::FinishedBoards::default(),
         lobby: lobby::Lobby::default(),
     };
 

@@ -280,17 +280,21 @@
 	}
 
 	/* A side's stone as the board draws it, on a patch of its land: the two sides tell apart on any
-	   page, and match the board above. The side to play is outlined in ink. */
+	   page, and match the board above. Softened on a light page, where the stones show anyway; full
+	   on a dark one, where a black stone needs its land behind it. The side to play is outlined in
+	   ink. */
 	.stone {
+		--radius: 0.4rem;
 		flex: none;
 		width: 1.125rem;
 		height: 1.125rem;
-		border-radius: 0.25rem;
+		border-radius: 0.3rem;
 		background: radial-gradient(
 			circle,
-			var(--stone) 0 0.3rem,
-			var(--rim) 0.3rem calc(0.3rem + 1px),
-			var(--land) calc(0.3rem + 1px)
+			var(--stone) 0 var(--radius),
+			var(--rim) var(--radius) calc(var(--radius) + 1px),
+			light-dark(color-mix(in srgb, var(--land) 55%, transparent), var(--land))
+				calc(var(--radius) + 1px)
 		);
 	}
 
