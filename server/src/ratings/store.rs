@@ -221,22 +221,26 @@ pub async fn at_each_size(db: &PgPool, player: i64) -> sqlx::Result<Vec<(i32, Es
         .collect())
 }
 
-/// The players whose rating at a size is settled, strongest first, at most `limit` of them.
+/// The players whose rating at a size is settled, strongest first, at most `limit` of them, and
+/// how many there are in all.
 pub async fn ladder(
     db: &PgPool,
     size: i32,
     limit: i64,
-) -> sqlx::Result<Vec<(PlayerName, Estimate)>> {
+) -> sqlx::Result<(Vec<(PlayerName, Estimate)>, i64)> {
     #[derive(sqlx::FromRow)]
     struct Row {
         name: String,
         guest: bool,
         #[sqlx(flatten)]
         kept: Kept,
+        /// How many are on the ladder, the same on every row: counted before the limit.
+        count: i64,
     }
     let rows: Vec<Row> = sqlx::query_as(
         "select player.name, player.guest, rating.rating, rating.variance, rating.level_variance,
-                extract(epoch from now() - rating.at)::float8 / 86400 as days
+                extract(epoch from now() - rating.at)::float8 / 86400 as days,
+                count(*) over () as count
          from rating join player_shown player on player.id = rating.player
          where rating.size = $1 and rating.settled_until >= now()
          order by rating.rating desc
@@ -246,7 +250,8 @@ pub async fn ladder(
     .bind(limit)
     .fetch_all(db)
     .await?;
-    Ok(rows
+    let count = rows.first().map_or(0, |row| row.count);
+    let players = rows
         .into_iter()
         .map(|row| {
             (
@@ -257,7 +262,8 @@ pub async fn ladder(
                 row.kept.now(),
             )
         })
-        .collect())
+        .collect();
+    Ok((players, count))
 }
 
 /// One rated game that has ended, as rating it again needs it.

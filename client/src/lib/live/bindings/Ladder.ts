@@ -3,6 +3,10 @@ import type { Rung } from "./Rung";
 
 export type Ladder = { size: number, 
 /**
- * Strongest first.
+ * Strongest first, up to the first hundred.
  */
-players: Array<Rung>, };
+players: Array<Rung>, 
+/**
+ * How many are on the ladder: more than `players` holds, past the first hundred.
+ */
+count: number, };

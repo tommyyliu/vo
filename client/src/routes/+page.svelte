@@ -3,9 +3,12 @@
 	// size, and the time. Below it the ways: online with whoever's around, the one to press first;
 	// then against the bot at a level, and with a friend sent a link or at this screen. Nobody chooses
 	// a side: it's drawn when the game starts. A game with a friend is casual; online, an account
-	// chooses a rated game or a casual one (see PlayOnline).
+	// chooses a rated game or a casual one (see PlayOnline). The size starts at 9, unless the address
+	// asks for another (/?size=19), as the ladder's offer of a game at its size does.
 	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
 	import SizeSlider from '#lib/SizeSlider.svelte';
+	import { sizeAsked } from '#lib/board/sizes.ts';
 	import { LEVEL_NAME, LEVELS } from '#lib/bot/levels.ts';
 	import PlayOnline from '#lib/live/PlayOnline.svelte';
 	import { primeChime } from '#lib/live/chime.ts';
@@ -13,6 +16,8 @@
 	import { me } from '#lib/live/me.svelte.ts';
 
 	let size = $state(9);
+	// The page is prerendered, so the address is read once it's open.
+	onMount(() => (size = sizeAsked(new URLSearchParams(location.search), size)));
 	let making = $state(false);
 	/** Whether Play online is searching: the size it searches for can't change meanwhile. */
 	let searching = $state(false);

@@ -6,7 +6,7 @@
 
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { DB, SITE, accountGame, api, check, clickBoard, done, guestGame, newPage, person, play, signUp } from "./lib.mjs";
+import { DB, SITE, accountGame, api, check, clickBoard, done, guestGame, newPage, person, play, signUp, sizeSlider } from "./lib.mjs";
 
 const profileOf = async (page, name) => JSON.parse((await api(page, "GET", `/players/${encodeURIComponent(name)}`)).text);
 /** A page's text with no-break spaces as plain ones. */
@@ -116,14 +116,24 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   check(!settled.provisional, `rerate rates the games, and 30 settle a rating (${Math.round(settled.rating)} ± ${Math.round(settled.deviation)})`);
 
   await page.goto(`${SITE}/ladder`);
-  const rows = page.locator("tbody tr");
+  const thirteen = page.getByRole("region", { name: "Size 13" });
+  const rows = thirteen.getByRole("listitem");
   await rows.first().waitFor();
-  const names = await rows.evaluateAll((trs) => trs.map((tr) => tr.cells[1].innerText.trim()));
+  const all = thirteen.getByRole("button", { name: /^All \d+$/ });
+  if (await all.count()) await all.click();
+  const names = await rows.evaluateAll((items) => items.map((item) => item.querySelector("a").innerText.trim()));
   const [strongAt, weakAt] = [names.indexOf(strong), names.indexOf(weak)];
   check(strongAt >= 0 && weakAt > strongAt, `the ladder lists settled players, the stronger first (${strongAt + 1}, ${weakAt + 1})`);
-  await page.getByLabel("9", { exact: true }).check();
-  await page.waitForURL(/size=9$/);
-  check(true, "and can rank at another size");
+  const yours = rows.filter({ has: page.getByText("you", { exact: true }) });
+  check((await yours.count()) === 1 && (await yours.getByRole("link").innerText()) === strong, "and marks your own row");
+
+  // Nobody's settled at 19: the ladder says so, and offers a game there.
+  await page.getByRole("button", { name: "Size 19" }).click();
+  await page.waitForURL(/size=19$/);
+  await page.getByRole("region", { name: "Size 19" }).getByRole("link", { name: "Play size 19" }).click();
+  await page.waitForURL(`${SITE}/?size=19`);
+  await page.getByText("Size 19").waitFor();
+  check((await sizeSlider(page).inputValue()) === "19", "a size nobody's on yet offers a game at it, on Play at that size");
 }
 
 await done();

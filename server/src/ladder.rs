@@ -27,8 +27,11 @@ const SHOWN: i64 = 100;
 #[ts(export)]
 pub struct Ladder {
     pub size: i32,
-    /// Strongest first.
+    /// Strongest first, up to the first hundred.
     pub players: Vec<Rung>,
+    /// How many are on the ladder: more than `players` holds, past the first hundred.
+    #[ts(type = "number")]
+    pub count: i64,
 }
 
 #[derive(Serialize, TS)]
@@ -48,11 +51,14 @@ async fn ladder(State(db): State<PgPool>, Query(asked): Query<Asked>) -> ApiResu
     if !LADDER_SIZES.contains(&size) {
         return Err(ApiError::BadSize);
     }
-    let players = store::ladder(&db, size, SHOWN)
-        .await
-        .map_err(internal)?
+    let (players, count) = store::ladder(&db, size, SHOWN).await.map_err(internal)?;
+    let players = players
         .into_iter()
         .map(|(player, rating)| Rung { player, rating })
         .collect();
-    Ok(Json(Ladder { size, players }))
+    Ok(Json(Ladder {
+        size,
+        players,
+        count,
+    }))
 }
