@@ -1,9 +1,11 @@
 <script lang="ts">
 	// The front door, one click from a game: online with whoever's around, with a friend sent a
-	// link, or two people at this screen, all on the board size chosen at the top. Online and with
-	// a friend, you play the side chosen there too. A game with a friend is casual; online, an
-	// account chooses a rated game or a casual one (see PlayOnline).
+	// link, two people at this screen, or against the bot at a level, all on the board size chosen at
+	// the top. Online and with a friend, you play the side chosen there too; the bot draws sides at
+	// random. A game with a friend is casual; online, an account chooses a rated game or a casual one
+	// (see PlayOnline).
 	import { goto } from '$app/navigation';
+	import { LEVEL_NAME, LEVELS } from '#lib/bot/levels.ts';
 	import PlayOnline from '#lib/live/PlayOnline.svelte';
 	import { primeChime } from '#lib/live/chime.ts';
 	import { makeChallenge } from '#lib/live/challenges.ts';
@@ -79,6 +81,10 @@
 		<PlayOnline {size} {color} bind:searching>
 			<button onclick={playAFriend} disabled={making}>Play a friend</button>
 			<a class="button" href="/play/local?size={size}">Same device</a>
+			<p class="bot">
+				Play a bot:
+				{#each LEVELS as level, k (level)}{#if k > 0}{' · '}{/if}<a href="/play/bot?level={level}&size={size}">{LEVEL_NAME[level]}</a>{/each}
+			</p>
 		</PlayOnline>
 	{/if}
 
@@ -106,6 +112,12 @@
 		gap: var(--space-3);
 		width: min(100%, var(--text-width));
 		margin: clamp(var(--space-4), 10vh, 6rem) auto 0;
+	}
+
+	/* Across the row, under the ways to play that are buttons. */
+	.bot {
+		grid-column: 1 / -1;
+		margin: var(--space-1) 0 0;
 	}
 
 	.stone {

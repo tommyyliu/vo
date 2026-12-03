@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardOf, isStep, type Color, type Move, type Position } from "../board/rules";
 import { standInRules } from "../board/standInRules";
 import { RESIGN_AFTER_MOVES } from "../bot/endgame";
-import { LEVELS } from "../bot/levels";
+import { BUDGET } from "../bot/levels";
 import type { Answer } from "../bot/wire";
 import { BotGame, type Opponent } from "./botGame.svelte";
 import type { LocalRules } from "./localGame.svelte";
@@ -37,7 +37,7 @@ function setUp(person: Color) {
     move: (position, _, signal) =>
       new Promise((resolve, reject) => asked.push({ position, signal, answer: resolve, fail: (message) => reject(new Error(message)) })),
   };
-  const game = new BotGame(rules, 1 / 18, 0.09, person, opponent, LEVELS.easy);
+  const game = new BotGame(rules, 1 / 18, 0.09, person, opponent, BUDGET.easy);
   return { game, asked };
 }
 

@@ -14,7 +14,7 @@
 	import { shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import { Bot } from '#lib/bot/bot.ts';
-	import { isLevel, LEVEL_NAME, LEVELS, type Level } from '#lib/bot/levels.ts';
+	import { BUDGET, isLevel, LEVEL_NAME, type Level } from '#lib/bot/levels.ts';
 	import type { Status } from '#lib/bot/wire.ts';
 	import { BotGame, type Opponent } from '#lib/local/botGame.svelte.ts';
 	import Seat from '#lib/Seat.svelte';
@@ -86,7 +86,7 @@
 		level = isLevel(askedLevel) ? askedLevel : 'normal';
 		game?.close();
 		const person: Color = Math.random() < 0.5 ? 'B' : 'W';
-		game = new BotGame(rules, radiusForSize(size), komiForSize(size), person, opponent, LEVELS[level]);
+		game = new BotGame(rules, radiusForSize(size), komiForSize(size), person, opponent, BUDGET[level]);
 	}
 
 	/** Makes the bot, which starts loading at once, in place of any there was. */

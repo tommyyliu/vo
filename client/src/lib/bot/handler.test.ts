@@ -3,12 +3,12 @@
 import { describe, expect, it } from "vitest";
 import type { Position } from "../board/rules";
 import { Handler } from "./handler";
-import { LEVELS } from "./levels";
+import { BUDGET } from "./levels";
 import type { Chosen, Engine, Loader } from "./load";
 import type { FromBot, ToBot } from "./wire";
 
 const POSITION: Position = { radius: 1 / 18, komi: 0.09, toMove: "W", passes: 0, stones: [{ x: 0.25, y: 0.25, c: "B" }] };
-const ask = (id: number, position = POSITION): ToBot => ({ kind: "move", id, position, budget: LEVELS.easy });
+const ask = (id: number, position = POSITION): ToBot => ({ kind: "move", id, position, budget: BUDGET.easy });
 
 /** An engine that answers as `answer` says, keeping what it was asked. */
 function engine(answer: (signal?: AbortSignal) => Chosen | Promise<Chosen> = () => ({ pass: false, x: 0.5, y: 0.5 })) {
@@ -42,7 +42,7 @@ describe("Handler", () => {
     await settle();
     expect(moves()).toEqual([{ kind: "move", id: 7, answer: { point: { x: 0.5, y: 0.5 }, value: null } }]);
     expect(asked[0][0]).toEqual(POSITION);
-    expect(asked[0][1]).toMatchObject({ ...LEVELS.easy, includeCandidates: true });
+    expect(asked[0][1]).toMatchObject({ ...BUDGET.easy, includeCandidates: true });
   });
 
   it("answers a pass with no point", async () => {

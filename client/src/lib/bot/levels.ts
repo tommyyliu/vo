@@ -7,9 +7,13 @@
 
 import type { Budget } from "./wire";
 
-export type Level = "easy" | "normal" | "hard";
+/** The levels, easiest first. */
+export const LEVELS = ["easy", "normal", "hard"] as const;
 
-export const LEVELS: Readonly<Record<Level, Budget>> = {
+export type Level = (typeof LEVELS)[number];
+
+/** What each level may spend on a move. */
+export const BUDGET: Readonly<Record<Level, Budget>> = {
   easy: { thinkMillis: 4_000, maxSimulations: 200 },
   normal: { thinkMillis: 8_000, maxSimulations: 800 },
   hard: { thinkMillis: 15_000, maxSimulations: 2_000 },
@@ -20,5 +24,5 @@ export const LEVEL_NAME: Readonly<Record<Level, string>> = { easy: "Easy", norma
 
 /** Whether a word, such as one from an address, names a level. */
 export function isLevel(word: string): word is Level {
-  return Object.hasOwn(LEVELS, word);
+  return (LEVELS as readonly string[]).includes(word);
 }
