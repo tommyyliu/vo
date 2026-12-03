@@ -5,22 +5,22 @@ import { describe, expect, it } from "vitest";
 import type { Position } from "../board/rules";
 import { Bot, type WorkerLike } from "./bot";
 import { LEVELS } from "./levels";
-import type { Reply, Request, Status } from "./wire";
+import type { FromBot, ToBot, Status } from "./wire";
 
 const POSITION: Position = { radius: 1 / 18, komi: 0.09, toMove: "B", passes: 0, stones: [{ x: 0.25, y: 0.25, c: "W" }] };
 
 function harness() {
-  const sent: Request[] = [];
+  const sent: ToBot[] = [];
   const told: Status[] = [];
   const target = new EventTarget();
   let terminated = false;
   const worker: WorkerLike = {
-    postMessage: (request: Request) => sent.push(request),
+    postMessage: (request: ToBot) => sent.push(request),
     addEventListener: target.addEventListener.bind(target),
     terminate: () => (terminated = true),
   } as WorkerLike;
   const bot = new Bot((status) => told.push(status), () => worker);
-  const reply = (data: Reply) => target.dispatchEvent(new MessageEvent("message", { data }));
+  const reply = (data: FromBot) => target.dispatchEvent(new MessageEvent("message", { data }));
   const moves = () => sent.filter((r) => r.kind === "move");
   return { bot, sent, told, reply, moves, target, terminated: () => terminated };
 }

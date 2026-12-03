@@ -3,7 +3,7 @@
 // it, so a page makes it when a bot game opens, in the browser, and closes it when the game does.
 
 import type { Position } from "../board/rules";
-import type { Answer, Budget, Reply, Request, Status } from "./wire";
+import type { Answer, Budget, FromBot, Status, ToBot } from "./wire";
 
 /** What the bot needs of a worker: given in tests, where there's none. */
 export type WorkerLike = Pick<Worker, "postMessage" | "addEventListener" | "terminate">;
@@ -29,7 +29,7 @@ export class Bot {
   ) {
     this.#told = told;
     this.#worker = worker();
-    this.#worker.addEventListener("message", (event) => this.#receive((event as MessageEvent<Reply>).data));
+    this.#worker.addEventListener("message", (event) => this.#receive((event as MessageEvent<FromBot>).data));
     // A worker that couldn't start, or a reply that couldn't be read, would otherwise leave every move
     // waiting forever, a bot that just never plays.
     this.#worker.addEventListener("error", (event) => this.#fail((event as ErrorEvent).message || "the bot couldn't start"));
@@ -65,11 +65,11 @@ export class Bot {
     this.#end(new Error("the bot was closed"));
   }
 
-  #send(request: Request): void {
+  #send(request: ToBot): void {
     this.#worker.postMessage(request);
   }
 
-  #receive(reply: Reply): void {
+  #receive(reply: FromBot): void {
     if (reply.kind === "status") {
       this.#told(reply.status);
       return;

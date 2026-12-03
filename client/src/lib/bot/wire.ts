@@ -18,7 +18,7 @@ export interface Budget {
 export interface Answer {
   /** Where it plays, or null for a pass. */
   readonly point: Point | null;
-  /** From −1, lost, to 1, won, or null when the search gave none. What follows from it is ./endgame.ts's. */
+  /** From −1, lost, to 1, won, or null when the search gave none: what a bot game reads to know when to give up. */
   readonly value: number | null;
 }
 
@@ -28,14 +28,16 @@ export type Status =
   | { readonly phase: "ready" }
   | { readonly phase: "failed"; readonly message: string };
 
-export type Request =
+/** What a page asks of the bot. */
+export type ToBot =
   /** Start loading now, before a move is asked for. */
   | { readonly kind: "warm" }
   | { readonly kind: "move"; readonly id: number; readonly position: Position; readonly budget: Budget }
   /** Stop the search for that move: the page no longer wants it. */
   | { readonly kind: "cancel"; readonly id: number };
 
-export type Reply =
+/** What the bot tells a page. */
+export type FromBot =
   | { readonly kind: "status"; readonly status: Status }
   | { readonly kind: "move"; readonly id: number; readonly answer: Answer }
   /** The search couldn't answer: never a pass, which would read as the bot's own choice. */

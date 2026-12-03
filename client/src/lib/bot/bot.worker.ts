@@ -4,9 +4,9 @@
 
 import { Handler } from "./handler";
 import { loadEngine } from "./load";
-import type { Reply, Request } from "./wire";
+import type { FromBot, ToBot } from "./wire";
 
 // The worker's own scope, which the site's types, written for pages, don't describe.
-const scope = self as unknown as { postMessage(reply: Reply): void };
+const scope = self as unknown as { postMessage(reply: FromBot): void };
 const handler = new Handler((reply) => scope.postMessage(reply), loadEngine);
-addEventListener("message", (event: MessageEvent<Request>) => handler.handle(event.data));
+addEventListener("message", (event: MessageEvent<ToBot>) => handler.handle(event.data));

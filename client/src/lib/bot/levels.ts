@@ -4,8 +4,6 @@
 // levels are one or two doublings apart.
 //
 // Hard is the most memory a search should take: about a third of a megabyte a simulation, in the tab.
-// Easy stops at 200 simulations, not fewer: with fewer, vgo's newer networks may pass as White's
-// second move on size 9, which loses, and only a search of a hundred or more sees it.
 
 import type { Budget } from "./wire";
 

@@ -5,10 +5,10 @@ import type { Position } from "../board/rules";
 import { Handler } from "./handler";
 import { LEVELS } from "./levels";
 import type { Chosen, Engine, Loader } from "./load";
-import type { Reply, Request } from "./wire";
+import type { FromBot, ToBot } from "./wire";
 
 const POSITION: Position = { radius: 1 / 18, komi: 0.09, toMove: "W", passes: 0, stones: [{ x: 0.25, y: 0.25, c: "B" }] };
-const ask = (id: number, position = POSITION): Request => ({ kind: "move", id, position, budget: LEVELS.easy });
+const ask = (id: number, position = POSITION): ToBot => ({ kind: "move", id, position, budget: LEVELS.easy });
 
 /** An engine that answers as `answer` says, keeping what it was asked. */
 function engine(answer: (signal?: AbortSignal) => Chosen | Promise<Chosen> = () => ({ pass: false, x: 0.5, y: 0.5 })) {
@@ -24,7 +24,7 @@ function engine(answer: (signal?: AbortSignal) => Chosen | Promise<Chosen> = () 
 
 /** A handler over `load`, keeping everything it would have posted. */
 function harness(load: Loader) {
-  const replies: Reply[] = [];
+  const replies: FromBot[] = [];
   const handler = new Handler((reply) => replies.push(reply), load);
   const moves = () => replies.filter((r) => r.kind !== "status");
   const statuses = () => replies.flatMap((r) => (r.kind === "status" ? [r.status] : []));

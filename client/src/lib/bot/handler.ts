@@ -4,13 +4,13 @@
 
 import type { Point } from "../board/rules";
 import type { Chosen, Engine, Loader } from "./load";
-import type { Answer, Reply, Request } from "./wire";
+import type { Answer, FromBot, ToBot } from "./wire";
 
 /** How much more must arrive before the page hears of it: the download is about 40 MB, in small chunks. */
 const PROGRESS_STEP = 256 * 1024;
 
 export class Handler {
-  readonly #post: (reply: Reply) => void;
+  readonly #post: (reply: FromBot) => void;
   readonly #load: Loader;
   /** The engine, loading or loaded. Kept even when it fails: a missing or unrunnable model fails the same way again. */
   #engine: Promise<Engine> | null = null;
@@ -18,12 +18,12 @@ export class Handler {
   /** The searches, one after another: two on one engine share its network and spoil each other, without a word. */
   #queue: Promise<void> = Promise.resolve();
 
-  constructor(post: (reply: Reply) => void, load: Loader) {
+  constructor(post: (reply: FromBot) => void, load: Loader) {
     this.#post = post;
     this.#load = load;
   }
 
-  handle(request: Request): void {
+  handle(request: ToBot): void {
     switch (request.kind) {
       case "warm":
         // A failure is told as a status; a move asked for fails on its own.
@@ -45,7 +45,7 @@ export class Handler {
   }
 
   /** Answers one move. Never throws, so the queue goes on after a search that failed. */
-  async #search({ id, position, budget }: Extract<Request, { kind: "move" }>, signal: AbortSignal): Promise<void> {
+  async #search({ id, position, budget }: Extract<ToBot, { kind: "move" }>, signal: AbortSignal): Promise<void> {
     try {
       const engine = await this.#loaded();
       const chosen = await engine.chooseMove(position, { ...budget, signal, includeCandidates: true });
