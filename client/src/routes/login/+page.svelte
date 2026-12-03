@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import Field from '#lib/Field.svelte';
+	import { emailProblem, filledIn } from '#lib/live/accountRules.ts';
 	import { call } from '#lib/live/api.ts';
 	import { signedIn } from '#lib/live/me.svelte.ts';
 	import { afterSigningIn, signInLink } from '#lib/live/signingIn.ts';
@@ -12,9 +14,15 @@
 	let email = $state('');
 	let password = $state('');
 	let error = $state('');
+	/** Whether the form has been sent: every field's problem is said from then on. */
+	let sent = $state(false);
+	const passwordProblem = filledIn('password');
 
 	async function logIn(event: SubmitEvent) {
 		event.preventDefault();
+		sent = true;
+		error = '';
+		if (emailProblem(email, 'sent') || passwordProblem(password, 'sent')) return;
 		try {
 			await call('POST', '/login', { email, password });
 		} catch (e) {
@@ -32,19 +40,13 @@
 	<title>Log in · Vo</title>
 </svelte:head>
 
-<div class="narrow">
+<div class="narrow card">
 	<h1>Log in</h1>
 
-	<form class="stack" onsubmit={logIn}>
-		<div class="field">
-			<label>Email <input type="email" bind:value={email} required autocomplete="username" /></label>
-		</div>
-		<div class="field">
-			<label>
-				Password
-				<input type="password" bind:value={password} required autocomplete="current-password" />
-			</label>
-		</div>
+	<!-- The fields say what's wrong themselves, so the browser's own checks are off. -->
+	<form class="stack" onsubmit={logIn} oninput={() => (error = '')} novalidate>
+		<Field label="Email" type="email" bind:value={email} problem={emailProblem} {sent} autocomplete="username" />
+		<Field label="Password" type="password" bind:value={password} problem={passwordProblem} {sent} autocomplete="current-password" />
 		<div class="actions"><button class="primary">Log in</button></div>
 		{#if error}<p role="alert">{error}</p>{/if}
 	</form>

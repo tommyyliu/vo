@@ -333,6 +333,18 @@ main {
 	margin-inline: auto;
 }
 
+/* A narrow column set on a card, such as a sign-in form's, on a screen with room round it. */
+@media (min-width: 40rem) {
+	.narrow.card {
+		max-width: calc(var(--text-width) + 2 * var(--space-5));
+		margin-top: var(--space-5);
+		padding: var(--space-5);
+		border: 1px solid var(--line);
+		border-radius: 1.25rem;
+		background: color-mix(in oklab, var(--field) 55%, var(--page));
+	}
+}
+
 /* Analysis: the board, and beside it (below it on a narrow screen) where it stands and what to press. */
 .game {
 	display: grid;

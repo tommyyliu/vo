@@ -1,11 +1,34 @@
 // Accounts and guests: an account plays as itself, a guest gets an alliterative name and a name tag,
 // and a Play tab's search ends when another tab signs up as a different player. Signing up from a
-// page's header comes back to that page.
+// page's header comes back to that page. The sign-up and log-in forms say a broken rule at its
+// field, and a username or email that's taken at its field too.
 
 import { SITE, api, becomeGuest, check, done, lookFor, newPage, person, play, refusal, stillLooking } from "./lib.mjs";
 
 /** A guest's name: two capitalized words that start with the same letter, maybe with a number. */
 const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
+
+// ---- The sign-up form says what's wrong at the field ----
+{
+  const page = await newPage("sign-up rules");
+  await page.goto(`${SITE}/signup`);
+  const said = (field) => page.getByRole("textbox", { name: field }).getAttribute("aria-invalid");
+  await page.getByLabel("Username").fill("odd otter");
+  const space = page.getByText("No spaces: letters, digits, - or _");
+  check((await space.isVisible()) && (await said("Username")) === "true", "a space in a username is said at once, under the field");
+  await page.getByLabel("Password").fill("short");
+  check(!(await page.getByText("At least 8 characters").isVisible()), "a short password isn't said while it's typed");
+  await page.getByLabel("Email").focus();
+  check(await page.getByText("At least 8 characters").isVisible(), "but is once the field is left");
+  await page.getByRole("button", { name: "Sign up" }).click();
+  check(
+    (await page.getByText("Enter your email address").isVisible()) && new URL(page.url()).pathname === "/signup",
+    "sending says every problem left, and sends nothing",
+  );
+  await page.getByLabel("Username").fill("odd_otter");
+  check(!(await space.isVisible()), "and a problem fixed goes away");
+  await page.context().close();
+}
 
 // ---- An account, and a guest ----
 {
@@ -22,6 +45,35 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   check(refusal(taken) === "nameTaken", "a name someone has is taken");
   const wrong = await api(await person("forgetful"), "POST", "/login", { email: `${name}@example.com`, password: "not the password" });
   check(wrong.status === 401 && refusal(wrong) === "wrongLogin", "a wrong password is refused, without saying which part was wrong");
+
+  // The forms, for what only the server knows.
+  const form = await newPage("taken");
+  await form.goto(`${SITE}/signup`);
+  await form.getByLabel("Username").fill(name);
+  await form.getByLabel("Email").fill(`new${name}@example.com`);
+  await form.getByLabel("Password").fill("a long password");
+  await form.getByRole("button", { name: "Sign up" }).click();
+  const takenSaid = form.getByText("That username is taken");
+  await takenSaid.waitFor();
+  check((await form.getByLabel("Username").getAttribute("aria-invalid")) === "true", "a username that's taken is said at its field");
+  await form.getByLabel("Username").fill(`${name}x`);
+  check(!(await takenSaid.isVisible()), "until it's changed");
+
+  await form.goto(`${SITE}/login`);
+  await form.getByRole("button", { name: "Log in" }).click();
+  check(
+    (await form.getByText("Enter your email address").isVisible()) && (await form.getByText("Enter your password").isVisible()),
+    "logging in with nothing typed says so at each field, not in the browser's own bubbles",
+  );
+  await form.getByLabel("Email").fill(`${name}@example.com`);
+  await form.getByLabel("Password").fill("not the password");
+  await form.getByRole("button", { name: "Log in" }).click();
+  const wrongSaid = form.getByText("The email or the password is wrong.");
+  await wrongSaid.waitFor();
+  await form.getByLabel("Password").fill("a long password");
+  check(!(await wrongSaid.isVisible()), "a refusal under the form goes once something's typed again");
+  await form.context().close();
+
   const stays = await becomeGuest(account);
   check(stays.status === 200 && stays.me.name === name && !stays.me.guest, "an account asking to be a guest stays itself");
 
@@ -45,7 +97,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   const name = `acct${Date.now() % 1e6}`;
   const signup = await newPage("sign-up tab", { context: mine.context() });
   await signup.goto(`${SITE}/signup`);
-  await signup.getByLabel("Name").fill(name);
+  await signup.getByLabel("Username").fill(name);
   await signup.getByLabel("Email").fill(`${name}@example.com`);
   await signup.getByLabel("Password").fill("a long password");
   await signup.getByRole("button", { name: "Sign up" }).click();
@@ -72,7 +124,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   // No account yet: on to signing up, from the Log in page.
   await reader.getByRole("link", { name: "Sign up" }).last().click();
   const name = `acct${Date.now() % 1e6}`;
-  await reader.getByLabel("Name").fill(name);
+  await reader.getByLabel("Username").fill(name);
   await reader.getByLabel("Email").fill(`${name}@example.com`);
   await reader.getByLabel("Password").fill("a long password");
   await reader.getByRole("button", { name: "Sign up" }).click();

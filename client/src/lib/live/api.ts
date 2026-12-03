@@ -6,10 +6,10 @@ import type { ApiError } from "./wire";
 
 /** Each of the API's refusals, in words. */
 export const API_ERRORS: Record<ApiError, string> = {
-  badName: "A name is 2 to 20 letters, digits, - or _.",
+  badName: "A username is 2 to 20 letters, digits, - or _.",
   badEmail: "That doesn't look like an email address.",
   badPassword: "A password is 8 to 128 characters.",
-  nameTaken: "That name is taken.",
+  nameTaken: "That username is taken.",
   emailTaken: "That email already has an account.",
   wrongLogin: "The email or the password is wrong.",
   notSignedIn: "You're not signed in.",
