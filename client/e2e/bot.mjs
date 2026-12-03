@@ -56,12 +56,13 @@ async function answered(page, before) {
   );
 }
 
-// ---- With White, at a level that isn't one ----
+// ---- With White, at a level that isn't one, on a board between the usual sizes ----
 {
   const play = await person("white");
-  await play.goto(`${SITE}/play/bot?level=expert&size=9&side=W`);
+  await play.goto(`${SITE}/play/bot?level=expert&size=11&side=W`);
   await play.locator('section[aria-label="Black: Normal bot"]').waitFor();
   check(true, "a level that isn't one falls back to Normal");
+  check((await play.locator(".table").innerText()).includes("Size 11 · Against the bot"), "and any size between 9 and 19 will do");
   check(await answered(play, 0), "the bot, with Black, makes the first move itself");
   check((await play.locator(".seat.lit").getAttribute("aria-label")) === "White: You", "and then it's yours");
 }

@@ -59,8 +59,10 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
     return play.locator('section[aria-label="Black"]').innerText();
   };
   check((await blackNeeds()).includes("needs 52%"), "a size 13 game has 4% komi");
+  await play.goto(`${SITE}/play/local?size=11`);
+  check((await blackNeeds()).includes("needs 53%"), "any size between 9 and 19 will do, with its own komi");
   await play.goto(`${SITE}/play/local?size=7`);
-  check((await blackNeeds()).includes("needs 54.5%"), "a size that isn't one falls back to 9");
+  check((await blackNeeds()).includes("needs 54.5%"), "a size a board can't have falls back to 9");
 }
 
 /** A local game in a fresh page, with helpers to watch what one gesture does to it. */

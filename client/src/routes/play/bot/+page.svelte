@@ -9,7 +9,8 @@
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
-	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
+	import { loadRules } from '#lib/board/load.ts';
+	import { komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import { shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
@@ -20,8 +21,6 @@
 	import Seat from '#lib/Seat.svelte';
 	import Table from '#lib/Table.svelte';
 	import { ending } from '#lib/words.ts';
-
-	const SIZES = [9, 13, 19];
 
 	let rules: Rules;
 	/** The bot, made again only when it fails to load. */
@@ -84,10 +83,9 @@
 
 	function newGame(): void {
 		const asked = new URLSearchParams(location.search);
-		const askedSize = Number(asked.get('size'));
 		const askedLevel = asked.get('level') ?? '';
 		const askedSide = asked.get('side');
-		size = SIZES.includes(askedSize) ? askedSize : 9;
+		size = sizeAsked(asked);
 		level = isLevel(askedLevel) ? askedLevel : 'normal';
 		game?.close();
 		const person: Color = askedSide === 'B' || askedSide === 'W' ? askedSide : Math.random() < 0.5 ? 'B' : 'W';

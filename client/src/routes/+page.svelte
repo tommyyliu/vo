@@ -4,6 +4,7 @@
 	// the top. Online, with a friend and against the bot, you play the side chosen there too. A game
 	// with a friend is casual; online, an account chooses a rated game or a casual one (see PlayOnline).
 	import { goto } from '$app/navigation';
+	import { LADDER_SIZES } from '#lib/board/sizes.ts';
 	import { LEVEL_NAME, LEVELS } from '#lib/bot/levels.ts';
 	import PlayOnline from '#lib/live/PlayOnline.svelte';
 	import { primeChime } from '#lib/live/chime.ts';
@@ -11,7 +12,6 @@
 	import { me } from '#lib/live/me.svelte.ts';
 	import type { ColorChoice } from '#lib/live/wire.ts';
 
-	const SIZES = [9, 13, 19];
 	const COLORS: { value: ColorChoice; label: string }[] = [
 		{ value: 'B', label: 'Black' },
 		{ value: 'random', label: "Don't care" },
@@ -56,7 +56,7 @@
 	<fieldset class="choices" disabled={searching}>
 		<legend class="visually-hidden">Board size</legend>
 		<div class="segments">
-			{#each SIZES as choice (choice)}
+			{#each LADDER_SIZES as choice (choice)}
 				<label><input type="radio" bind:group={size} value={choice} /> {choice}</label>
 			{/each}
 		</div>

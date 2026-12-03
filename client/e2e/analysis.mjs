@@ -164,6 +164,14 @@ async function download(page) {
   check((await page.locator("textarea").inputValue()) === "Opening notes.", "changing size keeps the opening comment");
   await place(page, 0.5, 0.5);
   check((await page.getByLabel("13", { exact: true }).count()) === 0, "and can't once a move is played on it");
+
+  await page.goto(`${SITE}/analysis?size=11`);
+  await page.getByText("The start").waitFor();
+  const offered = await page.locator(".segments label").allInnerTexts();
+  check(offered.join() === "9,11,13,19" && (await page.getByLabel("11", { exact: true }).isChecked()), `a link can ask for any size, offered beside the usual ones: ${offered}`);
+  await page.getByLabel("13", { exact: true }).check();
+  await page.waitForURL(/size=13$/);
+  check((await page.locator(".segments label").count()) === 3, "until another is chosen");
 }
 
 // ---- A finished game, reviewed ----

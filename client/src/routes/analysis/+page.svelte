@@ -13,7 +13,8 @@
 	import { moveNumber, onMainLine, type TreeNode } from '#lib/analysis/tree.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
-	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
+	import { loadRules } from '#lib/board/load.ts';
+	import { LADDER_SIZES, komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import type { Point, Rules } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
@@ -22,14 +23,14 @@
 	import type { GameRecord } from '#lib/live/wire.ts';
 	import { SIDE_NAME, ending, percent } from '#lib/words.ts';
 
-	const SIZES = [9, 13, 19];
-
 	let rules: Rules;
 	/** Made once the rules are loaded. */
 	let aiming = $state.raw<Aiming | null>(null);
 	let board = $state.raw<AnalysisBoard | null>(null);
 	/** The size of an empty board, which can change until a move is played on it. */
 	let size = $state(9);
+	/** The sizes offered for an empty board: the usual ones, and the board's own when a link asked for another. */
+	const sizes = $derived(LADDER_SIZES.includes(size) ? LADDER_SIZES : [...LADDER_SIZES, size].sort((a, b) => a - b));
 	let failed = $state('');
 	/** What came of opening a file, when it wasn't all opened. */
 	let opening = $state('');
@@ -63,8 +64,7 @@
 		const asked = new URLSearchParams(location.search);
 		const id = asked.get('game');
 		if (id === null) {
-			const sized = Number(asked.get('size'));
-			size = SIZES.includes(sized) ? sized : 9;
+			size = sizeAsked(asked);
 			board = AnalysisBoard.empty(rules, radiusForSize(size), komiForSize(size));
 			return;
 		}
@@ -244,7 +244,7 @@
 					<fieldset class="choices">
 						<legend class="visually-hidden">Board size</legend>
 						<div class="segments">
-							{#each SIZES as choice (choice)}
+							{#each sizes as choice (choice)}
 								<label><input type="radio" bind:group={size} value={choice} onchange={resize} /> {choice}</label>
 							{/each}
 						</div>

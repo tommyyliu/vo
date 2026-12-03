@@ -8,7 +8,8 @@
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
-	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
+	import { loadRules } from '#lib/board/load.ts';
+	import { komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import { shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
@@ -16,8 +17,6 @@
 	import Seat from '#lib/Seat.svelte';
 	import Table from '#lib/Table.svelte';
 	import { SIDE_NAME, ending } from '#lib/words.ts';
-
-	const SIZES = [9, 13, 19];
 
 	let rules: Rules;
 	let game = $state.raw<LocalGame | null>(null);
@@ -50,9 +49,8 @@
 	}
 
 	function newGame(): void {
-		// The size the front page chose, from the link: ?size=13. 9 when there's none.
-		const asked = Number(new URLSearchParams(location.search).get('size'));
-		size = SIZES.includes(asked) ? asked : 9;
+		// The size the front page chose, from the link: ?size=13.
+		size = sizeAsked(new URLSearchParams(location.search));
 		game = new LocalGame(rules, radiusForSize(size), komiForSize(size));
 	}
 

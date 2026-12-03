@@ -4,13 +4,12 @@
 	// time away, isn't on it. Your own row, if you're on it, stands out.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { LADDER_SIZES } from '#lib/board/sizes.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
 	import { me } from '#lib/live/me.svelte.ts';
 	import type { Ladder } from '#lib/live/wire.ts';
 	import { rating } from '#lib/words.ts';
-
-	const SIZES = [9, 13, 19];
 
 	let size = $state(13);
 	let ladder = $state.raw<Ladder | null>(null);
@@ -18,7 +17,7 @@
 
 	onMount(() => {
 		const asked = Number(new URLSearchParams(location.search).get('size'));
-		if (SIZES.includes(asked)) size = asked;
+		if (LADDER_SIZES.includes(asked)) size = asked;
 		show();
 	});
 
@@ -52,7 +51,7 @@
 	<fieldset class="choices">
 		<legend class="visually-hidden">Board size</legend>
 		<div class="segments">
-			{#each SIZES as choice (choice)}
+			{#each LADDER_SIZES as choice (choice)}
 				<label><input type="radio" bind:group={size} value={choice} onchange={choose} /> {choice}</label>
 			{/each}
 		</div>
