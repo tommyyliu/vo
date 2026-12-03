@@ -83,9 +83,9 @@ export const slate: Look = {
 export const night: Look = {
   name: "night",
   label: "Night",
-  page: "#0d1016",
-  board: "#1a1f29",
-  front: { color: "#0d1016", width: 5 },
+  page: "#1c1c1f",
+  board: "#2a2a2e",
+  front: { color: "#1c1c1f", width: 5 },
   rimWidth: 1.5,
   aim: { ghost: 0.6, ink: "#f6f2e9" },
   muted: "#8b93a3",

@@ -5,10 +5,10 @@ import { SITE, check, done, newPage, yourMenu } from "./lib.mjs";
 
 /** The page's background, light or dark, by app.css's --page. */
 const LIGHT_PAGE = "rgb(245, 245, 242)";
-const DARK_PAGE = "rgb(13, 16, 22)";
+const DARK_PAGE = "rgb(28, 28, 31)";
 /** An empty board's colour in the day's look, Slate and sand, and the night's (lib/board/looks.ts). */
 const LIGHT_BOARD = "#e8e7e2";
-const DARK_BOARD = "#1a1f29";
+const DARK_BOARD = "#2a2a2e";
 
 const page = await newPage("viewer", { options: { colorScheme: "light" } });
 await page.goto(`${SITE}/play/local`);

@@ -5,19 +5,20 @@
 	color-scheme: light dark;
 
 	/* Colours. The light ones come from the board's Slate and sand look, the dark ones from Night
-	   (lib/board/looks.ts), so the page and the board agree. */
-	--page: light-dark(#f5f5f2, #0d1016);
+	   (lib/board/looks.ts), so the page and the board agree. The dark page is graphite, light enough
+	   that a black stone on it reads as a stone rather than a ring. */
+	--page: light-dark(#f5f5f2, #1c1c1f);
 	/* A raised surface: a panel, a pill, a group of choices. */
-	--panel: light-dark(#e9e8e3, #161b24);
-	--panel-hover: light-dark(#dedcd6, #202634);
-	--line: light-dark(#d6d5cf, #283040);
+	--panel: light-dark(#e9e8e3, #26262a);
+	--panel-hover: light-dark(#dedcd6, #303035);
+	--line: light-dark(#d6d5cf, #38383e);
 	--ink: light-dark(#1d2430, #f2eee5);
 	/* Labels, notes and anything said in passing. */
 	--ink-quiet: light-dark(#5f6672, #8b93a3);
 	/* What to press first. */
 	--primary: light-dark(#1d2430, #f2eee5);
-	--on-primary: light-dark(#f5f5f2, #11151c);
-	--field: light-dark(#ffffff, #10141c);
+	--on-primary: light-dark(#f5f5f2, #1c1c1f);
+	--field: light-dark(#ffffff, #17171a);
 	--alert: light-dark(#a3460d, #ec9f58);
 	/* The two sides' stones, as the board draws them. */
 	--black-stone: light-dark(#1f232a, #0b0d11);
@@ -169,8 +170,8 @@ button.plain {
 /* A surface raised over the page, such as a menu. The buttons and choices on it are filled lighter
    in the dark, where their usual fill would melt into it. */
 .raised {
-	--panel: light-dark(#e9e8e3, #2a3242);
-	--panel-hover: light-dark(#dedcd6, #343d50);
+	--panel: light-dark(#e9e8e3, #333338);
+	--panel-hover: light-dark(#dedcd6, #3d3d43);
 	background: color-mix(in oklab, var(--field) 55%, var(--page));
 }
 
