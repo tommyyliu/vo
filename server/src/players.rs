@@ -14,7 +14,7 @@ use ts_rs::TS;
 use crate::App;
 use crate::errors::{ApiError, ApiResult, internal};
 use crate::games::{EndedBy, GameResult, Side};
-use crate::ratings::{Estimate, store};
+use crate::ratings::{Estimate, GameRatings, store};
 use crate::wire::PlayerName;
 
 pub fn routes() -> Router<App> {
@@ -40,6 +40,9 @@ pub struct Profile {
     pub playing: Vec<GameSummary>,
     /// Finished games, newest first: the first page, or the one before the game asked for.
     pub games: Vec<GameSummary>,
+    /// How many finished games they have in all.
+    #[ts(type = "number")]
+    pub finished: i64,
     /// Whether they have finished games older than these.
     pub more: bool,
 }
@@ -50,6 +53,9 @@ pub struct Profile {
 pub struct SizeRating {
     pub size: i32,
     pub rating: Estimate,
+    /// Where they stand on the ladder at this size: None when they aren't on it.
+    #[ts(type = "number | null")]
+    pub place: Option<i64>,
 }
 
 /// A player's results at one size. Only games played to an end count: an interrupted or
@@ -74,6 +80,8 @@ pub struct GameSummary {
     /// The side the player played.
     pub side: Side,
     pub opponent: PlayerName,
+    /// The opponent's rating as the game began, if it was rated.
+    pub opponent_rating: Option<Estimate>,
     /// Milliseconds since 1970.
     #[ts(type = "number")]
     pub started: i64,
@@ -116,13 +124,30 @@ async fn profile(
     let ratings = if guest {
         Vec::new()
     } else {
+        let places = store::places(&db, id).await.map_err(internal)?;
         store::at_each_size(&db, id)
             .await
             .map_err(internal)?
             .into_iter()
-            .map(|(size, rating)| SizeRating { size, rating })
+            .map(|(size, rating)| SizeRating {
+                size,
+                rating,
+                place: places
+                    .iter()
+                    .find(|(at, _)| *at == size)
+                    .map(|&(_, place)| place),
+            })
             .collect()
     };
+    // Counted as `games_of` lists them: called-off games were never played.
+    let finished: i64 = sqlx::query_scalar(
+        "select count(*) from game
+         where $1 in (black, white) and ended is not null and ended_by is distinct from 'aborted'",
+    )
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .map_err(internal)?;
     Ok(Json(Profile {
         player: PlayerName { name, guest },
         joined,
@@ -130,6 +155,7 @@ async fn profile(
         record: record_of(&db, id).await.map_err(internal)?,
         playing,
         games,
+        finished,
         more,
     }))
 }
@@ -161,12 +187,13 @@ async fn games_of(
         ended_by: Option<String>,
         winner: Option<String>,
         margin: Option<f64>,
+        ratings: Option<sqlx::types::Json<GameRatings>>,
     }
     let rows: Vec<Row> = sqlx::query_as(
         "select game.id, game.size, game.black = $1 as black,
                 (extract(epoch from game.created) * 1000)::bigint as started,
                 opponent.name as opponent, opponent.guest as opponent_guest,
-                game.ended_by, game.winner, game.margin
+                game.ended_by, game.winner, game.margin, game.ratings
          from game
          join player_shown opponent
            on opponent.id = case when game.black = $1 then game.white else game.black end
@@ -193,6 +220,14 @@ async fn games_of(
                 name: row.opponent,
                 guest: row.opponent_guest,
             },
+            opponent_rating: row.ratings.map(|ratings| {
+                let opponent = if row.black {
+                    ratings.white
+                } else {
+                    ratings.black
+                };
+                opponent.before
+            }),
             started: row.started,
             result: GameResult::from_columns(
                 row.ended_by.as_deref(),

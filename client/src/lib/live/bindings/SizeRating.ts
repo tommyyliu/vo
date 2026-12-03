@@ -4,4 +4,8 @@ import type { Estimate } from "./Estimate";
 /**
  * A player's rating at one size, at the clock every game has now.
  */
-export type SizeRating = { size: number, rating: Estimate, };
+export type SizeRating = { size: number, rating: Estimate, 
+/**
+ * Where they stand on the ladder at this size: None when they aren't on it.
+ */
+place: number | null, };

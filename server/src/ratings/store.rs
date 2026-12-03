@@ -221,6 +221,23 @@ pub async fn at_each_size(db: &PgPool, player: i64) -> sqlx::Result<Vec<(i32, Es
         .collect())
 }
 
+/// Where a player stands on the ladder at each size they're on it, 1 for the strongest, ranked
+/// as `ladder` ranks.
+pub async fn places(db: &PgPool, player: i64) -> sqlx::Result<Vec<(i32, i64)>> {
+    sqlx::query_as(
+        "select mine.size,
+                1 + (select count(*)
+                     from rating other join player_shown on player_shown.id = other.player
+                     where other.size = mine.size and other.settled_until >= now()
+                       and other.rating > mine.rating)
+         from rating mine
+         where mine.player = $1 and mine.settled_until >= now()",
+    )
+    .bind(player)
+    .fetch_all(db)
+    .await
+}
+
 /// The players whose rating at a size is settled, strongest first, at most `limit` of them, and
 /// how many there are in all.
 pub async fn ladder(

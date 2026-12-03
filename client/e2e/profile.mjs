@@ -1,15 +1,24 @@
-// A player's profile: the games they're playing now, their record and finished games once a game
-// ends, names that lead from one profile to another, the header's way to your own, older games a
-// page at a time, and a name nobody has.
+// A player's profile: the games they're playing now, their games won and finished games once a
+// game ends, names that lead from one profile to another, the header's way to your own, older
+// games a page at a time, and a name nobody has.
 
 import { execFileSync } from "node:child_process";
 import { DB, SITE, api, check, clickBoard, done, guestGame, newPage, pathOf } from "./lib.mjs";
 
-/** The rows of a profile's table under the heading `heading`, each row's cells as text. */
-const rows = (page, heading) =>
-  page
-    .locator(`h2:text-is("${heading}") + table tbody tr`)
-    .evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((td) => td.innerText.trim())));
+/** A profile's finished games, each as its size, side, opponent and result. */
+const rows = (page) =>
+  page.locator(".games > li").evaluateAll((items) =>
+    items.map((item) => [
+      item.querySelector(".size").innerText.trim(),
+      item.querySelector(".stone").getAttribute("aria-label"),
+      item.querySelector(".vs a").innerText.trim(),
+      item.querySelector(".result").innerText.trim(),
+    ]),
+  );
+/** Text with each run of spaces, of any kind, made one plain space. */
+const plain = (text) => text.replace(/\s+/g, " ").trim();
+/** The line under a profile's name. */
+const line = async (page) => plain(await page.locator("header p").innerText());
 const profileOf = (name) => `${SITE}/player/${encodeURIComponent(name)}`;
 
 const { black, white, game, blackName, whiteName } = await guestGame();
@@ -19,9 +28,12 @@ const { black, white, game, blackName, whiteName } = await guestGame();
   const watcher = await newPage("watcher");
   await watcher.goto(profileOf(blackName));
   await watcher.getByRole("heading", { name: "Playing now" }).waitFor();
-  const now = await watcher.locator(".games li").innerText();
-  check(now.includes("Size 9, as Black, against") && now.includes(whiteName), `the profile shows the game being played: "${now}"`);
-  await watcher.locator(".games").getByRole("link", { name: "Watch" }).click();
+  const now = watcher.locator(".playing li");
+  // The board, not the guest's tag beside a name.
+  await now.locator('svg[viewBox="0 0 1 1"]').waitFor();
+  const said = plain(await now.innerText());
+  check(said.includes(`vs ${whiteName}`) && said.includes("Size 9 · no moves yet"), `the profile shows the game being played, with its board: "${said}"`);
+  await now.getByRole("link", { name: "Watch" }).click();
   await watcher.waitForURL(`${SITE}/game/${game}`);
   check(true, "and Watch opens it");
   await watcher.goto(profileOf(blackName));
@@ -41,19 +53,20 @@ await black.getByRole("link", { name: blackName }).first().click();
 await black.waitForURL(profileOf(blackName));
 check(true, "the header's name leads to your own profile");
 check((await black.getByRole("navigation", { name: "Pages" }).locator("[aria-current=page]").count()) === 0, "and no page in the header is marked as the one you're on");
-await black.getByRole("heading", { name: "Record" }).waitFor();
-check(JSON.stringify(await rows(black, "Record")) === JSON.stringify([["9", "1", "0", "0"]]), "the winner's record has the win");
-const [row] = await rows(black, "Games");
-check(row[1] === "9" && row[2] === "Black" && row[3] === whiteName && row[4] === "Won by resignation", `the game is listed: ${row.join(" | ")}`);
+await black.getByRole("heading", { name: /^Games/ }).waitFor();
+check((await line(black)) === "A guest · 1 game, 1 won", `the winner's line has the win: "${await line(black)}"`);
+const [row] = await rows(black);
+check(row.join(" | ") === `Size 9 | Black | ${whiteName} | Won by resignation`, `the game is listed: ${row.join(" | ")}`);
 check((await black.getByRole("heading", { name: "Playing now" }).count()) === 0, "and no longer as being played");
 check((await black.getByRole("link", { name: "Review" }).getAttribute("href")) === `/analysis?game=${game}`, "with a link to review it");
 
-await black.locator("table").getByRole("link", { name: whiteName }).click();
+await black.locator(".games").getByRole("link", { name: whiteName }).click();
 await black.waitForURL(profileOf(whiteName));
 await black.getByRole("heading", { name: whiteName }).waitFor();
-const [theirs] = await rows(black, "Games");
-check(theirs[2] === "White" && theirs[3] === blackName && theirs[4] === "Lost by resignation", "the opponent's name leads to their profile, where it's their loss");
-check(JSON.stringify(await rows(black, "Record")) === JSON.stringify([["9", "0", "1", "0"]]), "and their record has it");
+await black.locator(".games > li").first().waitFor();
+const [theirs] = await rows(black);
+check(theirs[1] === "White" && theirs[2] === blackName && theirs[3] === "Lost by resignation", "the opponent's name leads to their profile, where it's their loss");
+check((await line(black)) === "A guest · 1 game, 0 won", "and their line has no win");
 
 // ---- Older games, a page at a time ----
 {
@@ -65,14 +78,17 @@ check(JSON.stringify(await rows(black, "Record")) === JSON.stringify([["9", "0",
     from player b, player w, generate_series(1, 31)
     where b.name = ${quoted(blackName)} and w.name = ${quoted(whiteName)}`]);
   await black.goto(profileOf(blackName));
-  await black.getByRole("heading", { name: "Games" }).waitFor();
-  check((await rows(black, "Games")).length === 30, "thirty games show at first");
-  check(JSON.stringify(await rows(black, "Record")) === JSON.stringify([["9", "1", "0", "0"], ["13", "31", "0", "0"], ["All", "32", "0", "0"]]), "the record has each size, and all of them");
-  await black.getByRole("button", { name: "More" }).click();
-  await black.waitForFunction(() => document.querySelectorAll("h2 + table tbody tr").length > 30 + 3);
-  const all = await rows(black, "Games");
-  check(all.length === 32 && all.at(-1)[1] === "9", "More brings the rest, the oldest last");
-  check((await black.getByRole("button", { name: "More" }).count()) === 0, "and goes once there are no more");
+  await black.locator(".games > li").first().waitFor();
+  check((await rows(black)).length === 30, "thirty games show at first");
+  check(
+    (await line(black)) === "A guest · 32 games, 32 won" && (await black.getByRole("heading", { name: /^Games\s32$/ }).count()) === 1,
+    "the line and the heading count them all",
+  );
+  await black.getByRole("button", { name: "Show more" }).click();
+  await black.waitForFunction(() => document.querySelectorAll(".games > li").length > 30);
+  const all = await rows(black);
+  check(all.length === 32 && all.at(-1)[0] === "Size 9", "Show more brings the rest, the oldest last");
+  check((await black.getByRole("button", { name: "Show more" }).count()) === 0, "and goes once there are no more");
 }
 
 // ---- Names ----

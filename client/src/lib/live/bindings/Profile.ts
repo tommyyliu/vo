@@ -26,6 +26,10 @@ playing: Array<GameSummary>,
  */
 games: Array<GameSummary>, 
 /**
+ * How many finished games they have in all.
+ */
+finished: number, 
+/**
  * Whether they have finished games older than these.
  */
 more: boolean, };
