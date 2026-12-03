@@ -7,14 +7,15 @@
 
 	let { name, size }: { name: string; /** How wide it is, as a CSS length. */ size: string } = $props();
 
-	const clip = $props.id();
+	const round = $props.id();
 	const look = siteLook();
 	const cells = $derived(cellsOf(name));
 </script>
 
 <svg viewBox="0 0 1 1" style:width={size} style:height={size} aria-hidden="true">
-	<clipPath id={clip}><circle cx="0.5" cy="0.5" r="0.5" /></clipPath>
-	<g clip-path="url(#{clip})">
+	<!-- Made round with a mask rather than a clip path: a browser smooths a mask's edge, not a clip's. -->
+	<mask id={round}><circle cx="0.5" cy="0.5" r="0.5" fill="white" /></mask>
+	<g mask="url(#{round})">
 		{#each cells as { corners, side }, i (i)}
 			<polygon
 				points={corners.map(([x, y]) => `${x},${y}`).join(' ')}
