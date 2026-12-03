@@ -4,11 +4,16 @@
 	// profile; then, for an account, Log out at the end of that row, or for a guest, Sign up and Log
 	// in below it; then the colours.
 	//
+	// The button shows the name this browser last played as until the server says who it is now, so
+	// the name doesn't pop in a moment after every page. Only the button does: everything else waits
+	// for the server.
+	//
 	// What it opens is a panel of links and choices, not a menu of commands, so it's a disclosure: the
 	// button says whether it's open, and the panel follows it in the page's order. It closes on Escape,
 	// on a press outside it, and on going to another page.
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
 	import Cells from './Cells.svelte';
 	import Name from './live/Name.svelte';
 	import { logOut, me } from './live/me.svelte';
@@ -31,6 +36,20 @@
 	let button: HTMLButtonElement;
 
 	const account = $derived(!!me.player && !me.player.guest);
+
+	/** Where this browser keeps the name it last played as. */
+	const REMEMBERED = 'vo.me';
+	/** The name this browser last played as, read once the page is running. */
+	let remembered = $state<string | null>(null);
+	onMount(() => (remembered = localStorage.getItem(REMEMBERED)));
+	// Kept up to date whenever the server says who this browser is.
+	$effect(() => {
+		if (!me.known) return;
+		if (me.player) localStorage.setItem(REMEMBERED, me.player.name);
+		else localStorage.removeItem(REMEMBERED);
+	});
+	/** The name the button shows: the server's once it's known, the remembered one until then. */
+	const name = $derived(me.known ? (me.player?.name ?? null) : remembered);
 
 	afterNavigate(() => (open = false));
 
@@ -66,12 +85,12 @@
 		class="plain"
 		aria-expanded={open}
 		aria-controls={panelId}
-		aria-label={me.player ? `You: ${me.player.name}` : 'You'}
+		aria-label={name ? `You: ${name}` : 'You'}
 		onclick={() => (open = !open)}
 	>
-		{#if me.player}
-			<span class="name">{me.player.name}</span>
-			<Cells name={me.player.name} size="2.125rem" />
+		{#if name}
+			<span class="name">{name}</span>
+			<Cells {name} size="2.125rem" />
 		{:else}
 			<!-- Someone who isn't anyone yet: a person, head and shoulders, where their cells will be. -->
 			<span class="nobody">

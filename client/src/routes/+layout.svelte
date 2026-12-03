@@ -84,6 +84,22 @@
 		}
 	}
 
+	/* And closer still on the narrowest, down to 320 pixels. */
+	@media (max-width: 22.5rem) {
+		header,
+		nav {
+			gap: var(--space-2);
+		}
+
+		.home {
+			font-size: 1.5rem;
+		}
+
+		nav {
+			font-size: 0.875rem;
+		}
+	}
+
 	.pages a {
 		color: var(--ink-quiet);
 		font-weight: 500;
