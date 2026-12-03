@@ -1,6 +1,6 @@
 //! Challenges: an invitation to a game, sent to a friend as a link. A challenge stays open until
 //! someone else accepts it, which starts the game, or its maker cancels it. It can be accepted
-//! only while its maker has its page open, waiting (see `lobby`). Making or accepting one needs
+//! only while its maker waits for their friend, on Play (see `lobby`). Making or accepting one needs
 //! a player: a page makes its browser a guest first when nobody is signed in there (see `auth`).
 
 use axum::extract::{Path, State};
@@ -13,8 +13,9 @@ use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use crate::App;
 use crate::auth::{self, Player};
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::games::{self, Clock};
+use crate::games::{self, Clock, LADDER_SIZES};
 use crate::random;
+use crate::ratings::{Estimate, store};
 use crate::rooms;
 use crate::wire::PlayerName;
 
@@ -73,7 +74,10 @@ struct Made {
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Status {
+    /// Its maker is waiting: it can be accepted now.
     Open,
+    /// Nobody's accepted it, but its maker isn't waiting any more.
+    Away,
     Accepted,
     Cancelled,
 }
@@ -83,6 +87,9 @@ enum Status {
 struct Shown {
     id: String,
     challenger: PlayerName,
+    /// The challenger's rating at the link's size: only an account has one, and only at the
+    /// ladder's sizes.
+    rating: Option<Estimate>,
     size: i32,
     status: Status,
     /// The game it became, once accepted.
@@ -121,7 +128,17 @@ async fn show(
     let status = match (challenge.game, challenge.cancelled) {
         (Some(_), _) => Status::Accepted,
         (None, true) => Status::Cancelled,
-        (None, false) => Status::Open,
+        (None, false) if app.lobby.is_waiting(&id).await => Status::Open,
+        (None, false) => Status::Away,
+    };
+    let rating = if challenge.challenger_guest || !LADDER_SIZES.contains(&challenge.size) {
+        None
+    } else {
+        store::at_each_size(&app.db, challenge.challenger)
+            .await
+            .map_err(internal)?
+            .into_iter()
+            .find_map(|(size, estimate)| (size == challenge.size).then_some(estimate))
     };
     Ok(Json(Shown {
         id,
@@ -129,6 +146,7 @@ async fn show(
             name: challenge.challenger_name,
             guest: challenge.challenger_guest,
         },
+        rating,
         size: challenge.size,
         status,
         game: challenge.game,

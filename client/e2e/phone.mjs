@@ -2,7 +2,7 @@
 // an address that isn't localhost, which browsers don't treat as secure. A debug build's session cookie
 // works there, and nothing the pages need is missing.
 
-import { ELSEWHERE, check, done, person } from "./lib.mjs";
+import { ELSEWHERE, check, done, person, sendALink } from "./lib.mjs";
 
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const phone = (name) => person(name, { site: ELSEWHERE, options: PHONE });
@@ -29,11 +29,9 @@ const role = async (page) => {
 
 {
   const cal = await phone("cal"), dee = await phone("dee");
-  await cal.getByRole("button", { name: "Send a link" }).click();
-  await cal.waitForURL(/\/c\//);
-  await cal.getByText("Waiting for your friend").waitFor();
-  check(!(await cal.getByRole("button", { name: "Copy" }).isVisible()), "the link page hides Copy, since the clipboard needs a secure page");
-  await dee.goto(cal.url());
+  const link = await sendALink(cal);
+  check(!(await cal.getByRole("button", { name: "Copy" }).isVisible()), "waiting for a friend hides Copy, since the clipboard needs a secure page");
+  await dee.goto(link);
   await dee.getByRole("button", { name: "Accept" }).click();
   await dee.waitForURL(/\/game\/\d+$/);
   await cal.waitForURL(dee.url(), { timeout: 5000 });

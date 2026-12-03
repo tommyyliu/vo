@@ -2,13 +2,16 @@
 
 import { call } from "./api";
 import { ensurePlayer } from "./me.svelte";
-import type { PlayerName } from "./wire";
+import type { Estimate, PlayerName } from "./wire";
 
 export interface Challenge {
   readonly id: string;
   readonly challenger: PlayerName;
+  /** The challenger's rating at the link's size: only an account has one, at the ladder's sizes. */
+  readonly rating: Estimate | null;
   readonly size: number;
-  readonly status: "open" | "accepted" | "cancelled";
+  /** Open while its maker waits for their friend, and can be accepted; away once they've left. */
+  readonly status: "open" | "away" | "accepted" | "cancelled";
   /** The game it became, once accepted. */
   readonly game: number | null;
   /** Whether this browser's player made it. */

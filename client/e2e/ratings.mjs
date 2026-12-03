@@ -6,7 +6,7 @@
 
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { DB, SITE, accountGame, api, check, clickBoard, done, guestGame, newPage, person, play, signUp, sizeSlider } from "./lib.mjs";
+import { DB, SITE, accountGame, api, check, clickBoard, done, guestGame, newPage, person, play, sendALink, signUp, sizeSlider } from "./lib.mjs";
 
 const profileOf = async (page, name) => JSON.parse((await api(page, "GET", `/players/${encodeURIComponent(name)}`)).text);
 /** A page's text with no-break spaces as plain ones. */
@@ -68,11 +68,10 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
 
   // By link: casual, even between two accounts with Rated chosen.
   const maker = await account("maker"), friend = await account("friend");
-  await maker.page.getByRole("button", { name: "Send a link" }).click();
-  await maker.page.waitForURL(/\/c\/[0-9a-f]{12}$/);
-  await maker.page.getByText("A casual game, on a board 9 stones across.").waitFor();
-  await friend.page.goto(maker.page.url());
-  await friend.page.getByText("A casual game.", { exact: false }).waitFor();
+  await friend.page.goto(await sendALink(maker.page));
+  await friend.page.getByText("A casual game: it won't count towards a rating.").waitFor();
+  const asking = await friend.page.getByRole("heading", { level: 1 }).innerText();
+  check(/^\S+ \d+\?? wants to play$/.test(asking), `an account's link says its maker's rating at the size: "${asking}"`);
   await friend.page.getByRole("button", { name: "Accept" }).click();
   await friend.page.waitForURL(/\/game\/\d+$/);
   // Sides are drawn at random: the friend may have the first move.

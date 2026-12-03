@@ -1,9 +1,9 @@
 // Playing a friend by link: what can and can't be accepted, when, and by whom, at any size from 9 to
-// 19; cancelling; and forty
-// guests accepting one link at the same moment, which once stalled the whole server.
+// 19; the maker waiting on Play; links that are closed sending their friend to Play, which says so;
+// and forty guests accepting one link at the same moment, which once stalled the whole server.
 
 import { execFileSync } from "node:child_process";
-import { DB, SITE, api, becomeGuest, check, done, host, person, refusal } from "./lib.mjs";
+import { DB, SITE, api, becomeGuest, check, done, host, person, refusal, sendALink, sizeSlider } from "./lib.mjs";
 
 const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select count(*) from player"]).toString().trim());
 
@@ -34,6 +34,31 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
   check(true, "the maker reopening the link lands on the game");
 }
 
+// ---- The maker waits on Play; a friend finds a link whose maker left ----
+{
+  const maker = await person("maker"), friend = await person("friend");
+  const { me } = await becomeGuest(maker);
+  await becomeGuest(friend);
+  const made = JSON.parse((await api(maker, "POST", "/challenges", { size: 13 })).text);
+  await maker.goto(`${SITE}/c/${made.id}`);
+  await maker.waitForURL(`${SITE}/?link=${made.id}`);
+  await maker.getByText("Waiting for your friend").waitFor();
+  check((await sizeSlider(maker).inputValue()) === "13" && (await sizeSlider(maker).isDisabled()), "the maker opening their link waits on Play, at its size");
+  await maker.reload();
+  await maker.getByText("Waiting for your friend").waitFor();
+  check(true, "and still waits after a reload");
+
+  await maker.goto(`${SITE}/ladder`);
+  await friend.goto(`${SITE}/c/${made.id}`);
+  await friend.waitForURL(`${SITE}/`);
+  const notice = friend.getByRole("status").filter({ hasText: `${me.name} isn't waiting any more.` });
+  await notice.waitFor();
+  check(true, "a friend opening a link whose maker left is sent to Play, which says so");
+  await friend.reload();
+  await friend.getByRole("button", { name: "Play online" }).waitFor();
+  check(!(await notice.isVisible()), "and says it once: not again on a reload");
+}
+
 // ---- Cancelling, and links that lead nowhere ----
 {
   const maker = await person("maker"), friend = await person("friend");
@@ -43,8 +68,9 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
   check(refusal(await api(friend, "POST", `/challenges/${cancelled.id}/cancel`)) === "notCancellable", "only the maker can cancel");
   check((await api(maker, "POST", `/challenges/${cancelled.id}/cancel`)).status === 204, "the maker cancels it");
   await friend.goto(`${SITE}/c/${cancelled.id}`);
-  await friend.getByText("This challenge was cancelled.").waitFor();
-  check(true, "the friend opening a cancelled link is told so");
+  await friend.waitForURL(`${SITE}/`);
+  await friend.getByRole("status").filter({ hasText: "isn't waiting any more." }).waitFor();
+  check(true, "the friend opening a cancelled link is sent to Play, which says so");
   check(refusal(await api(friend, "POST", `/challenges/${cancelled.id}/accept`)) === "cancelled", "a cancelled link can't be accepted");
 
   const before = players();
@@ -70,10 +96,7 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
 // ---- Forty guests accept one link at once ----
 {
   const maker = await person("maker");
-  await maker.getByRole("button", { name: "Send a link" }).click();
-  await maker.waitForURL(/\/c\//);
-  await maker.getByText("Waiting for your friend").waitFor();
-  const link = maker.url().split("/c/")[1];
+  const link = (await sendALink(maker)).split("/c/")[1];
   const guest = async () => (await fetch(`${SITE}/api/guest`, { method: "POST" })).headers.get("set-cookie").split(";")[0];
   const takers = await Promise.all(Array.from({ length: 40 }, guest));
   const [{ name, value }] = await maker.context().cookies();

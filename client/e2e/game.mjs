@@ -3,9 +3,7 @@
 // the clocks.
 
 import { readFileSync } from "node:fs";
-import {
-  SITE, api, becomeGuest, bySide, check, clickBoard, done, gameOf, host, newPage, person, stones, stonesSoon, text,
-} from "./lib.mjs";
+import { SITE, api, becomeGuest, bySide, check, clickBoard, done, gameOf, host, newPage, person, sendALink, stones, stonesSoon, text } from "./lib.mjs";
 
 // The rules version the client ships, read from the same WebAssembly it plays with.
 const wasmDir = new URL("../src/lib/board/wasm/", import.meta.url);
@@ -40,10 +38,7 @@ const settle = (page) => page.waitForTimeout(300);
 /** A game by link between two new guests on the Play page, with both on the game's page. */
 async function linkGame() {
   const maker = await person("maker"), friend = await person("friend");
-  await maker.getByRole("button", { name: "Send a link" }).click();
-  await maker.waitForURL(/\/c\/[0-9a-f]{12}$/);
-  await maker.getByText("Waiting for your friend").waitFor();
-  await friend.goto(maker.url());
+  await friend.goto(await sendALink(maker));
   await friend.getByRole("button", { name: "Accept" }).click();
   await friend.waitForURL(/\/game\/\d+$/);
   await maker.waitForURL(friend.url(), { timeout: 5000 });
@@ -57,16 +52,13 @@ async function linkGame() {
 // ---- A whole game by link, watched, with a reload ----
 {
   const alice = await person("challenger");
-  await alice.getByRole("button", { name: "Send a link" }).click();
-  await alice.waitForURL(/\/c\/[0-9a-f]{12}$/);
-  const link = alice.url();
-  await alice.getByText("Waiting for your friend").waitFor();
+  const link = await sendALink(alice);
 
   const bob = await newPage("friend");
   await bob.goto(link);
   await bob.getByRole("button", { name: "Accept" }).waitFor();
-  const invite = (await text(bob)).split("\n").find((line) => line.includes("invites"));
-  check(/^[A-Z][a-z]+ [A-Z][a-z]+( \d+)? invites you/.test(invite), `the friend sees the invitation: "${invite}"`);
+  const invite = await bob.getByRole("heading", { level: 1 }).innerText();
+  check(/^[A-Z][a-z]+ [A-Z][a-z]+( \d+)? wants to play$/.test(invite), `the friend sees the invitation: "${invite}"`);
   await bob.getByRole("button", { name: "Accept" }).click();
   await bob.waitForURL(/\/game\/\d+$/);
   const game = bob.url();

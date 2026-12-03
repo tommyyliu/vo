@@ -256,6 +256,12 @@ impl Lobby {
         lobby.links.retain(|link| link.connection.id != page);
     }
 
+    /// Whether the link's maker has its page open, waiting for their friend: the link can be
+    /// accepted now.
+    pub async fn is_waiting(&self, link: &str) -> bool {
+        self.0.lock().await.is_offered(link)
+    }
+
     /// Accepts a link for `player`, if its maker's page is waiting on it, and tells that page the
     /// game has begun. Under the lock, so the page can't leave between the check and the start.
     pub async fn accept_link(&self, app: &App, player: &Player, link: &str) -> ApiResult<i64> {

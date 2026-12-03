@@ -148,10 +148,31 @@ export async function becomeGuest(page) {
   return { status: answer.status, me: JSON.parse(answer.text) };
 }
 
-/** Opens a link's page for its maker, who waits there: only then can the link be accepted. */
+/** Has a link's maker wait for their friend on Play: only then can the link be accepted. */
 export async function host(page, link) {
-  await page.goto(`${SITE}/c/${link}`);
+  await page.goto(`${SITE}/?link=${link}`);
+  await offered(page, link);
+}
+
+/** Sends a link from the Play page, which then waits for the friend, and answers the link. */
+export async function sendALink(page) {
+  await page.getByRole("button", { name: "Send a link" }).click();
+  const address = await page.getByRole("textbox", { name: "Link" }).inputValue();
+  await offered(page, address.split("/c/")[1]);
+  return address;
+}
+
+/**
+ * Waits until a link can be accepted: its maker's page shows it's waiting as soon as it knows the
+ * link, a moment before its socket has offered the link to the server.
+ */
+async function offered(page, link) {
   await page.getByText("Waiting for your friend").waitFor();
+  for (let tries = 0; tries < 50; tries++) {
+    if (JSON.parse((await api(page, "GET", `/challenges/${link}`)).text).status === "open") return;
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`link ${link} was never offered`);
 }
 
 /** Signs a page's browser up as a new account, with a name of its own, and answers the name. */
