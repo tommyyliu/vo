@@ -30,6 +30,7 @@ function record(moves: Move[]): GameRecord {
     komi: 0.09,
     moves,
     result: { endedBy: "resignation", winner: "W", margin: null },
+    ratings: null,
   };
 }
 
@@ -51,6 +52,27 @@ describe("AnalysisBoard", () => {
     expect(board.current.action).toEqual(moved("W", at(0.2)));
     board.on();
     expect(board.current.action, "nothing after the end").toEqual(moved("W", at(0.2)));
+  });
+
+  it("walks a number of moves along the line shown, as far as it goes", () => {
+    const board = AnalysisBoard.ofGame(rules, "7", record([0.1, 0.2, 0.3, 0.4].map(at)));
+    board.walk(-3);
+    expect(moveNumber(board.current)).toBe(1);
+    board.walk(-10);
+    expect(board.current).toBe(board.tree.root);
+    board.walk(10);
+    expect(moveNumber(board.current)).toBe(4);
+  });
+
+  it("counts the main line's moves and the lines tried off it", () => {
+    const board = AnalysisBoard.ofGame(rules, "7", record([at(0.1), at(0.2), at(0.3)]));
+    expect([board.mainLineMoves, board.linesTried]).toEqual([3, 0]);
+    board.walk(-2);
+    board.play(at(0.5));
+    board.play(at(0.6));
+    board.back();
+    board.play(at(0.7));
+    expect([board.mainLineMoves, board.linesTried]).toEqual([3, 2]);
   });
 
   it("refuses what the rules refuse, and counts only what changed it", () => {

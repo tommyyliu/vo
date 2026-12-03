@@ -1,6 +1,8 @@
 <script lang="ts">
-	// Each line has its own row, with a dot for a move, a square for a setup, and a small dot
-	// for a note. Every tenth move carries its number. Pressing a node selects it.
+	// The moves as a tree: each line its own lane, a dot for a move, a square for a setup or the
+	// start, and a small dot for a note. On a wide screen it runs down, the keys following it; on a
+	// phone it runs across. Every fifth move carries its number, and so does the one shown, which is
+	// ringed, and, running down, sits on a band across the tree. Pressing a node shows it.
 	import { layout, type TreeNode } from './tree';
 
 	let {
@@ -10,61 +12,93 @@
 		shape,
 		/** The moves something is said about. */
 		commented,
+		/** Whether the tree runs across, rather than down. */
+		across,
 		onselect
 	}: {
 		root: TreeNode;
 		current: TreeNode;
 		shape: number;
 		commented: ReadonlySet<TreeNode>;
+		across: boolean;
 		onselect: (node: TreeNode) => void;
 	} = $props();
 
-	const COLUMN_STEP = 22;
-	/** Room for a number above a dot, even where two lines have numbers in the same column. */
-	const ROW_STEP = 32;
+	/** From one move to the next along a line. */
+	const ALONG = 26;
+	/** From one line to the next. */
+	const ASIDE = 32;
 	const DOT = 6.5;
-	const FIRST_ROW = 27;
+	/** Room for the numbers: beside the tree running down, above it running across. */
+	const NUMBERS = 36;
+	const NUMBERS_ABOVE = 12;
+
+	/** Where the first lane starts, past the room for numbers. */
+	const lanes = $derived(across ? NUMBERS_ABOVE : NUMBERS);
 
 	const drawn = $derived.by(() => {
 		void shape;
 		const { placed, rows, columns } = layout(root);
 		const where = new Map(placed.map((p) => [p.node, p]));
-		return { placed, where, width: columns * COLUMN_STEP, height: FIRST_ROW + (rows - 1) * ROW_STEP + COLUMN_STEP / 2 };
+		const along = NUMBERS / 2 + columns * ALONG;
+		const aside = lanes + rows * ASIDE;
+		return { placed, where, width: across ? along : aside, height: across ? aside : along };
 	});
 
-	const x = (column: number) => column * COLUMN_STEP + COLUMN_STEP / 2;
-	const y = (row: number) => FIRST_ROW + row * ROW_STEP;
+	/** Where a node goes, from its depth in the tree and its line's lane, as x and y. */
+	function at(depth: number, lane: number): [number, number] {
+		const along = (across ? NUMBERS / 2 : 0) + depth * ALONG + ALONG / 2;
+		const aside = lanes + lane * ASIDE + ASIDE / 2;
+		return across ? [along, aside] : [aside, along];
+	}
 
-	/** The link from a node's parent to it: along the row, or down from the parent and across. */
-	function link(column: number, row: number, parentRow: number): string {
-		const [px, py, cx, cy] = [x(column - 1), y(parentRow), x(column), y(row)];
-		if (row === parentRow) return `M${px} ${py}H${cx}`;
-		return `M${px} ${py}V${cy - ROW_STEP}L${cx} ${cy}`;
+	/** The link from a node's parent to it: along the lane, or from the parent toward the next lane and in. */
+	function link(depth: number, lane: number, parentLane: number): string {
+		const [px, py] = at(depth - 1, parentLane);
+		const [cx, cy] = at(depth, lane);
+		if (lane === parentLane) return `M${px} ${py}L${cx} ${cy}`;
+		const [bx, by] = at(depth - 1, lane - 1);
+		const bend = across ? `M${px} ${py}V${by}` : `M${px} ${py}H${bx}`;
+		return `${bend}L${cx} ${cy}`;
+	}
+
+	/** Where a node's number goes: beside the tree, level with it, or above its lane. */
+	function numberAt(depth: number, lane: number): [number, number] {
+		const [x, y] = at(depth, lane);
+		return across ? [x, y - 14] : [NUMBERS - 10, y];
 	}
 
 	let ringed = $state<SVGCircleElement>();
-	// Keeps the current move in sight as it changes.
+	// Keeps the move shown in sight as it changes.
 	$effect(() => {
 		void current;
 		ringed?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	});
 </script>
 
-<div class="tree">
-	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the page's arrow keys move through the tree) -->
+<div class="tree" class:across>
+	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the page's keys move through the tree) -->
 	<svg width={drawn.width} height={drawn.height} role="img" aria-label="The moves, as a tree">
+		{#if !across}
+			{@const shown = drawn.where.get(current)}
+			{#if shown}
+				{@const [, y] = at(shown.column, 0)}
+				<rect class="band" x="4" y={y - 11} width={drawn.width - 4} height="22" rx="11" />
+			{/if}
+		{/if}
 		{#each drawn.placed as { node, column, row } (node)}
 			{@const parent = node.parent && drawn.where.get(node.parent)}
 			{#if parent}<path class="link" d={link(column, row, parent.row)} />{/if}
 		{/each}
 		{#each drawn.placed as { node, column, row, moveNumber } (node)}
-			{@const cx = x(column)}
-			{@const cy = y(row)}
+			{@const [cx, cy] = at(column, row)}
+			{@const isMove = node.action?.kind === 'move'}
 			<g class="move" onclick={() => onselect(node)}>
 				<!-- A larger target than the dot, for a finger. -->
-				<circle class="target" {cx} {cy} r={COLUMN_STEP / 2} />
-				{#if node.action?.kind === 'move' && moveNumber % 10 === 0}
-					<text class="number" x={cx} y={cy - 12}>{moveNumber}</text>
+				<circle class="target" {cx} {cy} r={ALONG / 2} />
+				{#if isMove && (node === current || (row === 0 && moveNumber % 5 === 0))}
+					{@const [nx, ny] = numberAt(column, row)}
+					<text class="number" class:shown={node === current} x={nx} y={ny}>{moveNumber}</text>
 				{/if}
 				{#if node === current}<circle class="current" bind:this={ringed} {cx} {cy} r={DOT + 3.5} />{/if}
 				{#if !node.action || node.action.kind === 'setup'}
@@ -84,25 +118,37 @@
 
 <style>
 	.tree {
-		max-height: 12rem;
+		max-height: 22rem;
 		overflow: auto;
-		border-radius: 0.75rem;
-		background: var(--panel);
+	}
+
+	.tree.across {
+		max-height: none;
 	}
 
 	svg {
 		display: block;
 	}
 
+	.band {
+		fill: var(--panel);
+	}
+
 	.number {
 		fill: var(--ink-quiet);
-		font-size: 10px;
+		font-size: 11px;
 		text-anchor: middle;
+		dominant-baseline: central;
+	}
+
+	.number.shown {
+		fill: var(--ink);
+		font-weight: 600;
 	}
 
 	.link {
 		fill: none;
-		stroke: var(--ink-quiet);
+		stroke: var(--line);
 		stroke-width: 1.5;
 	}
 

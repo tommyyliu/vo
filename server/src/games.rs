@@ -35,6 +35,8 @@ pub struct GameRecord {
     pub komi: f64,
     pub moves: Vec<Move>,
     pub result: GameResult,
+    /// A rated game's ratings, before it and after.
+    pub ratings: Option<GameRatings>,
 }
 
 /// A finished game's record, for the analysis board. A game still being played has none yet, so
@@ -53,6 +55,7 @@ async fn record(State(db): State<PgPool>, Path(id): Path<i64>) -> ApiResult<Json
         komi: game.komi,
         moves: game.moves.iter().map(|saved| saved.chosen).collect(),
         result,
+        ratings: game.ratings,
     }))
 }
 

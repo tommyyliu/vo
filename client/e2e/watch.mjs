@@ -69,7 +69,7 @@ check((await watcher.locator(".finished li", { hasText: blackName }).count()) ==
 const nav = watcher.getByRole("navigation", { name: "Pages" });
 check((await nav.getByRole("link", { name: "Watch" }).getAttribute("aria-current")) === "page", "the nav bar marks the page you're on");
 await nav.getByRole("link", { name: "Analysis" }).click();
-await watcher.getByText("The start").waitFor();
+await watcher.getByRole("heading", { name: "The start" }).waitFor();
 check(pathOf(watcher) === "/analysis" && (await nav.getByRole("link", { name: "Analysis" }).getAttribute("aria-current")) === "page", "Analysis opens an empty board");
 await nav.getByRole("link", { name: "Play" }).click();
 await watcher.getByRole("button", { name: "Play online" }).waitFor();

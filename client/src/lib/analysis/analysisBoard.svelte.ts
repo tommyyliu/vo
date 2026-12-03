@@ -13,7 +13,7 @@ import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, t
 import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
 import { readRecord, replay, resultForRecord, SgfError, writeRecord, type GameInfo } from "./sgf";
-import { MoveTree, endOfLine, everyNode, sibling, type NodeAction, type Spot, type TreeNode } from "./tree";
+import { MoveTree, endOfLine, everyNode, moveNumber, sibling, type NodeAction, type Spot, type TreeNode } from "./tree";
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
 export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
@@ -85,6 +85,20 @@ export class AnalysisBoard {
     return this.tree.root.children.length === 0;
   }
 
+  /** How many moves the main line has: the game's, for a game's review. */
+  get mainLineMoves(): number {
+    void this.shape;
+    return moveNumber(endOfLine(this.tree.root));
+  }
+
+  /** How many lines leave another: every move tried but the first from each board. */
+  get linesTried(): number {
+    void this.shape;
+    let lines = 0;
+    for (const node of everyNode(this.tree.root)) lines += Math.max(0, node.children.length - 1);
+    return lines;
+  }
+
   /** Whether the board shown ended its game, so no move can follow it. */
   get over(): boolean {
     return this.current.state.last?.finished ?? false;
@@ -117,6 +131,17 @@ export class AnalysisBoard {
   /** To the variation before or after this one, among the moves tried from the same board. */
   beside(step: -1 | 1): void {
     this.show(sibling(this.current, step));
+  }
+
+  /** `count` nodes on along the line shown, or back if it's less than 0, as far as there are. */
+  walk(count: number): void {
+    let node = this.current;
+    for (let left = Math.abs(count); left > 0; left--) {
+      const next = count < 0 ? node.parent : node.children[0];
+      if (!next) break;
+      node = next;
+    }
+    this.show(node);
   }
 
   toStart(): void {
