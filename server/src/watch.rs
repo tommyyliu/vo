@@ -138,7 +138,8 @@ fn strength(game: &WatchedGame) -> f64 {
     })
 }
 
-/// The games played to an end in the last `LATELY_HOURS`, the latest first.
+/// The games played to an end in the last `LATELY_HOURS`, the latest first: those with a move, as
+/// a game that ended before one has no board to show.
 async fn finished_lately(app: &App) -> sqlx::Result<Vec<FinishedGame>> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -162,6 +163,7 @@ async fn finished_lately(app: &App) -> sqlx::Result<Vec<FinishedGame>> {
          join player_shown white on white.id = game.white
          where game.ended > now() - make_interval(hours => $1)
            and game.ended_by not in ('aborted', 'interrupted')
+           and exists (select from move where move.game = game.id)
          order by game.ended desc
          limit $2",
     )

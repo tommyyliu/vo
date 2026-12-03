@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { GameResult } from "./live/wire";
-import { ending, outcome, percent, rating, ratingMoved } from "./words";
+import { endedHow, ending, outcome, percent, rating, ratingMoved } from "./words";
 
 const NAMES = { B: "Odd Otter", W: "Bold Bee" };
 const won = (endedBy: GameResult["endedBy"], margin: number | null = null): GameResult => ({ endedBy, winner: "B", margin });
@@ -13,6 +13,16 @@ describe("percent", () => {
     expect(percent(0.067)).toBe("6.7%");
     expect(percent(0.09)).toBe("9%");
     expect(percent(0.12345)).toBe("12.3%");
+  });
+});
+
+describe("endedHow", () => {
+  it("says how a game ended, without who won", () => {
+    expect(endedHow(won("passes", 0.067))).toBe("By 6.7%");
+    expect(endedHow(won("resignation"))).toBe("By resignation");
+    expect(endedHow(won("time"))).toBe("On time");
+    expect(endedHow(won("passes"))).toBe("Won");
+    expect(endedHow({ endedBy: "passes", winner: null, margin: 0 })).toBe("A tie");
   });
 });
 

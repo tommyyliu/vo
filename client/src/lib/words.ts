@@ -29,6 +29,13 @@ export function outcome(result: GameResult, side: Side): string {
   return `${result.winner === side ? "Won" : "Lost"}${how(result)}`;
 }
 
+/** How a game ended, for a page that shows who won another way: "By 6.7%", "On time", "A tie". */
+export function endedHow(result: GameResult): string {
+  if (!result.winner) return ending(result, SIDE_NAME);
+  const words = how(result).trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Won";
+}
+
 /** How a win came about, after "won": " by 6.7%", " by resignation", " on time", " by abandonment", or nothing when not known. */
 function how({ endedBy, margin }: GameResult): string {
   switch (endedBy) {

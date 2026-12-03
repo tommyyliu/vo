@@ -1,8 +1,9 @@
 <script lang="ts">
 	// Watch: the games being played now, and the games finished lately, each as its board, large
-	// enough to read, with its players and how far in it is or how it ended. A live board opens the
-	// game to watch; a finished one, its review. Each list shows a few, and Show more brings the next
-	// few, when there are more. What the list holds and when it's asked for again is WatchList's
+	// enough to read, with its players and how far in it is or how it ended. The side to play is
+	// outlined, and a winner stands out, the other player quiet. A live board opens the game to
+	// watch; a finished one, its review. Each list shows a few, and Show more brings the next few,
+	// when there are more. What the list holds and when it's asked for again is WatchList's
 	// (#lib/live/watchList.svelte.ts); this page draws it.
 	import { onMount } from 'svelte';
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
@@ -11,13 +12,29 @@
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { WatchList, type ListedGame } from '#lib/live/watchList.svelte.ts';
-	import { ending, rating, SIDE_NAME } from '#lib/words.ts';
+	import type { Side } from '#lib/live/wire.ts';
+	import { endedHow, rating, SIDE_NAME } from '#lib/words.ts';
 
 	/** How many of a list show at first, and how many more each Show more brings. */
 	const FEW = 6;
 	/** A board's size in CSS pixels, before the page scales it to its column. */
 	const LIVE_PX = 320;
 	const FINISHED_PX = 200;
+
+	/** A game as a card shows it. */
+	interface Card {
+		game: ListedGame;
+		/** Where its board goes, and what that's called: "Watch" or "Review". */
+		href: string;
+		opens: string;
+		px: number;
+		/** How far in it is, or how it ended. */
+		line: string;
+		/** The side to play, in a live game. */
+		toPlay?: Side;
+		/** The winner, in a finished game. */
+		winner?: Side | null;
+	}
 
 	const list = new WatchList();
 	const look = siteLook();
@@ -46,7 +63,7 @@
 </svelte:head>
 
 <!-- A game: its board, which opens it, then each player, and a line on how far it's come. -->
-{#snippet card(game: ListedGame, href: string, opens: string, px: number, line: string)}
+{#snippet card({ game, href, opens, px, line, toPlay, winner }: Card)}
 	{@const scene = list.board(game.id)}
 	<li>
 		<a class="board" {href} aria-label="{opens} {game.black.name} and {game.white.name}">
@@ -59,10 +76,20 @@
 		{#each ['B', 'W'] as const as side (side)}
 			{@const player = side === 'B' ? game.black : game.white}
 			{@const sideRating = game.ratings && (side === 'B' ? game.ratings.black : game.ratings.white)}
-			<p class="player">
-				<span class="stone {side === 'B' ? 'black' : 'white'}" role="img" aria-label={SIDE_NAME[side]}></span>
+			<p class="player" class:lost={winner && winner !== side}>
+				<span
+					class="stone"
+					class:to-play={toPlay === side}
+					style:--stone={look.current[side].stone}
+					style:--rim={look.current[side].rim}
+					style:--land={look.current[side].open}
+					role="img"
+					aria-label={SIDE_NAME[side]}
+				></span>
 				<Name {player} link />
 				{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
+				{#if toPlay === side}<span class="visually-hidden">to play</span>{/if}
+				{#if winner === side}<span class="visually-hidden">won</span>{/if}
 			</p>
 		{/each}
 		<p class="quiet line">{line}</p>
@@ -78,8 +105,15 @@
 		{#if live.length}
 			<ul class="games live">
 				{#each live.slice(0, liveShown) as game (game.id)}
-					{@const howFar = game.played === 0 ? 'no moves yet' : `move ${game.played}`}
-					{@render card(game, `/game/${game.id}`, 'Watch', LIVE_PX, `Size ${game.size} · ${howFar} · ${SIDE_NAME[game.position.toMove]} to play`)}
+					{@const howFar = game.played === 0 ? 'No moves yet' : `Move ${game.played}`}
+					{@render card({
+						game,
+						href: `/game/${game.id}`,
+						opens: 'Watch',
+						px: LIVE_PX,
+						line: `Size ${game.size} · ${howFar}`,
+						toPlay: game.position.toMove
+					})}
 				{/each}
 			</ul>
 			{#if live.length > liveShown}
@@ -98,8 +132,14 @@
 		{#if finished.length}
 			<ul class="games finished">
 				{#each finished.slice(0, finishedShown) as game (game.id)}
-					{@const names = { B: game.black.name, W: game.white.name }}
-					{@render card(game, `/analysis?game=${game.id}`, 'Review', FINISHED_PX, `Size ${game.size} · ${ending(game.result, names)}`)}
+					{@render card({
+						game,
+						href: `/analysis?game=${game.id}`,
+						opens: 'Review',
+						px: FINISHED_PX,
+						line: `Size ${game.size} · ${endedHow(game.result)}`,
+						winner: game.result.winner
+					})}
 				{/each}
 			</ul>
 			{#if finished.length > finishedShown}
@@ -130,7 +170,10 @@
 		margin: 0;
 	}
 
+	/* In the text's face, so the number reads as a count beside the heading, not part of it. */
 	.count {
+		font-family: var(--text);
+		font-weight: 500;
 		color: var(--ink-quiet);
 	}
 
@@ -193,14 +236,35 @@
 		background: var(--panel);
 	}
 
-	/* A player: their stone, name, and rating if the game is rated. */
+	/* A player: their stone, name, and rating if the game is rated. A long name is cut short, never
+	   its guest tag or rating. */
 	.player {
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-		overflow: hidden;
 		font-weight: 600;
 		white-space: nowrap;
+	}
+
+	.player > :global(*) {
+		flex: none;
+	}
+
+	.player > :global(a) {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.player > :global(.tag) {
+		margin-left: 0;
+	}
+
+	/* The loser of a finished game, quiet, so the winner stands out. */
+	.player.lost {
+		color: var(--ink-quiet);
+		font-weight: 400;
 	}
 
 	.player .quiet {
@@ -215,24 +279,24 @@
 		text-decoration: underline;
 	}
 
+	/* A side's stone as the board draws it, on a patch of its land: the two sides tell apart on any
+	   page, and match the board above. The side to play is outlined in ink. */
 	.stone {
 		flex: none;
-		width: 0.85rem;
-		height: 0.85rem;
-		border-radius: 50%;
+		width: 1.125rem;
+		height: 1.125rem;
+		border-radius: 0.25rem;
+		background: radial-gradient(
+			circle,
+			var(--stone) 0 0.3rem,
+			var(--rim) 0.3rem calc(0.3rem + 1px),
+			var(--land) calc(0.3rem + 1px)
+		);
 	}
 
-	/* Each ringed, so a black stone shows on a dark page as a white one does on a light one. */
-	.stone {
-		box-shadow: inset 0 0 0 1.5px var(--ink-quiet);
-	}
-
-	.stone.black {
-		background: var(--black-stone);
-	}
-
-	.stone.white {
-		background: var(--white-stone);
+	.stone.to-play {
+		outline: 2px solid var(--ink);
+		outline-offset: 1px;
 	}
 
 	.line {
