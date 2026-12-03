@@ -153,6 +153,7 @@ export class AnalysisBoard {
   /** Takes the move shown, and everything after it, out of the tree, and shows the move before it. */
   takeOut(): void {
     if (!this.canTakeOut) return;
+    for (const node of everyNode(this.current)) this.commented.delete(node);
     this.current = this.tree.remove(this.current);
     this.#changed();
   }

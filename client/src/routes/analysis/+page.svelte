@@ -93,7 +93,10 @@
 
 	/** An empty board of another size, while nothing has been played on this one. */
 	function resize(): void {
-		board = AnalysisBoard.empty(rules, radiusForSize(size), komiForSize(size));
+		const comment = board?.tree.root.comment;
+		const resized = AnalysisBoard.empty(rules, radiusForSize(size), komiForSize(size));
+		if (comment) resized.comment(comment);
+		board = resized;
 		opening = '';
 		goto(`?size=${size}`, { replace: true, shallow: true });
 	}

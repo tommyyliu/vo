@@ -91,6 +91,17 @@ describe("AnalysisBoard", () => {
     expect(board.commented.has(board.current)).toBe(false);
   });
 
+  it("forgets the comment markers of a removed branch", () => {
+    const board = empty();
+    board.play(at(0.1));
+    board.comment("First");
+    board.play(at(0.2));
+    board.comment("Second");
+    board.back();
+    board.takeOut();
+    expect(board.commented.size).toBe(0);
+  });
+
   it("writes a game's review as SGF, with its players and result, under the game's name", () => {
     const board = AnalysisBoard.ofGame(rules, "7", record([at(0.1)]));
     const { name, text } = board.sgf();

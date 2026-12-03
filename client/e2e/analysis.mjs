@@ -111,10 +111,12 @@ async function download(page) {
   const page = await newPage("sizer");
   await page.goto(`${SITE}/analysis`);
   await page.getByText("The start").waitFor();
+  await page.locator("textarea").fill("Opening notes.");
   await page.getByLabel("19", { exact: true }).check();
   await page.waitForURL(/size=19$/);
   const komi = (await page.locator(".panel").innerText()).includes("+ 2% komi");
   check(komi, "an empty board can change size, which the address keeps");
+  check((await page.locator("textarea").inputValue()) === "Opening notes.", "changing size keeps the opening comment");
   await place(page, 0.5, 0.5);
   check((await page.getByLabel("13", { exact: true }).count()) === 0, "and can't once a move is played on it");
 }
