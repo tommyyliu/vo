@@ -1,15 +1,17 @@
 <script lang="ts">
 	// A friend's link: for accepting it, and only that. Whoever opens it while its maker waits sees
-	// who's asking and the game, one Accept, and below it what Voronoi Go is, for someone who's never
-	// heard of it. Its maker waits on Play, so the link sends them there; a link someone accepted
+	// who's asking, with their cells, the game as facts, and one Accept; and below it, if this
+	// browser has never played here, what Voronoi Go is. Its maker waits on Play, so the link sends them there; a link someone accepted
 	// opens its game, to play or to watch; and one whose maker isn't waiting any more, or cancelled
 	// it, sends its friend to Play, which says so.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import Cells from '#lib/Cells.svelte';
 	import SampleGlance from '#lib/board/SampleGlance.svelte';
 	import { acceptChallenge, getChallenge, type Challenge } from '#lib/live/challenges.ts';
 	import { ApiRefusal } from '#lib/live/api.ts';
+	import { me } from '#lib/live/me.svelte.ts';
 	import { rating, STANDARD_CLOCK } from '#lib/words.ts';
 
 	const id = page.params.id ?? '';
@@ -65,8 +67,9 @@
 	<title>A game of Voronoi Go · Vo</title>
 </svelte:head>
 
-<div class="card">
+<div class="narrow card">
 	{#if challenge}
+		<Cells name={challenge.challenger.name} size="3.5rem" />
 		<h1>
 			<!-- The name alone: a guest's tag would loom at this size, and the card says it's casual. -->
 			{challenge.challenger.name}
@@ -78,17 +81,21 @@
 			<dd>Size {challenge.size}</dd>
 			<dt>Clock</dt>
 			<dd>{STANDARD_CLOCK}</dd>
+			<dt>Game</dt>
+			<dd>Casual</dd>
 		</dl>
-		<p class="quiet">A casual game: it won't count towards a rating.</p>
 		<button class="primary" onclick={accept} disabled={busy}>Accept</button>
 		{#if error}<p role="alert">{error}</p>{/if}
-		<div class="newcomer">
-			<SampleGlance px={96} />
-			<p>
-				<strong>New to Voronoi Go?</strong> It's Go on a smooth board: a stone goes anywhere it fits, and your
-				land is the part of the board nearer your stones than theirs.
-			</p>
-		</div>
+		<!-- Only for someone who's never played here: anyone with a name here has seen the board. -->
+		{#if me.known && !me.player}
+			<div class="newcomer">
+				<SampleGlance px={96} />
+				<p>
+					<strong>New to Voronoi Go?</strong> It's Go on a smooth board: a stone goes anywhere it fits, and
+					your land is the part of the board nearer your stones than theirs.
+				</p>
+			</div>
+		{/if}
 	{:else if error}
 		<p role="alert">{error}</p>
 	{:else}
@@ -97,23 +104,11 @@
 </div>
 
 <style>
-	/* One card, in the middle of a wide screen; the page itself on a phone. */
+	/* A card like sign-in's (app.css, .narrow.card), its parts one above the other. */
 	.card {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-		max-width: 30rem;
-		margin-inline: auto;
-	}
-
-	@media (min-width: 40rem) {
-		.card {
-			margin-top: var(--space-5);
-			padding: var(--space-5);
-			border: 1px solid var(--line);
-			border-radius: 1.25rem;
-			background: color-mix(in oklab, var(--field) 55%, var(--page));
-		}
 	}
 
 	h1 {

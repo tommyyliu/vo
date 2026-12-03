@@ -86,15 +86,15 @@
 	<title>Vo · Voronoi Go</title>
 </svelte:head>
 
-{#if page.state.gone && !noticeClosed}
-	<div class="notice" role="status">
-		<p><strong>{page.state.gone} isn't waiting any more.</strong> Ask for a new link, or play someone here.</p>
-		<button class="plain" aria-label="Close" onclick={() => (noticeClosed = true)}>×</button>
-	</div>
-{/if}
-
 <div class="start">
 	<h1 class="visually-hidden">Play</h1>
+
+	{#if page.state.gone && !noticeClosed}
+		<div class="notice" role="status">
+			<p>{page.state.gone} isn't waiting any more.</p>
+			<button class="plain" aria-label="Close" onclick={() => (noticeClosed = true)}>×</button>
+		</div>
+	{/if}
 
 	<div class="shared">
 		<!-- The slider says the size to a screen reader. -->
@@ -128,7 +128,7 @@
 </div>
 
 <style>
-	/* A word on how the page was come to, across the top, until it's closed. */
+	/* A word on how the page was come to, atop the column, until it's closed. */
 	.notice {
 		display: flex;
 		align-items: center;
@@ -137,15 +137,11 @@
 		padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
 		border-radius: 1rem;
 		background: var(--panel);
-		color: var(--ink-quiet);
+		font-weight: 600;
 	}
 
 	.notice p {
 		margin: 0;
-	}
-
-	.notice strong {
-		color: var(--ink);
 	}
 
 	.notice button {

@@ -69,7 +69,7 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   // By link: casual, even between two accounts with Rated chosen.
   const maker = await account("maker"), friend = await account("friend");
   await friend.page.goto(await sendALink(maker.page));
-  await friend.page.getByText("A casual game: it won't count towards a rating.").waitFor();
+  await friend.page.locator("dd", { hasText: "Casual" }).waitFor();
   const asking = await friend.page.getByRole("heading", { level: 1 }).innerText();
   check(/^\S+ \d+\?? wants to play$/.test(asking), `an account's link says its maker's rating at the size: "${asking}"`);
   await friend.page.getByRole("button", { name: "Accept" }).click();

@@ -34,6 +34,22 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
   check(true, "the maker reopening the link lands on the game");
 }
 
+// ---- What Voronoi Go is, said only to someone who's never played here ----
+{
+  const maker = await person("maker");
+  const link = await sendALink(maker);
+  const newcomer = await person("newcomer");
+  await newcomer.goto(link);
+  await newcomer.getByText("New to Voronoi Go?").waitFor();
+  check(true, "a browser that's never played here is told what Voronoi Go is");
+  const regular = await person("regular");
+  await becomeGuest(regular);
+  await regular.goto(link);
+  await regular.getByRole("button", { name: "Accept" }).waitFor();
+  await regular.waitForTimeout(300);
+  check((await regular.getByText("New to Voronoi Go?").count()) === 0, "one that has played here isn't");
+}
+
 // ---- The maker waits on Play; a friend finds a link whose maker left ----
 {
   const maker = await person("maker"), friend = await person("friend");
