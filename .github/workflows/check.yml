@@ -44,7 +44,7 @@ jobs:
         working-directory: client
       # The bot's files (client/scripts/fetch-bot.mjs), about 40 MB, kept between runs until the
       # release they're pinned to changes.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: client/static/bot
           key: bot-${{ hashFiles('client/src/lib/bot/release.json') }}
