@@ -111,6 +111,11 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   execFileSync(fileURLToPath(new URL("../../target/debug/vo-server", import.meta.url)), ["rerate"], {
     env: { ...process.env, DATABASE_URL: `postgres://localhost/${DB}`, RUST_LOG: "warn" },
   });
+  // Earlier runs' players are settled at 13 too, more of them every run: the ladder this reads holds
+  // only this run's two, however many runs came before.
+  execFileSync("psql", ["-d", DB, "-qc", `
+    delete from rating where size = 13
+      and player not in (select id from player where name in (${quoted(strong)}, ${quoted(weak)}))`]);
   const settled = (await profileOf(page, strong)).ratings.find((r) => r.size === 13).rating;
   check(!settled.provisional, `rerate rates the games, and 30 settle a rating (${Math.round(settled.rating)} ± ${Math.round(settled.deviation)})`);
 

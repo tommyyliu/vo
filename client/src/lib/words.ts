@@ -51,7 +51,7 @@ export function rating({ rating, provisional }: Estimate): string {
 }
 
 /** The clock every game online has, in words: Clock::STANDARD in server/src/games.rs. */
-export const STANDARD_CLOCK = "10 minutes each, and 10 more seconds every move";
+export const STANDARD_CLOCK = "10 min + 10 s a move";
 
 /** Where a game left a side's rating, and how it moved: "1621, up 9". Null before it's rated. */
 export function ratingMoved({ before, after }: SideRating): string | null {

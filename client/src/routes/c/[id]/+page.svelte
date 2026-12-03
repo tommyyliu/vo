@@ -111,8 +111,10 @@
 		gap: var(--space-3);
 	}
 
+	/* Balanced, so a name that fills the first line doesn't leave "play" alone on the second. */
 	h1 {
 		margin: 0;
+		text-wrap: balance;
 		font-size: clamp(1.75rem, 1.25rem + 2vw, 2.25rem);
 	}
 
