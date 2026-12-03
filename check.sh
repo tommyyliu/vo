@@ -3,7 +3,8 @@
 #
 #   1. Rust: formatting, lints, and the tests, which also write the client's copies of the wire types
 #      (client/src/lib/live/bindings, see .cargo/config.toml), so the client is checked against them.
-#   2. The client build, with the rules' WebAssembly, and the browser's rules against the server's.
+#   2. The client build, with the rules' WebAssembly and the bot's files, and the browser's rules
+#      against the server's.
 #   3. The client's types, and its unit tests.
 #   4. The end-to-end tests, in Chrome, against a server and database of their own (client/e2e/run.mjs).
 #

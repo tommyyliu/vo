@@ -10,4 +10,5 @@
 /client/build
 /client/node_modules
 /client/src/lib/board/wasm
+/client/static/bot
 /.playwright-mcp

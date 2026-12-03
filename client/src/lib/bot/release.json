@@ -1,0 +1,12 @@
+{
+	"$comment": "The bot release Vo plays with: vgo's bot-v1.0, as its manifest.json describes it. scripts/fetch-bot.mjs puts these files in static/bot/ and checks each hash; the bot's loader finds them by role. A new release is a change here: new names and hashes, from that release's manifest.json.",
+	"release": "https://github.com/tommyyliu/vgo/releases/download/bot-v1.0",
+	"raster": "compact-radius",
+	"files": [
+		{ "name": "vgo-bot-30786b16.js", "role": "bundle", "sha256": "30786b161d6807d15b50941f94cf66492086e529533424725f4194180511c5bb" },
+		{ "name": "model-e5affd23.onnx", "role": "model", "sha256": "e5affd23b4ac96abcbae2c3de126506e7f0e9114b25577e61ec90a9474ca1fae" },
+		{ "name": "ort.all.min.mjs", "role": "onnxruntime", "sha256": "0c1e76607139b7876c39cbcd3b86e6202b55581d17cfc079282f98fcfdbe11be" },
+		{ "name": "ort-wasm-simd-threaded.jsep.mjs", "role": "onnxruntime", "sha256": "2fb14505d39926e4c544de8c57fe59a2f2bc74caba6f71890be9afecc5046758" },
+		{ "name": "ort-wasm-simd-threaded.jsep.wasm", "role": "onnxruntime", "sha256": "185b0861a6cd6cbdfb057289338090436483cc59e10a7bc83bd167b15531a51b" }
+	]
+}

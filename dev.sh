@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the client, with the rules it plays by (rules/wasm/build.sh, run by npm's prebuild), then
-# run the server, which serves it on http://localhost:3000. To run every check there is: ./check.sh
+# Build the client, with the rules it plays by (rules/wasm/build.sh, run by npm's prebuild) and the
+# bot's files (client/scripts/fetch-bot.mjs, fetched the first time), then run the server, which
+# serves it on http://localhost:3000. To run every check there is: ./check.sh
 #
 # To play from a phone on the same Wi-Fi, run VO_ADDR=0.0.0.0:3000 ./dev.sh and open this Mac's
 # address on port 3000 there. That's plain HTTP, which browsers don't treat as secure away from
