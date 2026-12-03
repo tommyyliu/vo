@@ -1,11 +1,13 @@
 <script lang="ts">
-	// A player's profile, guest or account: their name, and a line of when they joined and how many
-	// games they've won. An account's rating at each of the ladder's sizes, a card each, with the
-	// record there and their place on the ladder if they're on it; a guest has none, and nothing
-	// says why. The games they're playing now, each with its board and Watch. Then their finished
-	// games as rows, newest first, each to review, and older ones a page at a time with Show more.
+	// A player's profile, guest or account: their cells and name, and a line of when an account
+	// joined and how many games they've won (a guest's tag says it's a guest). An account's rating at
+	// each of the ladder's sizes, a card each, with the record there and their place on the ladder,
+	// which opens it, if they're on it; a guest has none, and nothing says why. The games they're
+	// playing now, each with its board and Watch. Then their finished games as rows, newest first,
+	// each row opening its review, and older ones a page at a time with Show more.
 	import { page } from '$app/state';
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
+	import Cells from '#lib/Cells.svelte';
 	import { loadRules } from '#lib/board/load.ts';
 	import { glanceScene } from '#lib/board/model.ts';
 	import type { BoardScene } from '#lib/board/scene.ts';
@@ -13,7 +15,8 @@
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
 	import type { GameSummary, Profile, Side, Watching } from '#lib/live/wire.ts';
-	import { SIDE_NAME, outcome, rating } from '#lib/words.ts';
+	import Stone from '#lib/Stone.svelte';
+	import { outcome, rating } from '#lib/words.ts';
 
 	const OTHER: Record<Side, Side> = { B: 'W', W: 'B' };
 	const look = siteLook();
@@ -101,6 +104,15 @@
 	/** A count of things, in words: "1 game", "64 games". */
 	const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;
 
+	/** The line under their name: when an account joined, and how many games they've won, as far as
+	    either applies. */
+	const said = $derived.by(() => {
+		if (!profile) return '';
+		const joined = profile.player.guest ? '' : `Joined ${since(profile.joined)}`;
+		const played = profile.finished ? `${count(profile.finished, 'game')}, ${won} won` : '';
+		return [joined, played].filter(Boolean).join(' · ');
+	});
+
 	/** A place on the ladder: "1st", "2nd", "23rd", "11th". */
 	function ordinal(n: number): string {
 		const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -121,10 +133,11 @@
 	{@const { player, record, playing } = profile}
 	<div class="profile">
 		<header>
-			<h1><Name {player} /></h1>
-			<p class="quiet">
-				{player.guest ? 'A guest' : `Joined ${since(profile.joined)}`}{#if profile.finished}&nbsp;· {count(profile.finished, 'game')}, {won} won{/if}
-			</p>
+			<Cells name={player.name} size="var(--cells)" />
+			<div>
+				<h1><Name {player} /></h1>
+				{#if said}<p class="quiet">{said}</p>{/if}
+			</div>
 		</header>
 
 		{#if playing.length}
@@ -136,12 +149,12 @@
 						<li>
 							{#if drawn}<BoardGlance scene={drawn.scene} look={look.current} px={72} />{:else}<div class="no-board"></div>{/if}
 							<div class="about">
-								<p>
-									vs <span class="stone {OTHER[game.side]}" role="img" aria-label={SIDE_NAME[OTHER[game.side]]}></span>
+								<p class="who">
+									vs <Stone side={OTHER[game.side]} />
 									<strong><Name player={game.opponent} link /></strong>
 									{#if game.opponentRating}<span class="quiet">{rating(game.opponentRating)}</span>{/if}
 								</p>
-								<p class="quiet">Size {game.size}{#if drawn}&nbsp;· {drawn.played === 0 ? 'no moves yet' : `move ${drawn.played}`}{/if}</p>
+								<p class="quiet">Size {game.size}{#if drawn}&nbsp;· {drawn.played === 0 ? 'No moves yet' : `Move ${drawn.played}`}{/if}</p>
 							</div>
 							<a class="button" href="/game/{game.id}">Watch</a>
 						</li>
@@ -164,8 +177,9 @@
 								<span class="record narrow">{here.won}–{here.lost}{#if here.tied}–{here.tied}{/if}</span>
 							{/if}
 							{#if place !== null}
-								<span class="place wide">{ordinal(place)} on the ladder</span>
-								<span class="place narrow">{ordinal(place)}</span>
+								<a class="place" href="/ladder?size={size}"
+									><span class="wide">{ordinal(place)} on the ladder</span><span class="narrow">{ordinal(place)}</span></a
+								>
 							{/if}
 						</li>
 					{/each}
@@ -174,13 +188,13 @@
 		{/if}
 
 		<section>
-			<h2>Games{#if profile.finished}&nbsp;<span class="quiet">{profile.finished}</span>{/if}</h2>
+			<h2>Games{#if profile.finished}&nbsp;<span class="count">{profile.finished}</span>{/if}</h2>
 			{#if games.length}
 				<ol class="games">
 					{#each games as game (game.id)}
 						{@const won = game.result?.winner === game.side}
 						<li>
-							<span class="stone {game.side}" role="img" aria-label={SIDE_NAME[game.side]}></span>
+							<Stone side={game.side} />
 							<span class="vs">
 								vs <strong><Name player={game.opponent} link /></strong>
 								{#if game.opponentRating}<span class="quiet">{rating(game.opponentRating)}</span>{/if}
@@ -213,13 +227,19 @@
 		order: -1;
 	}
 
+	/* Their cells, then their name and the line under it; on a phone, the cells above, so the name
+	   has the width. */
 	header {
+		--cells: 4.5rem;
 		order: -2;
+		display: flex;
+		align-items: center;
+		gap: var(--space-3) var(--space-4);
 		margin-bottom: var(--space-5);
 	}
 
 	h1 {
-		margin-bottom: var(--space-2);
+		margin-bottom: var(--space-1);
 	}
 
 	p {
@@ -239,25 +259,6 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-	}
-
-	/* A side's stone, as a dot. */
-	.stone {
-		display: inline-block;
-		flex: none;
-		width: 0.85rem;
-		height: 0.85rem;
-		border-radius: 50%;
-		box-shadow: inset 0 0 0 1.5px var(--ink-quiet);
-		vertical-align: -0.05em;
-	}
-
-	.stone.B {
-		background: var(--black-stone);
-	}
-
-	.stone.W {
-		background: var(--white-stone);
 	}
 
 	strong :global(a) {
@@ -297,6 +298,20 @@
 		min-width: 0;
 	}
 
+	/* Who against, on one line: a long name is cut short, never the stone or rating. */
+	.who {
+		display: flex;
+		align-items: center;
+		gap: 0.35em;
+		white-space: nowrap;
+	}
+
+	.who strong {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
 	.about .quiet {
 		font-size: 0.875rem;
 	}
@@ -333,6 +348,10 @@
 		font-weight: 600;
 	}
 
+	.place:hover {
+		color: var(--ink);
+	}
+
 	.number {
 		font: 700 2.5rem/1.1 var(--display);
 		letter-spacing: -0.03em;
@@ -348,8 +367,11 @@
 
 	/* ---- Games: a row each ---- */
 
-	h2 .quiet {
-		font-weight: 700;
+	/* In the text's face, so the number reads as a count beside the heading, not part of it. */
+	.count {
+		font-family: var(--text);
+		font-weight: 500;
+		color: var(--ink-quiet);
 	}
 
 	.games {
@@ -360,14 +382,15 @@
 		position: relative;
 		display: grid;
 		grid-template-areas: 'day stone vs size result review';
-		grid-template-columns: 5rem 1.5rem minmax(0, 1.5fr) 5rem minmax(0, 1fr) auto;
+		/* The room to spare goes to the result, so the row reads together and Review sits at the end. */
+		grid-template-columns: 5rem 1.5rem minmax(0, 18rem) 5rem minmax(0, 1fr) auto;
 		align-items: center;
 		gap: var(--space-2);
 		padding-block: 0.75rem;
 		border-bottom: 1px solid var(--line);
 	}
 
-	.games .stone {
+	.games li > :global(.stone) {
 		grid-area: stone;
 	}
 
@@ -403,8 +426,19 @@
 		font-weight: 600;
 	}
 
+	/* The whole row opens its review. */
 	.review {
 		grid-area: review;
+	}
+
+	.review::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+	}
+
+	.games li:hover .review {
+		text-decoration-thickness: 2px;
 	}
 
 	/* The opponent's name stays its own link above the row's. */
@@ -418,6 +452,12 @@
 	}
 
 	@media (max-width: 40rem) {
+		header {
+			--cells: 3.5rem;
+			flex-direction: column;
+			align-items: start;
+		}
+
 		.ratings-area {
 			order: 0;
 		}
@@ -470,12 +510,6 @@
 		.review::before {
 			content: '›';
 			font-size: 1.25rem;
-		}
-
-		.review::after {
-			content: '';
-			position: absolute;
-			inset: 0;
 		}
 
 		.word {

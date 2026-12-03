@@ -11,9 +11,10 @@
 	import { glanceScene } from '#lib/board/model.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
+	import Stone from '#lib/Stone.svelte';
 	import { WatchList, type ListedGame } from '#lib/live/watchList.svelte.ts';
 	import type { Side } from '#lib/live/wire.ts';
-	import { endedHow, rating, SIDE_NAME } from '#lib/words.ts';
+	import { endedHow, rating } from '#lib/words.ts';
 
 	/** How many of a list show at first, and how many more each Show more brings. */
 	const FEW = 6;
@@ -77,15 +78,7 @@
 			{@const player = side === 'B' ? game.black : game.white}
 			{@const sideRating = game.ratings && (side === 'B' ? game.ratings.black : game.ratings.white)}
 			<p class="player" class:lost={winner && winner !== side}>
-				<svg
-					class="stone"
-					class:to-play={toPlay === side}
-					viewBox="0 0 20 20"
-					role="img"
-					aria-label={SIDE_NAME[side]}
-				>
-					<circle cx="10" cy="10" r="9.25" fill={look.current[side].stone} stroke={look.current[side].rim} stroke-width="1.5" />
-				</svg>
+				<Stone {side} toPlay={toPlay === side} />
 				<Name {player} link />
 				{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
 				{#if toPlay === side}<span class="visually-hidden">to play</span>{/if}
@@ -278,20 +271,6 @@
 
 	.player :global(a:hover) {
 		text-decoration: underline;
-	}
-
-	/* A side's stone as the board draws it, a little larger than the text beside it. The side to
-	   play is outlined in ink. */
-	.stone {
-		flex: none;
-		width: 1.125rem;
-		height: 1.125rem;
-		border-radius: 50%;
-	}
-
-	.stone.to-play {
-		outline: 1.5px solid var(--ink);
-		outline-offset: 2px;
 	}
 
 	.line {

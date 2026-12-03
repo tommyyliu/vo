@@ -32,7 +32,7 @@ const { black, white, game, blackName, whiteName } = await guestGame();
   // The board, not the guest's tag beside a name.
   await now.locator('svg[viewBox="0 0 1 1"]').waitFor();
   const said = plain(await now.innerText());
-  check(said.includes(`vs ${whiteName}`) && said.includes("Size 9 · no moves yet"), `the profile shows the game being played, with its board: "${said}"`);
+  check(said.includes(`vs ${whiteName}`) && said.includes("Size 9 · No moves yet"), `the profile shows the game being played, with its board: "${said}"`);
   await now.getByRole("link", { name: "Watch" }).click();
   await watcher.waitForURL(`${SITE}/game/${game}`);
   check(true, "and Watch opens it");
@@ -54,7 +54,7 @@ await black.waitForURL(profileOf(blackName));
 check(true, "the header's name leads to your own profile");
 check((await black.getByRole("navigation", { name: "Pages" }).locator("[aria-current=page]").count()) === 0, "and no page in the header is marked as the one you're on");
 await black.getByRole("heading", { name: /^Games/ }).waitFor();
-check((await line(black)) === "A guest · 1 game, 1 won", `the winner's line has the win: "${await line(black)}"`);
+check((await line(black)) === "1 game, 1 won", `the winner's line has the win: "${await line(black)}"`);
 const [row] = await rows(black);
 check(row.join(" | ") === `Size 9 | Black | ${whiteName} | Won by resignation`, `the game is listed: ${row.join(" | ")}`);
 check((await black.getByRole("heading", { name: "Playing now" }).count()) === 0, "and no longer as being played");
@@ -66,7 +66,7 @@ await black.getByRole("heading", { name: whiteName }).waitFor();
 await black.locator(".games > li").first().waitFor();
 const [theirs] = await rows(black);
 check(theirs[1] === "White" && theirs[2] === blackName && theirs[3] === "Lost by resignation", "the opponent's name leads to their profile, where it's their loss");
-check((await line(black)) === "A guest · 1 game, 0 won", "and their line has no win");
+check((await line(black)) === "1 game, 0 won", "and their line has no win");
 
 // ---- Older games, a page at a time ----
 {
@@ -81,7 +81,7 @@ check((await line(black)) === "A guest · 1 game, 0 won", "and their line has no
   await black.locator(".games > li").first().waitFor();
   check((await rows(black)).length === 30, "thirty games show at first");
   check(
-    (await line(black)) === "A guest · 32 games, 32 won" && (await black.getByRole("heading", { name: /^Games\s32$/ }).count()) === 1,
+    (await line(black)) === "32 games, 32 won" && (await black.getByRole("heading", { name: /^Games\s32$/ }).count()) === 1,
     "the line and the heading count them all",
   );
   await black.getByRole("button", { name: "Show more" }).click();

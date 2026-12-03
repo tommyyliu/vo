@@ -140,6 +140,12 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
     "and outlines your own row",
   );
 
+  // Their place on the ladder, on their profile, opens the ladder at that size.
+  await page.goto(`${SITE}/player/${encodeURIComponent(strong)}`);
+  await page.getByRole("link", { name: "1st on the ladder" }).click();
+  await page.waitForURL(`${SITE}/ladder?size=13`);
+  check(true, "a profile's place on the ladder opens the ladder at its size");
+
   // Nobody's settled at 19: the ladder says so, and offers a game there.
   await page.getByRole("button", { name: "Size 19" }).click();
   await page.waitForURL(/size=19$/);
