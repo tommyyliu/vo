@@ -41,9 +41,10 @@
 	   screen, such as a game's, takes it off the screen's height. */
 	--header-height: 4.5rem;
 
-	/* The room a board at the table keeps round itself for the ring that says whose move it is
-	   (lib/Table.svelte). The board draws no ring wider (lib/board/BoardView.svelte). */
-	--ring-room: 6px;
+	/* The room a board keeps round itself for the ring that says whose move it is, half of it a gap
+	   between board and ring (lib/board/BoardView.svelte; lib/Table.svelte and .game-board below
+	   keep it). */
+	--ring-room: 8px;
 
 	/* The widest a page gets, and the width of a column of text and forms. A game widens the site,
 	   so its board can be as big as the screen is tall. */
@@ -337,6 +338,7 @@ main {
 
 .game-board {
 	max-width: 75vh;
+	padding: var(--ring-room);
 }
 
 @media (min-width: 50rem) {

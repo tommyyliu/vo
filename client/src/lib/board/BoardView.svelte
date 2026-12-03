@@ -215,18 +215,24 @@
 		touch-action: pinch-zoom;
 	}
 
-	/* Whose turn it is, where the eye is when a stone is placed. Both rings stay within the room a board
-	   keeps for them, --ring-room (app.css). */
-	.board.turn {
-		box-shadow: 0 0 0 min(4px, var(--ring-room)) var(--turn);
-		transition: box-shadow 150ms ease;
-	}
-
-	/* Your move: a gap the page's colour, then the ink, so the ring never meets the land. */
+	/* Whose move it is, where the eye is when a stone is placed: a ring round the board, in the side's
+	   colour, or in ink on your own move online. A gap the page's colour keeps it off the board, so
+	   land or a stone at the edge never seems to run into it. The two fill the room a board keeps
+	   round itself, --ring-room (app.css). */
+	.board.turn,
 	.board.yours {
 		box-shadow:
 			0 0 0 calc(var(--ring-room) / 2) var(--page),
-			0 0 0 var(--ring-room) var(--ink);
+			0 0 0 var(--ring-room) var(--ring);
+		transition: box-shadow 150ms ease;
+	}
+
+	.board.turn {
+		--ring: var(--turn);
+	}
+
+	.board.yours {
+		--ring: var(--ink);
 	}
 
 	svg {
