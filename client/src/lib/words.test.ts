@@ -20,7 +20,7 @@ describe("endedHow", () => {
   it("says how a game ended, without who won", () => {
     expect(endedHow(won("passes", 0.067))).toBe("By 6.7%");
     expect(endedHow(won("resignation"))).toBe("By resignation");
-    expect(endedHow(won("time"))).toBe("On time");
+    expect(endedHow(won("time"))).toBe("Out of time");
     expect(endedHow(won("passes"))).toBe("Won");
     expect(endedHow({ endedBy: "passes", winner: null, margin: 0 })).toBe("A tie");
   });

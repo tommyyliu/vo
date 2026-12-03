@@ -1,7 +1,8 @@
 <script lang="ts">
-	// Who's waiting for a game on Play, oldest first: a row each with the name, a rating where it's
-	// an account's at a ladder size, the size, rated or casual, and Play to take their game. Your own
-	// search heads the list, outlined. A rated search has no Play for a guest, who can't play one.
+	// Who else is waiting for a game on Play, oldest first: a row each with the name, a rating where
+	// it's an account's at a ladder size, the size, rated or casual, and Play to take their game. Your
+	// own search isn't among them: the box you're looking in says so. A rated search has no Play for
+	// a guest, who can't play one.
 	// Play is a button, not a link: taking a game is an action, and ends any wait of your own.
 	import { primeChime } from './chime';
 	import { me } from './me.svelte';
@@ -13,7 +14,6 @@
 		$props();
 
 	const guest = $derived(!me.player || me.player.guest);
-	const count = $derived(lobby.waiting.length + (lobby.yours ? 1 : 0));
 
 	/** A search in words: its size, and rated or casual. */
 	const kind = (size: number, rated: boolean) => `Size ${size} · ${rated ? 'Rated' : 'Casual'}`;
@@ -27,16 +27,10 @@
 </script>
 
 <section aria-labelledby="waiting-now">
-	<h2 id="waiting-now">Waiting now{#if count}&nbsp;<span class="count">{count}</span>{/if}</h2>
+	<h2 id="waiting-now">
+		Waiting now{#if lobby.waiting.length}&nbsp;<span class="count">{lobby.waiting.length}</span>{/if}
+	</h2>
 	<ul>
-		{#if lobby.yours}
-			<li class="yours">
-				<div>
-					<p class="name">You</p>
-					<p class="quiet">{kind(lobby.yours.size, lobby.yours.rated)}</p>
-				</div>
-			</li>
-		{/if}
 		{#each lobby.waiting as waiter (waiter.id)}
 			<li>
 				<div>
@@ -53,7 +47,7 @@
 				{/if}
 			</li>
 		{:else}
-			{#if !lobby.yours}<li class="quiet">Nobody's waiting right now.</li>{/if}
+			<li class="quiet">Nobody's waiting right now.</li>
 		{/each}
 	</ul>
 </section>
@@ -64,7 +58,10 @@
 		font-size: 1.25rem;
 	}
 
+	/* In the text's face, so the number reads as a count beside the heading, not part of it. */
 	.count {
+		font-family: var(--text);
+		font-weight: 500;
 		color: var(--ink-quiet);
 	}
 
@@ -86,13 +83,6 @@
 	}
 
 	/* Your own search, outlined in ink as your seat is in a game. */
-	li.yours {
-		margin-block: var(--space-1);
-		padding-inline: var(--space-3);
-		border: 2px solid var(--ink);
-		border-radius: 0.75rem;
-	}
-
 	p {
 		margin: 0;
 	}

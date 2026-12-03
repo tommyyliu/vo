@@ -324,7 +324,8 @@
 		}
 
 		.play.new {
-			grid-template-areas: 'new choosing waiting' 'games games games';
+			/* The games under the choosing, not under New here?, which isn't about them. */
+			grid-template-areas: 'new choosing waiting' '. games games';
 			grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr) 17rem;
 		}
 	}
@@ -411,7 +412,10 @@
 		margin-bottom: var(--space-4);
 	}
 
+	/* In the text's face, so the number reads as a count beside the heading, not part of it. */
 	.count {
+		font-family: var(--text);
+		font-weight: 500;
 		color: var(--ink-quiet);
 	}
 

@@ -69,7 +69,8 @@
 </script>
 
 <div class="waiting">
-	<h2>Waiting for your friend · {waited}</h2>
+	<!-- The time stays with its dot, and the dot with the word before it, when the heading wraps. -->
+	<h2>Waiting for your friend&nbsp;<span class="nowrap">· {waited}</span></h2>
 	<div class="send">
 		<input readonly aria-label="Link" value={address} onfocus={(e) => e.currentTarget.select()} />
 		{#if canCopy}<button class="primary" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>{/if}
@@ -79,6 +80,10 @@
 </div>
 
 <style>
+	.nowrap {
+		white-space: nowrap;
+	}
+
 	/* Outlined in ink, as what this page is doing now. */
 	.waiting {
 		display: flex;

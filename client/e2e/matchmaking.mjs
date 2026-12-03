@@ -20,7 +20,7 @@ async function toMove(page) {
 {
   const ann = await person("ann"), ben = await person("ben");
   await lookFor(ann, 9);
-  check(/Looking for a size 9 game · \d:\d\d/.test(await text(ann)), "the first to press waits");
+  check(/Looking for a size 9 game\s·\s\d:\d\d/.test(await text(ann)), "the first to press waits");
   check(await sizeSlider(ann).isDisabled(), "while she waits, the size she's looking for can't be changed");
   await play(ben, 9);
   await ben.waitForURL(/\/game\/\d+$/);
@@ -38,11 +38,7 @@ async function toMove(page) {
   const row = waitingList(nat).getByRole("listitem").filter({ hasText: mosName });
   await row.waitFor();
   check((await row.innerText()).includes("Size 13 · Casual"), "someone else's search is listed, with its size");
-  const mine = waitingList(mo).getByRole("listitem");
-  check(
-    (await mine.filter({ hasText: mosName }).count()) === 0 && (await mine.first().innerText()).startsWith("You"),
-    "your own heads your list, as You",
-  );
+  check((await waitingList(mo).getByRole("listitem").filter({ hasText: mosName }).count()) === 0, "but not on your own list");
   await row.getByRole("button", { name: `Play ${mosName}` }).click();
   await nat.waitForURL(/\/game\/\d+$/);
   await mo.waitForURL(nat.url(), { timeout: 5000 });

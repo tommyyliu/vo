@@ -55,7 +55,8 @@
 
 {#if lobby.yours}
 	<div class="looking">
-		<h2>{lookingFor(lobby.yours)} · {waited(lobby.yours)}</h2>
+		<!-- The time stays with its dot, and the dot with the word before it, when the heading wraps. -->
+		<h2>{lookingFor(lobby.yours)}&nbsp;<span class="nowrap">· {waited(lobby.yours)}</span></h2>
 		<button onclick={() => lobby.cancel()}>Cancel</button>
 	</div>
 {:else}
@@ -79,6 +80,10 @@
 {/if}
 
 <style>
+	.nowrap {
+		white-space: nowrap;
+	}
+
 	/* Play online, with an account's choice of rated or casual, or a guest's line, beside it. */
 	.online {
 		display: flex;

@@ -29,9 +29,13 @@ export function outcome(result: GameResult, side: Side): string {
   return `${result.winner === side ? "Won" : "Lost"}${how(result)}`;
 }
 
-/** How a game ended, for a page that shows who won another way: "By 6.7%", "On time", "A tie". */
+/**
+ * How a game ended, for a page that shows who won another way: "By 6.7%", "Out of time", "A tie".
+ * Out of time rather than on time, which on its own reads as punctual.
+ */
 export function endedHow(result: GameResult): string {
   if (!result.winner) return ending(result, SIDE_NAME);
+  if (result.endedBy === "time") return "Out of time";
   const words = how(result).trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Won";
 }
