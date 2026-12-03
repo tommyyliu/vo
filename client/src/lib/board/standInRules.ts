@@ -5,7 +5,7 @@
 
 import type { Analysis, Rules, Step } from "./rules";
 
-const NO_ANALYSIS = {} as Analysis;
+const NO_ANALYSIS = { playable: true } as Analysis;
 
 export function standInRules(refusedX?: number): Pick<Rules, "version" | "analyze" | "play" | "unplay" | "fingerprint"> {
   return {

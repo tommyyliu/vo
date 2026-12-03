@@ -1,51 +1,76 @@
-// An analysis's moves, as a tree. The root is the board before any move; each node is a move and
-// the board it led to. A node's first child is the line it goes on with: from the root, that's the
+// An analysis's positions, as a tree. The root is the board it starts from; every other node holds
+// what was done to the board before it, and the board that made: a move played, stones set on it
+// by hand (a setup, as an SGF record can hold), or nothing, for a node that's only there for what's
+// said of it (a note). A node's first child is the line it goes on with: from the root, that's the
 // main line, and every other child starts a variation. The tree knows nothing of the rules: it's
-// given a way to play a move, and keeps whatever that returns.
+// given a way to take each step, and keeps whatever that returns.
 
-import type { Move } from "../board/rules";
+import type { Move, PlayedMove, Position, Step } from "../board/rules";
+import type { SetupEdit } from "../board/setup";
 
-export interface TreeNode<S> {
-  readonly parent: TreeNode<S> | null;
-  /** The move that led here: null at the root. */
-  readonly move: Move | null;
-  /** The board the move led to, as the rules made it. */
-  readonly state: S;
-  /** The moves tried from here, the line this one goes on with first. */
-  readonly children: TreeNode<S>[];
-  /** What was said about this position. */
-  comment: string;
+/** A board in the tree, with the move that led to it: null at the start, and after a setup. */
+export interface Spot {
+  readonly position: Position;
+  readonly last: Step | null;
 }
 
-export class MoveTree<S> {
-  readonly root: TreeNode<S>;
+/** What was done to the board before a node, to make the node's. */
+export type NodeAction =
+  | { readonly kind: "move"; readonly move: PlayedMove }
+  | { readonly kind: "setup"; readonly edit: SetupEdit }
+  | { readonly kind: "note" };
 
-  /** `advance` plays a move on a board, or answers null when the rules don't allow it there. */
+export type TreeNode = {
+  /** The board this node shows: the one before it, when it's a note. */
+  readonly state: Spot;
+  /** The ways on from here, the line this one goes on with first. */
+  readonly children: TreeNode[];
+  /** What was said about this position. */
+  comment: string;
+} & (
+  | { readonly parent: null; readonly action: null }
+  | { readonly parent: TreeNode; readonly action: NodeAction }
+);
+
+export class MoveTree {
+  readonly root: TreeNode;
+
+  /** `step` makes the board an action leads to, or answers null when the rules don't allow it. */
   constructor(
-    start: S,
-    private readonly advance: (state: S, move: Move) => S | null,
+    start: Spot,
+    private readonly step: (spot: Spot, action: NodeAction) => Spot | null,
   ) {
-    this.root = { parent: null, move: null, state: start, children: [], comment: "" };
+    this.root = { parent: null, action: null, state: start, children: [], comment: "" };
   }
 
   /**
-   * Plays `move` from `from`, and answers the node it leads to: the one already there if the move
-   * was tried before, so a line is never in the tree twice, or a new one, which starts a variation
-   * unless `from` had no move after it yet. Null when the rules don't allow the move. `made` is
-   * the board the move makes, when the caller has played it already, so it isn't played twice.
+   * Plays `move` from `from`, for whoever's turn it is there, and answers the node it leads to: the
+   * one already there if the move was tried before, so a line is never in the tree twice, or a new
+   * one, which starts a variation unless `from` had nothing after it yet. Null when the rules don't
+   * allow the move. `made` is the board the move makes, when the caller has played it already, so
+   * it isn't played twice.
    */
-  play(from: TreeNode<S>, move: Move, made?: S): TreeNode<S> | null {
-    const tried = from.children.find((child) => sameMove(child.move!, move));
+  play(from: TreeNode, move: Move, made?: Spot): TreeNode | null {
+    const tried = from.children.find(({ action }) => action?.kind === "move" && sameMove(action.move, move));
     if (tried) return tried;
-    const state = made ?? this.advance(from.state, move);
+    return this.append(from, { kind: "move", move: { ...move, color: from.state.position.toMove } }, made);
+  }
+
+  /**
+   * Adds a node for `action` after `from`, even when one for the same action is there already: a
+   * record can try the same move twice, with different things said after each. Null when the rules
+   * don't allow it. `made` is the board it makes, when the caller has it already.
+   */
+  append(from: TreeNode, action: NodeAction, made?: Spot): TreeNode | null {
+    const state = made ?? this.step(from.state, action);
     if (state === null) return null;
-    const node: TreeNode<S> = { parent: from, move, state, children: [], comment: "" };
+    const node: TreeNode = { parent: from, action, state, children: [], comment: "" };
     from.children.push(node);
     return node;
   }
 
   /** Takes `node` and everything after it out of the tree, and answers the node before it. */
-  remove(node: TreeNode<S>): TreeNode<S> {
+  remove(node: TreeNode): TreeNode {
     const parent = node.parent;
     if (!parent) throw new Error("the start of the board can't be taken out");
     parent.children.splice(parent.children.indexOf(node), 1);
@@ -59,28 +84,30 @@ export function sameMove(a: Move, b: Move): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
-/** How many moves it took to reach `node`: 0 at the root. */
-export function moveNumber(node: TreeNode<unknown>): number {
+/** How many moves it took to reach `node`, its own included: setups and notes aren't counted. 0 at the root. */
+export function moveNumber(node: TreeNode): number {
   let number = 0;
-  for (let at = node.parent; at; at = at.parent) number++;
+  for (let at: TreeNode | null = node; at; at = at.parent) {
+    if (at.action?.kind === "move") number++;
+  }
   return number;
 }
 
 /** The last node of the line `node` is on, going on from it. */
-export function endOfLine<S>(node: TreeNode<S>): TreeNode<S> {
+export function endOfLine(node: TreeNode): TreeNode {
   let at = node;
   while (at.children[0]) at = at.children[0];
   return at;
 }
 
 /** The variation beside `node`, `step` places along among the moves tried from its parent; null past either end. */
-export function sibling<S>(node: TreeNode<S>, step: number): TreeNode<S> | null {
+export function sibling(node: TreeNode, step: number): TreeNode | null {
   const siblings = node.parent?.children ?? [node];
   return siblings[siblings.indexOf(node) + step] ?? null;
 }
 
 /** Whether `node` is on the main line: the root's line. */
-export function onMainLine(node: TreeNode<unknown>): boolean {
+export function onMainLine(node: TreeNode): boolean {
   for (let at = node; at.parent; at = at.parent) {
     if (at.parent.children[0] !== at) return false;
   }
@@ -88,16 +115,18 @@ export function onMainLine(node: TreeNode<unknown>): boolean {
 }
 
 /** `root` and every node after it, each before the moves tried from it. */
-export function* everyNode<S>(root: TreeNode<S>): Generator<TreeNode<S>> {
+export function* everyNode(root: TreeNode): Generator<TreeNode> {
   yield root;
   for (const child of root.children) yield* everyNode(child);
 }
 
-/** A node placed for drawing the tree: its column is its move number, its row its variation's. */
-export interface Placed<S> {
-  readonly node: TreeNode<S>;
+/** A node placed for drawing the tree: its column is its depth, its row its variation's. */
+export interface Placed {
+  readonly node: TreeNode;
   readonly column: number;
   readonly row: number;
+  /** How many moves it took to reach the node, as `moveNumber` says. */
+  readonly moveNumber: number;
 }
 
 /**
@@ -106,21 +135,23 @@ export interface Placed<S> {
  * each on the next row free. So the link from a line down to a variation passes only the rows of
  * variations further along, and never crosses another line.
  */
-export function layout<S>(root: TreeNode<S>): { placed: Placed<S>[]; rows: number; columns: number } {
-  const placed: Placed<S>[] = [];
+export function layout(root: TreeNode): { placed: Placed[]; rows: number; columns: number } {
+  const placed: Placed[] = [];
   let rows = 0;
-  const placeLine = (start: TreeNode<S>, column: number): void => {
+  const placeLine = (start: TreeNode, column: number, movesBefore: number): void => {
     const row = rows++;
-    const line: Placed<S>[] = [];
-    for (let node: TreeNode<S> | undefined = start, at = column; node; node = node.children[0], at++) {
-      line.push({ node, column: at, row });
+    const line: Placed[] = [];
+    let moves = movesBefore;
+    for (let node: TreeNode | undefined = start, at = column; node; node = node.children[0], at++) {
+      if (node.action?.kind === "move") moves++;
+      line.push({ node, column: at, row, moveNumber: moves });
     }
     placed.push(...line);
-    for (const { node, column: at } of line.reverse()) {
-      for (const variation of node.children.slice(1)) placeLine(variation, at + 1);
+    for (const { node, column: at, moveNumber } of line.reverse()) {
+      for (const variation of node.children.slice(1)) placeLine(variation, at + 1, moveNumber);
     }
   };
-  placeLine(root, 0);
+  placeLine(root, 0, 0);
   const columns = 1 + Math.max(...placed.map((p) => p.column));
   return { placed, rows, columns };
 }

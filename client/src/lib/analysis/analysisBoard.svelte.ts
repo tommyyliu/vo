@@ -10,17 +10,10 @@
 
 import { SvelteSet } from "svelte/reactivity";
 import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, type Rules, type Step } from "../board/rules";
+import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
-import { readRecord, replay, resultForRecord, writeRecord, type GameInfo } from "./sgf";
-import { MoveTree, endOfLine, everyNode, sibling, type TreeNode } from "./tree";
-
-/** A position in the tree: one a move led to, with that move, or the start, with none. */
-export interface Spot {
-  readonly position: Position;
-  readonly last: Step | null;
-}
-
-export type Node = TreeNode<Spot>;
+import { readRecord, replay, resultForRecord, SgfError, writeRecord, type GameInfo } from "./sgf";
+import { MoveTree, endOfLine, everyNode, sibling, type NodeAction, type Spot, type TreeNode } from "./tree";
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
 export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
@@ -33,27 +26,27 @@ export type Origin =
 
 export class AnalysisBoard {
   readonly origin: Origin;
-  readonly tree: MoveTree<Spot>;
+  readonly tree: MoveTree;
   /** The node whose board is shown. */
-  current: Node;
+  current: TreeNode;
   /** Changes whenever a move goes into the tree or is taken out: the tree itself isn't watched. */
   shape = $state(0);
   /** The positions something is said about, for the tree to mark. */
-  readonly commented = new SvelteSet<Node>();
+  readonly commented = new SvelteSet<TreeNode>();
   /** Whether moves or comments were added or taken out since it was opened. */
   changed = false;
   /** The game's own moves, which can't be taken out of its review: the start, for any other. */
-  readonly #played: ReadonlySet<Node>;
+  readonly #played: ReadonlySet<TreeNode>;
   readonly #rules: AnalysisRules;
 
   /** An empty board this many stones across, with this radius and komi. */
   static empty(rules: AnalysisRules, radius: number, komi: number): AnalysisBoard {
-    return new AnalysisBoard(rules, radius, komi, { kind: "empty" }, []);
+    return new AnalysisBoard(rules, emptyPosition(radius, komi), { kind: "empty" }, []);
   }
 
   /** A finished game, its moves the main line, shown at its last move. Throws if the rules here won't replay it. */
   static ofGame(rules: AnalysisRules, id: string, record: GameRecord): AnalysisBoard {
-    return new AnalysisBoard(rules, record.radius, record.komi, { kind: "game", id, record }, record.moves);
+    return new AnalysisBoard(rules, emptyPosition(record.radius, record.komi), { kind: "game", id, record }, record.moves);
   }
 
   /**
@@ -62,21 +55,18 @@ export class AnalysisBoard {
    */
   static ofFile(rules: AnalysisRules, name: string, text: string): { board: AnalysisBoard; problems: string[] } {
     const record = readRecord(text);
-    const board = new AnalysisBoard(rules, record.radius, record.komi, { kind: "file", name, info: record.info }, []);
-    const problems = [...record.skipped, ...replay(board.tree, record, (spot) => spot.position.toMove)];
+    if (!rules.analyze(record.position).playable) throw new SgfError("Its starting position isn't playable");
+    const board = new AnalysisBoard(rules, record.position, { kind: "file", name, info: record.info }, []);
+    const problems = replay(board.tree, record);
     for (const node of everyNode(board.tree.root)) if (node.comment.trim()) board.commented.add(node);
     board.current = endOfLine(board.tree.root);
-    board.shape++;
     return { board, problems };
   }
 
-  private constructor(rules: AnalysisRules, radius: number, komi: number, origin: Origin, mainLine: readonly Move[]) {
+  private constructor(rules: AnalysisRules, position: Position, origin: Origin, mainLine: readonly Move[]) {
     this.origin = origin;
     this.#rules = rules;
-    this.tree = new MoveTree<Spot>({ position: emptyPosition(radius, komi), last: null }, (spot, move) => {
-      const step = rules.play(spot.position, move);
-      return isStep(step) ? spotAfter(step) : null;
-    });
+    this.tree = new MoveTree({ position, last: null }, stepWith(rules));
     let node = this.tree.root;
     const along = new Set([node]);
     for (const move of mainLine) {
@@ -101,7 +91,7 @@ export class AnalysisBoard {
   }
 
   /** A node's position, analysed, as a page draws it. */
-  boardAt(node: Node): Board {
+  boardAt(node: TreeNode): Board {
     return boardOf(this.#rules, node.state.position, node.state.last);
   }
 
@@ -111,7 +101,7 @@ export class AnalysisBoard {
   }
 
   /** Shows a node's board, if there is such a node. */
-  show(node: Node | null | undefined): void {
+  show(node: TreeNode | null | undefined): void {
     if (node) this.current = node;
   }
 
@@ -153,6 +143,7 @@ export class AnalysisBoard {
   /** Takes the move shown, and everything after it, out of the tree, and shows the move before it. */
   takeOut(): void {
     if (!this.canTakeOut) return;
+    for (const node of everyNode(this.current)) this.commented.delete(node);
     this.current = this.tree.remove(this.current);
     this.#changed();
   }
@@ -170,7 +161,6 @@ export class AnalysisBoard {
 
   /** The whole tree as an SGF file: its name, and what it says, players and result included. */
   sgf(): { name: string; text: string } {
-    const { radius, komi } = this.tree.root.state.position;
     const origin = this.origin;
     const info: GameInfo =
       origin.kind === "game"
@@ -179,13 +169,37 @@ export class AnalysisBoard {
           ? origin.info
           : {};
     const name = origin.kind === "game" ? `vo-game-${origin.id}.sgf` : origin.kind === "file" ? origin.name : "vo-analysis.sgf";
-    return { name, text: writeRecord(this.tree.root, { radius, komi }, info, this.#rules.version) };
+    return { name, text: writeRecord(this.tree.root, info, this.#rules.version) };
   }
 
   #changed(): void {
     this.changed = true;
     this.shape++;
   }
+}
+
+/**
+ * How an analysis's tree takes each step, by `rules`: the spot an action leads to, or null when the
+ * rules don't allow it. That's a move that isn't its side's turn or can't be played there, or a
+ * setup that leaves a board they can't play on. A note leaves the board as it was.
+ */
+export function stepWith(rules: AnalysisRules): (spot: Spot, action: NodeAction) => Spot | null {
+  return (spot, action) => {
+    switch (action.kind) {
+      case "move": {
+        const { color, ...move } = action.move;
+        if (color !== spot.position.toMove) return null;
+        const step = rules.play(spot.position, move);
+        return isStep(step) ? spotAfter(step) : null;
+      }
+      case "setup": {
+        const position = applySetup(spot.position, action.edit);
+        return rules.analyze(position).playable ? { position, last: null } : null;
+      }
+      case "note":
+        return spot;
+    }
+  };
 }
 
 /** The spot a move led to. */
