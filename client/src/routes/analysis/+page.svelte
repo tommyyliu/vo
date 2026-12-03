@@ -16,7 +16,7 @@
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import type { Point, Rules } from '#lib/board/rules.ts';
-	import { systemLook } from '#lib/board/systemLook.svelte.ts';
+	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
 	import type { GameRecord } from '#lib/live/wire.ts';
@@ -35,7 +35,7 @@
 	let opening = $state('');
 	let filePicker = $state<HTMLInputElement>();
 	let notice = $state.raw<{ text: string } | null>(null);
-	const look = systemLook();
+	const look = siteLook();
 
 	const current = $derived(board?.current ?? null);
 	const model = $derived(board && current && boardModel(board.boardAt(current)));

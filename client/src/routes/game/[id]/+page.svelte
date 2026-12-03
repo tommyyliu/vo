@@ -13,7 +13,7 @@
 	import { loadRules } from '#lib/board/load.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import { shareToWin, type Color, type Point } from '#lib/board/rules.ts';
-	import { systemLook } from '#lib/board/systemLook.svelte.ts';
+	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import GameChat from '#lib/live/GameChat.svelte';
 	import GameNews from '#lib/live/GameNews.svelte';
 	import { chime, primeChime } from '#lib/live/chime.ts';
@@ -31,7 +31,7 @@
 	let aiming = $state.raw<Aiming | null>(null);
 	/** This page's own clock, ticking while the game goes on. */
 	let now = $state(performance.now());
-	const look = systemLook();
+	const look = siteLook();
 
 	const stopped = $derived(failed ?? game?.stopped ?? null);
 	const model = $derived(game?.board ? boardModel(game.board) : null);

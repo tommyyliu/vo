@@ -3,6 +3,14 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<script>
+			// Light or dark as this browser's viewer chose it, before anything is drawn, so a dark page
+			// doesn't flash light. The choice and its key are lib/scheme.svelte.ts's.
+			try {
+				const chosen = localStorage.getItem('vo.scheme');
+				if (chosen === 'light' || chosen === 'dark') document.documentElement.style.colorScheme = chosen;
+			} catch {}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>

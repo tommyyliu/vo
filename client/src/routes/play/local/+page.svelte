@@ -11,7 +11,7 @@
 	import { komiForSize, loadRules, radiusForSize } from '#lib/board/load.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import { shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
-	import { systemLook } from '#lib/board/systemLook.svelte.ts';
+	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import { LocalGame } from '#lib/local/localGame.svelte.ts';
 	import Seat from '#lib/Seat.svelte';
 	import Table from '#lib/Table.svelte';
@@ -26,7 +26,7 @@
 	let size = $state(9);
 	let notice = $state.raw<{ text: string } | null>(null);
 	let failed = $state('');
-	const look = systemLook();
+	const look = siteLook();
 
 	const model = $derived(game && boardModel(game.board));
 	const scene = $derived(model && boardScene(model));

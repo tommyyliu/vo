@@ -1,5 +1,5 @@
 /* The site's look: its colours and type, the parts every page is built from, and the few layouts
-   pages share. Light or dark follows the system. */
+   pages share. Light or dark follows the system, unless the viewer chose (lib/scheme.svelte.ts). */
 
 :root {
 	color-scheme: light dark;

@@ -157,15 +157,3 @@ export const LOOKS: readonly Look[] = [slate, wood, sumi, riso, night, phosphor]
 export function defaultLook(dark: boolean): Look {
   return dark ? night : slate;
 }
-
-/**
- * Calls `set` with the default look for the system's light or dark setting, now and whenever the
- * setting changes. Returns a function that stops following it.
- */
-export function followSystemLook(set: (look: Look) => void): () => void {
-  const dark = matchMedia("(prefers-color-scheme: dark)");
-  const follow = () => set(defaultLook(dark.matches));
-  follow();
-  dark.addEventListener("change", follow);
-  return () => dark.removeEventListener("change", follow);
-}

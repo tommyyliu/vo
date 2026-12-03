@@ -6,8 +6,10 @@
 	import '../app.css';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import SchemeToggle from '#lib/SchemeToggle.svelte';
 	import Name from '#lib/live/Name.svelte';
 	import { logOut, me, whoAmI } from '#lib/live/me.svelte.ts';
+	import { scheme } from '#lib/scheme.svelte.ts';
 	import { signInLink } from '#lib/live/signingIn.ts';
 
 	let { children } = $props();
@@ -27,6 +29,8 @@
 
 	// Asked once for the whole site, so pages find `me` ready, or about to be.
 	onMount(whoAmI);
+	// The system's light or dark, followed for the whole site, for as long as it's open.
+	onMount(() => scheme.follow());
 
 	async function leave(): Promise<void> {
 		error = '';
@@ -57,6 +61,7 @@
 			{/if}
 			{#if error}<span role="alert">{error}</span>{/if}
 		</nav>
+		<SchemeToggle />
 	</header>
 
 	<main>

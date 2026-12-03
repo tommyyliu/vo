@@ -6,7 +6,7 @@
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
 	import { loadRules } from '#lib/board/load.ts';
 	import { glanceScene } from '#lib/board/model.ts';
-	import { systemLook } from '#lib/board/systemLook.svelte.ts';
+	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { WatchList } from '#lib/live/watchList.svelte.ts';
 	import { ending, rating } from '#lib/words.ts';
@@ -15,7 +15,7 @@
 	const GLANCE_PX = 112;
 
 	const list = new WatchList();
-	const look = systemLook();
+	const look = siteLook();
 
 	onMount(() => {
 		const stopRefreshing = list.start();
