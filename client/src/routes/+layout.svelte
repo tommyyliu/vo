@@ -5,6 +5,7 @@
 	import '@fontsource-variable/space-grotesk';
 	import '../app.css';
 	import { page } from '$app/state';
+	import type { RouteId } from '$app/types';
 	import { onMount } from 'svelte';
 	import SchemeToggle from '#lib/SchemeToggle.svelte';
 	import Name from '#lib/live/Name.svelte';
@@ -16,16 +17,21 @@
 
 	let error = $state('');
 
-	/** The site's pages, each with whether an address belongs to it. Play's own are under /play/, with the slash: /player is a profile's. */
-	const PAGES = [
-		{ href: '/', label: 'Play', owns: (path: string) => path === '/' || path.startsWith('/play/') },
-		{ href: '/watch', label: 'Watch', owns: (path: string) => path === '/watch' },
-		{ href: '/ladder', label: 'Ladder', owns: (path: string) => path === '/ladder' },
-		{ href: '/analysis', label: 'Analysis', owns: (path: string) => path === '/analysis' }
+	/**
+	 * The site's pages, each with the routes it counts as its own, by SvelteKit's route ids, so a route
+	 * belongs to a page by name, never by how its address happens to start. A route that's none of
+	 * theirs, such as a profile, lights none of them.
+	 */
+	const PAGES: readonly { href: string; label: string; routes: readonly RouteId[] }[] = [
+		{ href: '/', label: 'Play', routes: ['/', '/play/local'] },
+		{ href: '/watch', label: 'Watch', routes: ['/watch'] },
+		{ href: '/ladder', label: 'Ladder', routes: ['/ladder'] },
+		{ href: '/analysis', label: 'Analysis', routes: ['/analysis'] }
 	];
 
-	/** Whether the page is a game, online or at one screen, whose board takes all the room the screen has, so the site widens for it. */
-	const wide = $derived(page.url.pathname.startsWith('/game/') || page.url.pathname === '/play/local');
+	/** The games, online or at one screen, whose board takes all the room the screen has, so the site widens for them. */
+	const WIDE: readonly RouteId[] = ['/game/[id]', '/play/local'];
+	const wide = $derived(page.route.id !== null && WIDE.includes(page.route.id));
 
 	// Asked once for the whole site, so pages find `me` ready, or about to be.
 	onMount(whoAmI);
@@ -46,8 +52,8 @@
 	<header>
 		<a href="/" class="home">Vo</a>
 		<nav aria-label="Pages" class="pages">
-			{#each PAGES as { href, label, owns } (href)}
-				<a {href} aria-current={owns(page.url.pathname) ? 'page' : undefined}>{label}</a>
+			{#each PAGES as { href, label, routes } (href)}
+				<a {href} aria-current={page.route.id !== null && routes.includes(page.route.id) ? 'page' : undefined}>{label}</a>
 			{/each}
 		</nav>
 		<nav aria-label="Account" class="account">
