@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { SITE, api, check, clickBoard, done, guestGame, newPage, refusal, sizeSlider } from "./lib.mjs";
 
 /** The move a page's analysis board shows, as its panel says it: "Move 3: Black played", or "The start". */
-const showing = async (page) => (await page.locator(".panel strong").innerText()).replace(/\.$/, "");
+const showing = async (page) => (await page.locator("main .panel strong").innerText()).replace(/\.$/, "");
 const dots = (page) => page.locator(".tree .move").count();
 /** Plays a stone at a point of the board, given as a share of its width and height, and waits for it. */
 async function place(page, x, y) {
@@ -78,7 +78,7 @@ async function place(page, x, y) {
     (await showing(fresh)) === "Move 41: Black passed" && (await fresh.getByRole("status").count()) === 0,
     "a game vgo's self-play recorded opens whole, by Vo's rules",
   );
-  check((await fresh.locator(".panel p").first().innerText()) === "Black won by 6.7%. From vgo-self-play.sgf.", "with how it ended, in words");
+  check((await fresh.locator("main .panel p").first().innerText()) === "Black won by 6.7%. From vgo-self-play.sgf.", "with how it ended, in words");
 
   const dropped = await fresh.evaluateHandle(({ name, text }) => {
     const transfer = new DataTransfer();
@@ -159,7 +159,7 @@ async function download(page) {
   await page.locator("textarea").fill("Opening notes.");
   await sizeSlider(page).fill("19");
   await page.waitForURL(/size=19$/);
-  const komi = (await page.locator(".panel").innerText()).includes("+ 2% komi");
+  const komi = (await page.locator("main .panel").innerText()).includes("+ 2% komi");
   check(komi, "an empty board can change size, which the address keeps");
   check((await page.locator("textarea").inputValue()) === "Opening notes.", "changing size keeps the opening comment");
   await place(page, 0.5, 0.5);
@@ -193,7 +193,7 @@ async function download(page) {
   check((await showing(black)) === "Move 3: Black played, a variation", "a move off the game is a variation");
   check(!(await black.getByRole("button", { name: "Take out this move" }).isDisabled()), "which can be taken out");
   const review = await download(black);
-  const players = await black.locator(".panel p").first().innerText();
+  const players = await black.locator("main .panel p").first().innerText();
   const blackName = players.split(" (Black)")[0];
   check(
     review.name === `vo-game-${game}.sgf` && review.text.includes(`PB[${blackName}]`) && /RE\[([BW]\+[\d.]+|0)\]/.test(review.text),
