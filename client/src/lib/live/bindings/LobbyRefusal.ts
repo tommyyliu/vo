@@ -3,4 +3,4 @@
 /**
  * Why the lobby didn't do what the Play page asked.
  */
-export type LobbyRefusal = "notSignedIn" | "badSize" | "ratedNeedsAccount" | "gone" | "notSaved";
+export type LobbyRefusal = "notSignedIn" | "badSize" | "ratedNeedsAccount" | "gone" | "noLongerWaiting" | "notSaved";

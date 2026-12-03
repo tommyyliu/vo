@@ -1,20 +1,16 @@
 <script lang="ts">
 	// Watch: the games being played now, and the games finished lately, each as its board, large
 	// enough to read, with its players and how far in it is or how it ended. The side to play is
-	// outlined, and a winner stands out, the other player quiet. A live board opens the game to
-	// watch; a finished one, its review. Each list shows a few, and Show more brings the next few,
-	// when there are more. What the list holds and when it's asked for again is WatchList's
+	// outlined, and a winner stands out, the other player quiet (GameCard). A live board opens the
+	// game to watch; a finished one, its review. Each list shows a few, and Show more brings the next
+	// few, when there are more. What the list holds and when it's asked for again is WatchList's
 	// (#lib/live/watchList.svelte.ts); this page draws it.
 	import { onMount } from 'svelte';
-	import BoardGlance from '#lib/board/BoardGlance.svelte';
 	import { loadRules } from '#lib/board/load.ts';
 	import { glanceScene } from '#lib/board/model.ts';
-	import { siteLook } from '#lib/board/siteLook.svelte.ts';
-	import Name from '#lib/live/Name.svelte';
-	import Stone from '#lib/Stone.svelte';
-	import { WatchList, type ListedGame } from '#lib/live/watchList.svelte.ts';
-	import type { Side } from '#lib/live/wire.ts';
-	import { endedHow, rating } from '#lib/words.ts';
+	import GameCard from '#lib/live/GameCard.svelte';
+	import { WatchList } from '#lib/live/watchList.svelte.ts';
+	import { endedHow } from '#lib/words.ts';
 
 	/** How many of a list show at first, and how many more each Show more brings. */
 	const FEW = 6;
@@ -22,23 +18,7 @@
 	const LIVE_PX = 320;
 	const FINISHED_PX = 200;
 
-	/** A game as a card shows it. */
-	interface Card {
-		game: ListedGame;
-		/** Where its board goes, and what that's called: "Watch" or "Review". */
-		href: string;
-		opens: string;
-		px: number;
-		/** How far in it is, or how it ended. */
-		line: string;
-		/** The side to play, in a live game. */
-		toPlay?: Side;
-		/** The winner, in a finished game. */
-		winner?: Side | null;
-	}
-
 	const list = new WatchList();
-	const look = siteLook();
 	let liveShown = $state(FEW);
 	let finishedShown = $state(FEW);
 
@@ -63,32 +43,6 @@
 	<title>Watch · Vo</title>
 </svelte:head>
 
-<!-- A game: its board, which opens it, then each player, and a line on how far it's come. -->
-{#snippet card({ game, href, opens, px, line, toPlay, winner }: Card)}
-	{@const scene = list.board(game.id)}
-	<li>
-		<a class="board" {href} aria-label="{opens} {game.black.name} and {game.white.name}">
-			{#if scene}
-				<BoardGlance {scene} look={look.current} {px} />
-			{:else}
-				<div class="no-board"></div>
-			{/if}
-		</a>
-		{#each ['B', 'W'] as const as side (side)}
-			{@const player = side === 'B' ? game.black : game.white}
-			{@const sideRating = game.ratings && (side === 'B' ? game.ratings.black : game.ratings.white)}
-			<p class="player" class:lost={winner && winner !== side}>
-				<Stone {side} toPlay={toPlay === side} />
-				<Name {player} link />
-				{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
-				{#if toPlay === side}<span class="visually-hidden">to play</span>{/if}
-				{#if winner === side}<span class="visually-hidden">won</span>{/if}
-			</p>
-		{/each}
-		<p class="quiet line">{line}</p>
-	</li>
-{/snippet}
-
 <h1>Watch</h1>
 {#if list.failed}<p role="alert">{list.failed}</p>{/if}
 {#if list.watching}
@@ -99,14 +53,15 @@
 			<ul class="games live">
 				{#each live.slice(0, liveShown) as game (game.id)}
 					{@const howFar = game.played === 0 ? 'No moves yet' : `Move ${game.played}`}
-					{@render card({
-						game,
-						href: `/game/${game.id}`,
-						opens: 'Watch',
-						px: LIVE_PX,
-						line: `Size ${game.size} · ${howFar}`,
-						toPlay: game.position.toMove
-					})}
+					<GameCard
+						{game}
+						scene={list.board(game.id)}
+						href="/game/{game.id}"
+						opens="Watch"
+						px={LIVE_PX}
+						line="Size {game.size} · {howFar}"
+						toPlay={game.position.toMove}
+					/>
 				{/each}
 			</ul>
 			{#if live.length > liveShown}
@@ -125,14 +80,15 @@
 		{#if finished.length}
 			<ul class="games finished">
 				{#each finished.slice(0, finishedShown) as game (game.id)}
-					{@render card({
-						game,
-						href: `/analysis?game=${game.id}`,
-						opens: 'Review',
-						px: FINISHED_PX,
-						line: `Size ${game.size} · ${endedHow(game.result)}`,
-						winner: game.result.winner
-					})}
+					<GameCard
+						{game}
+						scene={list.board(game.id)}
+						href="/analysis?game={game.id}"
+						opens="Review"
+						px={FINISHED_PX}
+						line="Size {game.size} · {endedHow(game.result)}"
+						winner={game.result.winner}
+					/>
 				{/each}
 			</ul>
 			{#if finished.length > finishedShown}
@@ -202,80 +158,6 @@
 		.finished {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
-	}
-
-	li {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		min-width: 0;
-	}
-
-	.board {
-		display: block;
-		margin-bottom: var(--space-2);
-		border-radius: 0.375rem;
-	}
-
-	.board :global(svg),
-	.no-board {
-		width: 100%;
-		height: auto;
-		aspect-ratio: 1;
-	}
-
-	.no-board {
-		border-radius: 0.375rem;
-		background: var(--panel);
-	}
-
-	/* A player: their stone, name, and rating if the game is rated. A long name is cut short, never
-	   its guest tag or rating. */
-	.player {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		font-size: 1.0625rem;
-		font-weight: 600;
-		white-space: nowrap;
-	}
-
-	.player > :global(*) {
-		flex: none;
-	}
-
-	.player > :global(a) {
-		flex: 0 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.player > :global(.tag) {
-		margin-left: 0;
-	}
-
-	/* The loser of a finished game, quiet, so the winner stands out. */
-	.player.lost {
-		color: var(--ink-quiet);
-		font-weight: 400;
-	}
-
-	.player .quiet {
-		font-weight: 400;
-	}
-
-	.player :global(a) {
-		text-decoration: none;
-	}
-
-	.player :global(a:hover) {
-		text-decoration: underline;
-	}
-
-	.line {
-		margin-top: var(--space-1);
-		font-size: 0.9375rem;
 	}
 
 	/* Nothing live: says so, and offers a game. */

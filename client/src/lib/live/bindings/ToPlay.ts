@@ -2,8 +2,9 @@
 import type { LobbyRefusal } from "./LobbyRefusal";
 import type { PlayerName } from "./PlayerName";
 import type { Searching } from "./Searching";
+import type { Waiter } from "./Waiter";
 
 /**
  * To the Play page, over `/ws/lobby`.
  */
-export type ToPlay = { "type": "hello", player: PlayerName | null, started: Array<number>, calledOff: Array<number>, } | { "type": "lobby", yours: Searching | null, } | { "type": "refused", reason: LobbyRefusal, };
+export type ToPlay = { "type": "hello", player: PlayerName | null, started: Array<number>, calledOff: Array<number>, } | { "type": "lobby", yours: Searching | null, waiting: Array<Waiter>, } | { "type": "refused", reason: LobbyRefusal, };

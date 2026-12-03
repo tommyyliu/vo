@@ -1,10 +1,14 @@
 // Matchmaking, where a search lives only as long as its Play page: Play online pairs people whose
-// searches fit (one size), one of them drawn to move first; leaving or reloading ends a search at
-// once; people pressing together meet; your own tabs never pair; and a
-// paired tab whose news is slow is sent its game when it next asks. Nobody sees anyone else's search, so a search that should have gone is
-// checked by someone else searching the same and being left to wait.
+// searches fit (one size), one of them drawn to move first; everyone sees who's waiting, and can
+// take their game; leaving or reloading ends a search at once; people pressing together meet; your
+// own tabs never pair; and a paired tab whose news is slow is sent its game when it next asks. A
+// search that should have gone is checked by someone else searching the same and being left to
+// wait.
 
-import { check, done, lookFor, pathOf, person, play, sizeSlider, stillLooking, text, yourMenu } from "./lib.mjs";
+import { check, done, lookFor, nameOf, pathOf, person, play, sizeSlider, stillLooking, text, yourMenu } from "./lib.mjs";
+
+/** A page's list of who's waiting. */
+const waitingList = (page) => page.getByRole("region", { name: /^Waiting now/ });
 
 /** Waits for a page to be in a game, and answers whether it's that page's move there. */
 async function toMove(page) {
@@ -16,7 +20,7 @@ async function toMove(page) {
 {
   const ann = await person("ann"), ben = await person("ben");
   await lookFor(ann, 9);
-  check(/Waiting \d/.test(await text(ann)), "the first to press waits");
+  check(/Looking for a size 9 game · \d:\d\d/.test(await text(ann)), "the first to press waits");
   check(await sizeSlider(ann).isDisabled(), "while she waits, the size she's looking for can't be changed");
   await play(ben, 9);
   await ben.waitForURL(/\/game\/\d+$/);
@@ -24,6 +28,25 @@ async function toMove(page) {
   check(true, "the second to press is paired with her, and her page follows");
   const turns = [await toMove(ann), await toMove(ben)];
   check(turns.filter(Boolean).length === 1, "one of them has the first move, the other waits");
+}
+
+// ---- Who's waiting: everyone sees each search, and can take its game ----
+{
+  const mo = await person("mo"), nat = await person("nat");
+  await lookFor(mo, 13);
+  const mosName = await nameOf(mo);
+  const row = waitingList(nat).getByRole("listitem").filter({ hasText: mosName });
+  await row.waitFor();
+  check((await row.innerText()).includes("Size 13 · Casual"), "someone else's search is listed, with its size");
+  const mine = waitingList(mo).getByRole("listitem");
+  check(
+    (await mine.filter({ hasText: mosName }).count()) === 0 && (await mine.first().innerText()).startsWith("You"),
+    "your own heads your list, as You",
+  );
+  await row.getByRole("button", { name: `Play ${mosName}` }).click();
+  await nat.waitForURL(/\/game\/\d+$/);
+  await mo.waitForURL(nat.url(), { timeout: 5000 });
+  check(true, "Play takes their game, though nobody had pressed Play online");
 }
 
 // ---- Sizes, and Cancel ----

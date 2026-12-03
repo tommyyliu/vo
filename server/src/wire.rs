@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::games::{GameResult, Move, Side};
-use crate::ratings::GameRatings;
+use crate::ratings::{Estimate, GameRatings};
 
 /// A player as others see them: their name, and whether they're a guest, so a page can mark it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -252,6 +252,12 @@ pub enum FromPlay {
     /// `rated` asks for a rated game, or a casual one: between two accounts, a search meets only
     /// one that asked the same. A guest's games are never rated, so theirs meets either.
     Search { size: i32, rated: bool },
+    /// Take the game someone is waiting for, from the list of who's waiting: their size, rated
+    /// or casual as they asked, replacing any search this tab had.
+    Take {
+        #[ts(type = "number")]
+        id: u64,
+    },
     /// Stop this tab's search.
     Cancel,
 }
@@ -272,9 +278,12 @@ pub enum ToPlay {
         #[ts(type = "Array<number>")]
         called_off: Vec<i64>,
     },
-    /// This tab's search, if it has one: sent when the tab arrives, and whenever its search
-    /// starts or stops. Nobody else's searches are ever sent.
-    Lobby { yours: Option<Searching> },
+    /// This tab's search, if it has one, and everyone else's, for the page to list: sent when the
+    /// tab arrives, and whenever any search starts or stops.
+    Lobby {
+        yours: Option<Searching>,
+        waiting: Vec<Waiter>,
+    },
     /// What the page asked for couldn't be done.
     Refused { reason: LobbyRefusal },
 }
@@ -287,6 +296,21 @@ pub struct Searching {
     pub rated: bool,
     /// Seconds waited so far.
     pub waited: f64,
+}
+
+/// Someone else's search, as a Play page lists it. A player's own searches, in their other tabs,
+/// aren't listed to them: they can't take their own game.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct Waiter {
+    /// Which search it is, to take it.
+    #[ts(type = "number")]
+    pub id: u64,
+    pub player: PlayerName,
+    pub size: i32,
+    pub rated: bool,
+    /// An account's rating at the search's size, if it's one of the ladder's.
+    pub rating: Option<Estimate>,
 }
 
 /// Why the lobby didn't do what the Play page asked.
@@ -302,6 +326,8 @@ pub enum LobbyRefusal {
     RatedNeedsAccount,
     /// The page had already left the lobby, and whatever it asked went with it.
     Gone,
+    /// The search the page asked to take had ended, or someone else had taken it.
+    NoLongerWaiting,
     /// The server couldn't save the game.
     NotSaved,
 }

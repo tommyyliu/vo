@@ -1,8 +1,9 @@
 // The Play page's lobby: its socket, and what comes over it. Play online is automatch: the page asks
-// for a size and a side, and the server pairs it with a search that fits, or it waits. You wait on this
+// for a size, rated or casual, and the server pairs it with a search that fits, or it waits. Or the
+// page takes the game someone else is waiting for, from the list of who's waiting. You wait on this
 // page: a search lives only as long as the page's socket, so leaving or reloading ends it (see
-// server/src/lobby.rs). The socket brings this page's own search as it starts and stops, and the news
-// when its game begins. If that news is lost with a dropped connection, the server tells the page
+// server/src/lobby.rs). The socket brings this page's own search and everyone else's as they start
+// and stop, and the news when its game begins. If that news is lost with a dropped connection, the server tells the page
 // again when it reconnects, by the page's own id.
 //
 // Kept apart from PlayOnline.svelte, which only shows it, so it can be tested without a page: the
@@ -10,10 +11,11 @@
 
 import { ensurePlayer } from "./me.svelte";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
-import type { FromPlay, LobbyRefusal, Notice, Searching, ToPlay } from "./wire";
+import type { FromPlay, LobbyRefusal, Notice, Searching, ToPlay, Waiter } from "./wire";
 
 type Hello = Extract<ToPlay, { type: "hello" }>;
-type Join = Extract<FromPlay, { type: "search" }>;
+/** What's sent once the socket speaks for a player: a search, or taking someone's game. */
+type Join = Extract<FromPlay, { type: "search" | "take" }>;
 
 interface JoinAttempt {
   request: Join;
@@ -35,9 +37,10 @@ export interface PlayLobbyOptions {
 /** Why the lobby didn't do what this page asked, in words. */
 export const REFUSED: Record<LobbyRefusal, string> = {
   notSignedIn: "You weren't signed in, so nothing was searched for. Reload and try again.",
-  badSize: "A board is 9, 13 or 19 stones across.",
+  badSize: "A board is 9 to 19 stones across.",
   ratedNeedsAccount: "Rated games are for players with an account. Log in or sign up first.",
   gone: "The connection to the server was lost. Try again.",
+  noLongerWaiting: "They aren't waiting any more.",
   notSaved: "The server couldn't start the game. Try again.",
 };
 
@@ -49,6 +52,8 @@ const SESSION_MISSING = "Couldn't sign in to online play. Check that cookies are
 export class PlayLobby {
   /** This tab's search, if it has one. */
   yours = $state.raw<Searching | null>(null);
+  /** Everyone else's searches, oldest first. */
+  waiting = $state.raw<Waiter[]>([]);
   /** When the page last heard of its search, by its own clock: the wait counts on from there. */
   arrived = $state(Date.now());
   connected = $state(true);
@@ -133,6 +138,11 @@ export class PlayLobby {
     return this.#join({ type: "search", size, rated });
   }
 
+  /** Takes the game someone is waiting for, at their size, rated or casual as they asked. */
+  take(waiter: number): Promise<void> {
+    return this.#join({ type: "take", id: waiter });
+  }
+
   cancel(): void {
     this.#wanted = null;
     this.#finishJoin();
@@ -145,11 +155,13 @@ export class PlayLobby {
         return this.#hello(message);
       case "lobby": {
         this.yours = message.yours;
+        this.waiting = message.waiting;
         this.arrived = Date.now();
-        // The search this page sent is confirmed once the server says it's waiting on it.
+        // The search this page sent is confirmed once the server says it's waiting on it. A game
+        // taken is confirmed by its start, or refused.
         const sent = this.#attempt?.sent ? this.#attempt.request : null;
         const yours = message.yours;
-        if (sent && yours && sent.size === yours.size && sent.rated === yours.rated) {
+        if (sent?.type === "search" && yours && sent.size === yours.size && sent.rated === yours.rated) {
           this.#finishJoin();
         }
         return;
@@ -230,8 +242,11 @@ export class PlayLobby {
     if (this.#socketPlayer !== attempt.player) return this.#failJoin(JOIN_TIMED_OUT);
 
     attempt.sent = true;
-    const { size, rated } = attempt.request;
-    this.#wanted = { size, rated, player: attempt.player };
+    // A search is made again on a reconnect; a game taken starts, or is refused, at once.
+    if (attempt.request.type === "search") {
+      const { size, rated } = attempt.request;
+      this.#wanted = { size, rated, player: attempt.player };
+    }
     this.#send(attempt.request);
   }
 

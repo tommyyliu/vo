@@ -28,6 +28,7 @@ export type { Rematch } from "./bindings/Rematch";
 export type { Rung } from "./bindings/Rung";
 export type { Said } from "./bindings/Said";
 export type { Searching } from "./bindings/Searching";
+export type { Waiter } from "./bindings/Waiter";
 export type { Side } from "./bindings/Side";
 export type { SideRating } from "./bindings/SideRating";
 export type { SizeRating } from "./bindings/SizeRating";

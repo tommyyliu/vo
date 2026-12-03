@@ -85,8 +85,8 @@ export async function lookFor(page, size) {
 }
 
 /**
- * Whether a page that's looking is still looking a second later, unpaired. Searches are never shown
- * to anyone else, so this is how a test sees that a search it expected to pair with has gone.
+ * Whether a page that's looking is still looking a second later, unpaired: how a test sees that a
+ * search it expected to pair with has gone.
  */
 export async function stillLooking(page) {
   await wait(1000);
@@ -184,7 +184,7 @@ export async function signUp(page) {
 }
 
 /** Who a page's browser plays as. */
-const nameOf = async (page) => JSON.parse((await api(page, "GET", "/me")).text).name;
+export const nameOf = async (page) => JSON.parse((await api(page, "GET", "/me")).text).name;
 
 /**
  * Two players' pages as Black's and White's, in `game`, which they're both playing: sides are drawn

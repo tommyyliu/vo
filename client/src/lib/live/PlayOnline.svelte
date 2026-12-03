@@ -1,26 +1,24 @@
 <script lang="ts">
 	// Playing whoever's around: Play online, with an account's choice of a rated game or a casual one
 	// beside it, and the page's other ways to start a game under it, all giving way to the search
-	// while there is one. A guest's games are casual, and the page says how to play rated ones. The
-	// lobby does the talking (see ./playLobby.svelte.ts). This page is where you wait, so the lobby
-	// lives as long as it does.
-	import { goto } from '$app/navigation';
+	// while there is one: a box outlined in ink, with what it's for, the time, and Cancel. A guest's
+	// games are casual, and the page says how to play rated ones. The lobby does the talking (see
+	// ./playLobby.svelte.ts); the page keeps it, as it lists who else is waiting too.
 	import { page } from '$app/state';
 	import { onMount, type Snippet } from 'svelte';
-	import { chime, primeChime } from './chime';
+	import { primeChime } from './chime';
 	import { me } from './me.svelte';
-	import { PlayLobby } from './playLobby.svelte';
+	import type { PlayLobby } from './playLobby.svelte';
 	import { signInLink } from './signingIn';
 	import type { Searching } from './wire';
 
 	let {
+		lobby,
 		/** The board size to look for. */
 		size,
 		/** The page's other ways to start a game, shown under Play online. */
-		children,
-		/** Whether this page is searching, or about to: what it searches for is fixed meanwhile. */
-		searching = $bindable(false)
-	}: { size: number; children: Snippet; searching?: boolean } = $props();
+		children
+	}: { lobby: PlayLobby; size: number; children: Snippet } = $props();
 
 	/** Whether an account would rather play rated or casual. */
 	let wantsRated = $state(true);
@@ -28,34 +26,11 @@
 	/** Rated games are for accounts: a guest's are always casual. */
 	const rated = $derived(account && wantsRated);
 
-	const lobby = new PlayLobby({
-		// This page's game has begun: it goes there, with a sound if nobody's looking.
-		started: (game) => {
-			if (document.hidden) chime();
-			goto(`/game/${game}`);
-		}
-	});
 	let now = $state(Date.now());
-
-	/** Who this browser plays as. Derived, so it changes only when the name does. */
-	const playingAs = $derived(me.player?.name ?? null);
-
-	// The server knows whose socket it is by the browser's cookie, so the socket is opened again
-	// whenever the browser starts playing as someone else, such as when it becomes a guest.
-	$effect(() => {
-		lobby.connect(playingAs);
-	});
-
-	$effect(() => {
-		searching = lobby.yours !== null || lobby.busy;
-	});
 
 	onMount(() => {
 		const ticking = setInterval(() => (now = Date.now()), 1000);
-		return () => {
-			clearInterval(ticking);
-			lobby.close();
-		};
+		return () => clearInterval(ticking);
 	});
 
 	// Each press readies the chime too: browsers let a page play sound only after a press.
@@ -80,8 +55,7 @@
 
 {#if lobby.yours}
 	<div class="looking">
-		<h2>{lookingFor(lobby.yours)}</h2>
-		<p>Waiting {waited(lobby.yours)}.</p>
+		<h2>{lookingFor(lobby.yours)} · {waited(lobby.yours)}</h2>
 		<button onclick={() => lobby.cancel()}>Cancel</button>
 	</div>
 {:else}
@@ -103,8 +77,6 @@
 	</div>
 	{@render children()}
 {/if}
-{#if !lobby.connected}<p class="quiet">Reconnecting…</p>{/if}
-{#if lobby.error}<p role="alert">{lobby.error}</p>{/if}
 
 <style>
 	/* Play online, with an account's choice of rated or casual, or a guest's line, beside it. */
@@ -118,6 +90,7 @@
 
 	.online p {
 		margin: 0;
+		font-size: 0.875rem;
 	}
 
 	/* Small beside the button: what's chosen is Play online. */
@@ -126,38 +99,25 @@
 		font-size: 0.875rem;
 	}
 
-	/* While searching, this stands where the ways to start a game were. */
+	/* While searching, this stands where the ways to start a game were, outlined in ink as what the
+	   page is doing now, as a friend's link is waited for. */
 	.looking {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-3);
 		padding: var(--space-4);
+		border: 2px solid var(--ink);
 		border-radius: 1.25rem;
-		background: var(--panel);
 	}
 
 	.looking h2 {
-		margin-bottom: var(--space-2);
+		margin: 0;
 		font-size: 1.25rem;
-	}
-
-	.looking p {
-		margin-bottom: var(--space-3);
-		color: var(--ink-quiet);
-	}
-
-	/* Cancel, set off from the panel it's on. */
-	.looking button {
-		background: var(--page);
-	}
-
-	.looking button:hover {
-		background: var(--panel-hover);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.quiet {
 		color: var(--ink-quiet);
-	}
-
-	[role='alert'],
-	.quiet {
-		margin-top: var(--space-3);
 	}
 </style>

@@ -45,7 +45,7 @@ function lobbyFor(player: PlayerName = ANN) {
   const hear = (message: ToPlay | Notice): void => socket().handlers.onmessage(message);
   const hello = (more: Partial<Hello> = {}): void =>
     hear({ type: "hello", player, started: [], calledOff: [], ...more });
-  const searching = (size: number): void => hear({ type: "lobby", yours: { size, rated: true, waited: 0 } });
+  const searching = (size: number): void => hear({ type: "lobby", yours: { size, rated: true, waited: 0 }, waiting: [] });
   /** Connected, as the player: where most tests begin. */
   const ready = (): void => {
     lobby.connect(player.name);
@@ -242,11 +242,11 @@ describe("PlayLobby", () => {
     const t = lobbyFor();
     t.ready();
     await t.lobby.playOnline(13, true);
-    t.hear({ type: "lobby", yours: { size: 9, rated: true, waited: 0 } });
+    t.hear({ type: "lobby", yours: { size: 9, rated: true, waited: 0 }, waiting: [] });
     expect(t.lobby.busy, "a search of another size isn't the one asked for").toBe(true);
-    t.hear({ type: "lobby", yours: { size: 13, rated: false, waited: 0 } });
+    t.hear({ type: "lobby", yours: { size: 13, rated: false, waited: 0 }, waiting: [] });
     expect(t.lobby.busy, "a casual search isn't the rated one asked for").toBe(true);
-    t.hear({ type: "lobby", yours: { size: 13, rated: true, waited: 0 } });
+    t.hear({ type: "lobby", yours: { size: 13, rated: true, waited: 0 }, waiting: [] });
     expect(t.lobby.busy).toBe(false);
 
     t.socket().handlers.ondrop?.();
@@ -255,10 +255,43 @@ describe("PlayLobby", () => {
     expect(t.socket().sent).toEqual([asked, asked]);
   });
 
+  it("lists who else is waiting, as the server sends it", () => {
+    const t = lobbyFor();
+    t.ready();
+    const ben = { id: 4, player: { name: "Bold Bear", guest: true }, size: 13, rated: false, rating: null };
+    t.hear({ type: "lobby", yours: null, waiting: [ben] });
+    expect(t.lobby.waiting).toEqual([ben]);
+    t.hear({ type: "lobby", yours: null, waiting: [] });
+    expect(t.lobby.waiting).toEqual([]);
+  });
+
+  it("takes someone's game once its socket speaks for a player, and doesn't take it again after a drop", async () => {
+    const t = lobbyFor();
+    t.lobby.connect(null);
+    await t.lobby.take(4);
+    expect(t.socket().sent).toEqual([]);
+    t.hello();
+    expect(t.socket().sent).toEqual([{ type: "take", id: 4 }]);
+    t.hear({ type: "gameStarted", game: 12 });
+    expect(t.started).toEqual([12]);
+    t.socket().handlers.ondrop?.();
+    t.hello();
+    expect(t.socket().sent).toEqual([{ type: "take", id: 4 }]);
+  });
+
+  it("says when the game it took had gone", async () => {
+    const t = lobbyFor();
+    t.ready();
+    await t.lobby.take(4);
+    t.hear({ type: "refused", reason: "noLongerWaiting" });
+    expect(t.lobby.error).toBe(REFUSED.noLongerWaiting);
+    expect(t.lobby.busy).toBe(false);
+  });
+
   it("shows its search as the server sends it", () => {
     const t = lobbyFor();
     t.ready();
-    t.hear({ type: "lobby", yours: { size: 13, rated: false, waited: 3 } });
+    t.hear({ type: "lobby", yours: { size: 13, rated: false, waited: 3 }, waiting: [] });
     expect(t.lobby.yours).toEqual({ size: 13, rated: false, waited: 3 });
   });
 });

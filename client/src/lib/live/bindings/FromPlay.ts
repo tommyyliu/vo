@@ -3,4 +3,4 @@
 /**
  * From the Play page, over `/ws/lobby`.
  */
-export type FromPlay = { "type": "search", size: number, rated: boolean, } | { "type": "cancel" };
+export type FromPlay = { "type": "search", size: number, rated: boolean, } | { "type": "take", id: number, } | { "type": "cancel" };

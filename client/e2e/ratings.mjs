@@ -151,7 +151,7 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   await page.waitForURL(/size=19$/);
   await page.getByRole("region", { name: "Size 19" }).getByRole("link", { name: "Play size 19" }).click();
   await page.waitForURL(`${SITE}/?size=19`);
-  await page.getByText("Size 19").waitFor();
+  await page.getByText("Size 19", { exact: true }).waitFor();
   check((await sizeSlider(page).inputValue()) === "19", "a size nobody's on yet offers a game at it, on Play at that size");
 }
 

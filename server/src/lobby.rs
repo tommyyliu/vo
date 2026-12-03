@@ -39,9 +39,10 @@ use crate::auth::{self, Player};
 use crate::challenges::{self, Acceptance, LinkState};
 use crate::errors::{ApiResult, internal};
 use crate::games::{self, Clock, EndedBy};
+use crate::ratings::{Estimate, store};
 use crate::rooms;
 use crate::sockets::{self, Connection};
-use crate::wire::{FromPlay, LobbyRefusal, Notice, Searching, ToPlay};
+use crate::wire::{FromPlay, LobbyRefusal, Notice, Searching, ToPlay, Waiter};
 
 /// How long the lobby remembers which tab it paired into which game.
 const REMEMBERED: Duration = Duration::from_secs(60);
@@ -67,6 +68,10 @@ struct PlayPage {
     tab: Option<String>,
     /// Who the page's socket speaks for: None when nobody is signed in there.
     player: Option<Player>,
+    /// An account's rating at each of the ladder's sizes, as it stood when the page connected,
+    /// for the list of who's waiting. It changes only when a game ends, which takes the player
+    /// away from Play.
+    ratings: Vec<(i32, Estimate)>,
     status: PlayStatus,
 }
 
@@ -154,6 +159,13 @@ pub async fn play_socket(
             .map(|&(game, _)| game)
             .collect()
     };
+    let ratings = match &player {
+        Some(player) if !player.guest => match store::at_each_size(&app.db, player.id).await {
+            Ok(ratings) => ratings,
+            Err(error) => return internal(error).into_response(),
+        },
+        _ => Vec::new(),
+    };
     let hello = ToPlay::Hello {
         player: player.as_ref().map(Player::shown),
         started: with(None),
@@ -162,7 +174,7 @@ pub async fn play_socket(
     ws.on_upgrade(move |socket| async move {
         let (me, mut tab) = sockets::open(socket);
         me.send(&hello);
-        app.lobby.arrive(me.clone(), page, player).await;
+        app.lobby.arrive(me.clone(), page, player, ratings).await;
 
         while let Some(text) = tab.next_text().await {
             // Anything else isn't from a page of ours, and is ignored.
@@ -201,8 +213,14 @@ pub async fn link_socket(
 }
 
 impl Lobby {
-    async fn arrive(&self, connection: Connection, tab: Option<String>, player: Option<Player>) {
-        self.0.lock().await.arrive(connection, tab, player);
+    async fn arrive(
+        &self,
+        connection: Connection,
+        tab: Option<String>,
+        player: Option<Player>,
+        ratings: Vec<(i32, Estimate)>,
+    ) {
+        self.0.lock().await.arrive(connection, tab, player, ratings);
     }
 
     async fn leave(&self, page: u64) {
@@ -299,11 +317,18 @@ async fn start_game(
 }
 
 impl Waiting {
-    fn arrive(&mut self, connection: Connection, tab: Option<String>, player: Option<Player>) {
+    fn arrive(
+        &mut self,
+        connection: Connection,
+        tab: Option<String>,
+        player: Option<Player>,
+        ratings: Vec<(i32, Estimate)>,
+    ) {
         self.play.push(PlayPage {
             connection,
             tab,
             player,
+            ratings,
             status: PlayStatus::Idle,
         });
         self.tell(self.play.len() - 1);
@@ -311,7 +336,14 @@ impl Waiting {
 
     /// The page has gone, and its search with it.
     fn leave(&mut self, page: u64) {
+        let had_search = self
+            .play
+            .iter()
+            .any(|play| play.connection.id == page && play.search().is_some());
         self.play.retain(|play| play.connection.id != page);
+        if had_search {
+            self.tell_everyone();
+        }
     }
 
     /// The games the lobby lately paired this tab into, for this player. Each is told on every
@@ -362,12 +394,40 @@ impl Waiting {
                 }
                 // Nobody to play: this page waits, its search replacing any it had.
                 self.play[me].status = PlayStatus::Searching(search);
-                self.tell(me);
+                self.tell_everyone();
                 Ok(Decision::Done)
+            }
+            FromPlay::Take { id } => {
+                let player = self.play[me]
+                    .player
+                    .as_ref()
+                    .ok_or(LobbyRefusal::NotSignedIn)?;
+                let waiter = self
+                    .play
+                    .iter()
+                    .position(|play| play.connection.id == id)
+                    .ok_or(LobbyRefusal::NoLongerWaiting)?;
+                let waiting = &self.play[waiter];
+                let (Some(theirs), Some(them)) = (waiting.search(), &waiting.player) else {
+                    return Err(LobbyRefusal::NoLongerWaiting);
+                };
+                // Never listed to its own player, so it isn't theirs to take.
+                if them.id == player.id {
+                    return Err(LobbyRefusal::NoLongerWaiting);
+                }
+                if theirs.rated && !player.may_play_rated() {
+                    return Err(LobbyRefusal::RatedNeedsAccount);
+                }
+                Ok(Decision::Pair {
+                    waiter,
+                    taker: me,
+                    size: theirs.size,
+                    rated: theirs.rated,
+                })
             }
             FromPlay::Cancel => {
                 self.play[me].status = PlayStatus::Idle;
-                self.tell(me);
+                self.tell_everyone();
                 Ok(Decision::Done)
             }
         }
@@ -410,9 +470,11 @@ impl Waiting {
                 });
             }
         }
+        // Whichever had a search has it no longer.
+        self.tell_everyone();
     }
 
-    /// Tells the Play page at `index` its search as it now stands.
+    /// Tells the Play page at `index` its search as it now stands, and everyone else's.
     fn tell(&self, index: usize) {
         let page = &self.play[index];
         let yours = page.search().map(|search| Searching {
@@ -420,7 +482,39 @@ impl Waiting {
             rated: search.rated,
             waited: search.since.elapsed().as_secs_f64(),
         });
-        page.connection.send(&ToPlay::Lobby { yours });
+        let player = page.player.as_ref().map(|player| player.id);
+        let mut waiting: Vec<(Instant, Waiter)> = self
+            .play
+            .iter()
+            .filter_map(|other| {
+                let search = other.search()?;
+                let them = other.player.as_ref()?;
+                (Some(them.id) != player).then(|| {
+                    let rating = other
+                        .ratings
+                        .iter()
+                        .find_map(|&(size, rating)| (size == search.size).then_some(rating));
+                    let waiter = Waiter {
+                        id: other.connection.id,
+                        player: them.shown(),
+                        size: search.size,
+                        rated: search.rated,
+                        rating,
+                    };
+                    (search.since, waiter)
+                })
+            })
+            .collect();
+        waiting.sort_by_key(|&(since, _)| since);
+        let waiting = waiting.into_iter().map(|(_, waiter)| waiter).collect();
+        page.connection.send(&ToPlay::Lobby { yours, waiting });
+    }
+
+    /// Tells every Play page the searches as they now stand: one has started or stopped.
+    fn tell_everyone(&self) {
+        for index in 0..self.play.len() {
+            self.tell(index);
+        }
     }
 
     /// Where the Play page with this connection sits. A page sends only while it's connected,
@@ -468,7 +562,7 @@ mod tests {
     use serde_json::Value;
     use tokio::sync::mpsc::UnboundedReceiver;
 
-    use super::{Decision, Waiting};
+    use super::{Decision, Estimate, Waiting};
     use crate::auth::Player;
     use crate::sockets::test_connection;
     use crate::wire::{FromPlay, LobbyRefusal};
@@ -518,7 +612,7 @@ mod tests {
             name: format!("Player {id}"),
             guest: true,
         });
-        lobby.arrive(connection, Some(tab.to_owned()), player);
+        lobby.arrive(connection, Some(tab.to_owned()), player, Vec::new());
         Page { id, sent }
     }
 
@@ -531,7 +625,7 @@ mod tests {
             name: format!("account{player}"),
             guest: false,
         };
-        lobby.arrive(connection, Some(tab.to_owned()), Some(account));
+        lobby.arrive(connection, Some(tab.to_owned()), Some(account), Vec::new());
         Page { id, sent }
     }
 
@@ -678,22 +772,165 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_page_hears_only_of_its_own_search() {
+    async fn every_page_hears_who_else_is_waiting_oldest_first() {
         let mut lobby = Waiting::default();
-        let (mut ann, mut ben) = (
+        let (mut ann, mut ben, mut anns_other_tab, mut cal) = (
             arrive(&mut lobby, "a", Some(1)),
             arrive(&mut lobby, "b", Some(2)),
+            arrive(&mut lobby, "a2", Some(1)),
+            arrive(&mut lobby, "c", None),
         );
         assert!(
             ann.lobby()["yours"].is_null(),
             "told on arrival it isn't searching"
         );
-        ben.heard();
 
         search(&mut lobby, &ann, 9).unwrap();
+        a_moment().await;
+        search(&mut lobby, &ben, 13).unwrap();
         let anns = ann.lobby();
         assert_eq!(anns["yours"]["size"], 9);
-        assert!(ben.heard().is_empty(), "nobody else hears of it");
+        let names = |lobby: Value| -> Vec<Value> {
+            lobby["waiting"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|waiter| waiter["player"]["name"].clone())
+                .collect()
+        };
+        assert_eq!(
+            names(cal.lobby()),
+            ["Player 1", "Player 2"],
+            "oldest first, to anyone"
+        );
+        assert_eq!(
+            names(anns),
+            ["Player 2"],
+            "nobody's own search is listed to them"
+        );
+        assert_eq!(
+            names(anns_other_tab.lobby()),
+            ["Player 2"],
+            "nor in their other tabs"
+        );
+
+        lobby.handle_message(ben.id, FromPlay::Cancel).unwrap();
+        lobby.leave(ann.id);
+        assert!(
+            names(cal.lobby()).is_empty(),
+            "a search cancelled, or left, goes from the list"
+        );
+        ben.heard();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_account_is_listed_with_its_rating_at_the_size_it_asked() {
+        let mut lobby = Waiting::default();
+        let (connection, _sent) = test_connection();
+        let ann = connection.id;
+        let at = |rating: f64| Estimate {
+            rating,
+            deviation: 60.0,
+            provisional: false,
+        };
+        let account = Player {
+            id: 1,
+            name: "ann".to_owned(),
+            guest: false,
+        };
+        let ratings = vec![(9, at(1612.0)), (13, at(1700.0))];
+        lobby.arrive(connection, Some("a".to_owned()), Some(account), ratings);
+        let mut ben = arrive(&mut lobby, "b", Some(2));
+
+        lobby
+            .handle_message(
+                ann,
+                FromPlay::Search {
+                    size: 13,
+                    rated: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(ben.lobby()["waiting"][0]["rating"]["rating"], 1700.0);
+        lobby
+            .handle_message(
+                ann,
+                FromPlay::Search {
+                    size: 11,
+                    rated: true,
+                },
+            )
+            .unwrap();
+        assert!(
+            ben.lobby()["waiting"][0]["rating"].is_null(),
+            "none off the ladder's sizes"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_game_is_taken_at_its_size_and_kind() {
+        let mut lobby = Waiting::default();
+        let (mut ann, ben) = (
+            arrive_account(&mut lobby, "a", 1),
+            arrive(&mut lobby, "b", Some(2)),
+        );
+        lobby
+            .handle_message(
+                ann.id,
+                FromPlay::Search {
+                    size: 13,
+                    rated: false,
+                },
+            )
+            .unwrap();
+        let id = ann.lobby()["yours"].clone();
+        assert!(!id.is_null());
+        let taken = lobby.handle_message(ben.id, FromPlay::Take { id: ann.id });
+        assert_eq!(
+            taken,
+            Ok(Decision::Pair {
+                waiter: index(&lobby, &ann),
+                taker: index(&lobby, &ben),
+                size: 13,
+                rated: false,
+            }),
+            "Ben takes Ann's game at her size, though he searched for none"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_search_still_waiting_can_be_taken_and_a_rated_one_only_by_an_account() {
+        let mut lobby = Waiting::default();
+        let (ann, guest, anns_other_tab) = (
+            arrive_account(&mut lobby, "a", 1),
+            arrive(&mut lobby, "g", Some(7)),
+            arrive_account(&mut lobby, "a2", 1),
+        );
+        let take = |lobby: &mut Waiting, page: &Page| {
+            lobby.handle_message(page.id, FromPlay::Take { id: ann.id })
+        };
+        assert_eq!(
+            take(&mut lobby, &guest),
+            Err(LobbyRefusal::NoLongerWaiting),
+            "Ann isn't searching"
+        );
+        search_kind(&mut lobby, &ann, true).unwrap();
+        assert_eq!(
+            take(&mut lobby, &guest),
+            Err(LobbyRefusal::RatedNeedsAccount)
+        );
+        assert_eq!(
+            take(&mut lobby, &anns_other_tab),
+            Err(LobbyRefusal::NoLongerWaiting),
+            "nor her own"
+        );
+        lobby.handle_message(ann.id, FromPlay::Cancel).unwrap();
+        let ben = arrive_account(&mut lobby, "b", 2);
+        assert_eq!(
+            take(&mut lobby, &ben),
+            Err(LobbyRefusal::NoLongerWaiting),
+            "a cancelled search is gone"
+        );
     }
 
     #[tokio::test(start_paused = true)]
