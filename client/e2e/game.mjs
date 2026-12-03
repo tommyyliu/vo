@@ -86,7 +86,7 @@ async function linkGame() {
 
   const carol = await newPage("watcher");
   await carol.goto(game);
-  await carol.getByText("You're watching.").waitFor();
+  await carol.getByText(/ to play\./).waitFor();
   check((await stonesSoon(carol, moves.length)) === moves.length, "a watcher sees every stone");
   check((await carol.getByRole("button", { name: "Resign" }).count()) === 0, "a watcher has no Resign or Pass");
 

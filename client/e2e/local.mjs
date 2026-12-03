@@ -37,7 +37,7 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
   check((await stones(play)) === 2 && (await toPlay()) === "Black", "Undo takes back the last move");
 
   await play.getByRole("button", { name: "Pass" }).click();
-  check((await news()).includes("Black passed. If White passes too, the game ends."), `Black's pass is noted, as one more would end it: "${await news()}"`);
+  check((await news()).includes("Black passed."), `Black's pass is noted: "${await news()}"`);
   await play.getByRole("button", { name: "Pass and end" }).click();
   check(/won by|A tie/.test(await news()) && (await play.locator(".board.playable").count()) === 0, `two passes end it, and the board takes no more: "${await news()}"`);
   check((await undo.count()) === 0, "and nothing can be taken back once it's over");

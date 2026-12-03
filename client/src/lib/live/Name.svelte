@@ -6,7 +6,7 @@
 	let { player, link = false }: { player: PlayerName; link?: boolean } = $props();
 </script>
 
-{#if link}<a href="/player/{encodeURIComponent(player.name)}">{player.name}</a>{:else}{player.name}{/if}{#if player.guest}<span class="tag" role="img" aria-label="guest" title="Guest: given this name on arrival"
+{#if link}<a href="/player/{encodeURIComponent(player.name)}">{player.name}</a>{:else}{player.name}{/if}{#if player.guest}<span class="tag" role="img" aria-label="guest"
 		><svg viewBox="0 0 22 16" aria-hidden="true">
 			<rect x="1" y="1" width="20" height="14" rx="2.5" fill="Canvas" />
 			<path d="M1 3.5A2.5 2.5 0 0 1 3.5 1h15A2.5 2.5 0 0 1 21 3.5V6H1z" fill="#b0560c" />

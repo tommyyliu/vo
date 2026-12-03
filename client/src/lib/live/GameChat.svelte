@@ -1,14 +1,13 @@
 <script lang="ts">
 	// A game's chat, as one page sees it. While the game goes on, the players see only what the
 	// players said and the watchers only what the watchers said; once it's over, everything. The
-	// server decides what's sent here (server/src/rooms/chat.rs); this shows it, and says which it is.
+	// server decides what's sent here (server/src/rooms/chat.rs); this shows it.
 	import { tick } from 'svelte';
 	import Name from './Name.svelte';
-	import type { Said, Side } from './wire';
+	import type { Said } from './wire';
 
 	let {
 		chat,
-		you,
 		over,
 		named,
 		connected,
@@ -17,8 +16,6 @@
 	}: {
 		/** What's been said that this page sees, in the order it was said. */
 		chat: readonly Said[];
-		/** The side this page plays, or null when it's watching. */
-		you: Side | null;
 		over: boolean;
 		/** Whether this browser plays as someone, so has a name to talk under. */
 		named: boolean;
@@ -33,14 +30,6 @@
 
 	let text = $state('');
 	let list = $state<HTMLOListElement>();
-
-	const about = $derived(
-		over
-			? 'Everything said during the game, by the players and by those watching.'
-			: you
-				? 'Only you two see this. Watchers have a chat of their own.'
-				: "Watchers' chat. The players see it once the game is over."
-	);
 
 	// Each new message is scrolled to, as a chat does: this runs again whenever the count changes.
 	$effect(() => {
@@ -57,7 +46,6 @@
 </script>
 
 <section class="chat" aria-label="Chat">
-	<p class="about">{about}</p>
 	{#if chat.length > 0}
 		<ol bind:this={list}>
 			{#each chat as said, index (index)}
@@ -85,11 +73,6 @@
 		flex-direction: column;
 		gap: var(--space-2);
 		margin-top: var(--space-4);
-	}
-
-	.about {
-		color: var(--ink-quiet);
-		font-size: 0.9rem;
 	}
 
 	ol {

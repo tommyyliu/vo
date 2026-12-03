@@ -212,7 +212,6 @@
 		{#snippet talk()}
 			<GameChat
 				chat={live.chat}
-				you={players.you}
 				over={!!result}
 				named={!!me.player}
 				connected={live.connected}

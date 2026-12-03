@@ -7,9 +7,9 @@ import { ELSEWHERE, check, done, person } from "./lib.mjs";
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const phone = (name) => person(name, { site: ELSEWHERE, options: PHONE });
 const role = async (page) => {
-  await page.getByText(/Your move|Waiting for|You're watching/).first().waitFor();
+  await page.getByText(/Your move|Waiting for| to play\./).first().waitFor();
   const shown = await page.locator("body").innerText();
-  return shown.includes("You're watching") ? "watching" : shown.includes("Your move") ? "to move" : "waiting";
+  return / to play\./.test(shown) ? "watching" : shown.includes("Your move") ? "to move" : "waiting";
 };
 
 {

@@ -97,7 +97,6 @@
 					{/each}
 				</tbody>
 			</table>
-			<p class="quiet">At 10+10. A question mark means it isn't settled yet.</p>
 		{/if}
 
 		<h2>Record</h2>

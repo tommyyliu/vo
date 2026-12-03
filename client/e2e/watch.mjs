@@ -26,7 +26,7 @@ check((await card().locator("svg circle").count()) >= 1, "coming back into view,
 
 await card().getByRole("link", { name: "Watch" }).click();
 await watcher.waitForURL(`${SITE}/game/${game}`);
-await watcher.getByText("You're watching.").waitFor();
+await watcher.getByText(/ to play\./).waitFor();
 check(true, "Watch opens the game to watch");
 
 // ---- Finished ----

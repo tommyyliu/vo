@@ -69,9 +69,9 @@
 		{/if}
 	{:else}
 		{#if passEnds}
-			<Decision><p>{who(other)} passed. If you pass too, the game ends.</p></Decision>
+			<Decision><p>{who(other)} passed.</p></Decision>
 		{:else if !players.you}
-			<p class="quiet">You're watching. {who(toMove)} to play{#if passes > 0}, after {who(other)} passed{/if}.</p>
+			<p class="quiet">{who(toMove)} to play{#if passes > 0}, after {who(other)} passed{/if}.</p>
 		{:else if players.you !== toMove}
 			<p class="quiet">Waiting for {who(toMove)}{#if passes > 0}, after you passed{/if}.</p>
 		{/if}
@@ -101,13 +101,13 @@
 			{#each SIDES as side (side)}
 				{@const away = game.awayFor(side, now)}
 				{#if away !== null && away >= LEFT_AFTER_MS}
-					<p>{who(side)} has left the game.{side === toMove ? ' Their clock keeps running.' : ''}</p>
+					<p>{who(side)} has left the game.</p>
 				{/if}
 			{/each}
 		{/if}
 		{#if game.presence?.told.claimable && game.presence.told.claimable === players.you}
 			<Decision>
-				<p>They've been gone a minute: you may claim the win, or keep waiting.</p>
+				<p>They've been gone a minute.</p>
 				<div class="actions">
 					<button class="primary" onclick={() => game.claimWin()}>Claim the win</button>
 				</div>

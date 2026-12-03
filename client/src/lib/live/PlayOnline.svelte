@@ -82,7 +82,7 @@
 {#if lobby.yours}
 	<div class="looking">
 		<h2>{lookingFor(lobby.yours)}</h2>
-		<p>Waiting {waited(lobby.yours)}. Leaving this page ends the search.</p>
+		<p>Waiting {waited(lobby.yours)}.</p>
 		<button onclick={() => lobby.cancel()}>Cancel</button>
 	</div>
 {:else}

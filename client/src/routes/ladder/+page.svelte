@@ -57,7 +57,6 @@
 			{/each}
 		</div>
 	</fieldset>
-	<p class="quiet">Ratings at 10+10 on a board this size. Players appear once their rating is settled.</p>
 
 	{#if failed}
 		<p role="alert">{failed}</p>
@@ -77,7 +76,7 @@
 			</tbody>
 		</table>
 	{:else}
-		<p class="quiet">Nobody's rating at size {ladder.size} is settled yet. It takes a few rated games.</p>
+		<p class="quiet">Nobody's on the ladder at size {ladder.size} yet.</p>
 	{/if}
 </div>
 

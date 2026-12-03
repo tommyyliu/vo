@@ -16,7 +16,7 @@ async function toMove(page) {
 {
   const ann = await person("ann"), ben = await person("ben");
   await lookFor(ann, 9);
-  check((await text(ann)).includes("Leaving this page ends the search"), "the first to press waits, and her page says to stay");
+  check(/Waiting \d/.test(await text(ann)), "the first to press waits");
   const fixed = (await ann.getByLabel("13", { exact: true }).isDisabled()) && (await ann.getByLabel("White", { exact: true }).isDisabled());
   check(fixed, "while she waits, the size and side she's looking for can't be changed");
   await play(ben, 9);

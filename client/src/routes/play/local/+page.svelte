@@ -134,7 +134,7 @@
 			{#if finished}
 				<p><strong>{ending({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }, SIDE_NAME)}.</strong></p>
 			{:else if passEnds}
-				<Decision><p>{SIDE_NAME[other]} passed. If {SIDE_NAME[toMove]} passes too, the game ends.</p></Decision>
+				<Decision><p>{SIDE_NAME[other]} passed.</p></Decision>
 			{/if}
 		{/snippet}
 		{#snippet near()}{@render seat('B')}{/snippet}

@@ -8,7 +8,7 @@ import { SITE, check, done, guestGame, newPage } from "./lib.mjs";
 const { black, white, game } = await guestGame();
 const watcher = await newPage("watcher");
 await watcher.goto(`${SITE}/game/${game}`);
-await watcher.getByText("You're watching.").waitFor();
+await watcher.getByText(/ to play\./).waitFor();
 
 /** The chat's messages on a page, as its text. */
 const chatOf = (page) => page.locator(".chat ol").innerText().catch(() => "");

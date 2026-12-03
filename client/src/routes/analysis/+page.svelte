@@ -311,7 +311,7 @@
 			</div>
 			{#if opening}<p role="status">{opening}</p>{/if}
 
-			<p class="quiet">Not saved yet: this analysis lasts as long as this page.</p>
+			<p class="quiet">Not saved.</p>
 		</div>
 	</div>
 {/if}
