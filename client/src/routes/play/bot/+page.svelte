@@ -44,25 +44,17 @@
 	const model = $derived(game && boardModel(game.board));
 	const scene = $derived(model && boardScene(model));
 	/** The move aimed at, as it would leave the board: only on the person's move. */
-	const aimDrawn = $derived(game?.personToMove && aiming?.aimed && model ? aiming.drawn(model, aiming.aimed) : null);
+	const aimDrawn = $derived(game?.personToMove && model ? aiming?.drawnOn(model) : null);
 	/**
-	 * What the bot's seat says: how loading goes, then whether it's thinking. Loading goes in tens: the
-	 * line is read out as it changes.
+	 * What the bot's seat says it's doing: how loading goes, then whether it's thinking. Loading goes
+	 * in tens: the line is read out as it changes.
 	 */
-	const botCall = $derived.by(() => {
+	const botDoing = $derived.by(() => {
 		if (status.phase === 'loading') return status.total ? `Loading ${10 * Math.floor((10 * status.loaded) / status.total)}%` : 'Loading…';
 		return game?.thinking ? 'Thinking…' : '';
 	});
-	/** Why the bot can't play: it couldn't load, or couldn't make its move. */
-	const stuck = $derived(
-		status.phase === 'failed' ? `Couldn't load the bot: ${status.message}.` : game?.trouble ? `The bot couldn't move: ${game.trouble}.` : null
-	);
-
-	// An aim was worked out on the board as it was: once the bot has moved, it's gone.
-	$effect(() => {
-		void game?.board;
-		aiming?.clear();
-	});
+	/** Why the bot can't play, in words for the player: why exactly is in the console. */
+	const stuck = $derived(status.phase === 'failed' ? "The bot couldn't load." : game?.trouble ? "The bot couldn't move." : null);
 
 	onMount(() => {
 		// The bot's files first, the largest by far, so they load while the rules do.
@@ -112,15 +104,10 @@
 
 	function onaim(at: Point | null): void {
 		if (model && game?.personToMove) aiming?.aimAt(model, at);
-		else aiming?.clear();
 	}
 
 	function onplay(at: Point): void {
-		if (!game || !model || !aiming || !game.personToMove) return;
-		const press = aiming.press(model, at);
-		if ('refusal' in press) notice = { text: press.refusal };
-		else game.place(press.aim);
-		aiming.clear();
+		if (model && game?.personToMove) aiming?.play(model, at, (aim) => game?.place(aim), (why) => (notice = { text: why }));
 	}
 
 	function resign(): void {
@@ -153,7 +140,8 @@
 			aimed={aimDrawn?.board.analysis.score[side] ?? null}
 			toWin={result ? null : shareToWin(side, position.komi)}
 			turn={onTurn ? (mine ? 'lit' : 'outlined') : null}
-			call={mine ? (onTurn ? 'Your move' : '') : botCall}
+			call={mine ? 'Your move' : null}
+			doing={mine ? null : botDoing}
 		/>
 	{/snippet}
 	<Table about="Size {size} · Against the bot">

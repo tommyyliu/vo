@@ -16,8 +16,8 @@
 <script lang="ts">
 	// One side at a game, as the page seats it: its stone and player, its clock, its share of the
 	// board and the share it needs to win. Whose move it is shows on the seat: filled with ink for a
-	// player at this screen; outlined for anyone else, so a page stays calm while it waits without
-	// looking switched off. Under it, a line the page gives, such as "Your move" or what a bot is doing.
+	// player at this screen, and saying so; outlined for anyone else, so a page stays calm while it
+	// waits without looking switched off. A bot's seat says what it's doing instead.
 	import { percent, SIDE_NAME } from '#lib/words.ts';
 	import Name from '#lib/live/Name.svelte';
 	import type { Side } from '#lib/live/wire.ts';
@@ -36,8 +36,10 @@
 		toWin: number | null;
 		/** Whether it's this side's move: `lit` for a player at this screen, `outlined` for anyone else. */
 		turn?: 'lit' | 'outlined' | null;
-		/** What the seat says under it now, such as "Your move", or "" for nothing now. A seat given one keeps room for it. */
+		/** What a lit seat says, such as "Your move". A seat that can be lit keeps room for it. */
 		call?: string | null;
+		/** What a bot in the seat is doing, such as "Thinking…", or "" for nothing now. A seat given it keeps room for it. */
+		doing?: string | null;
 	}
 
 	let {
@@ -49,7 +51,8 @@
 		aimed = null,
 		toWin,
 		turn = null,
-		call = null
+		call = null,
+		doing = null
 	}: Props = $props();
 </script>
 
@@ -73,7 +76,7 @@
 			{#if toWin !== null}<span class="quiet">needs {percent(toWin)}</span>{/if}
 		</p>
 	</div>
-	{#if call !== null}<p class="call" aria-live="polite">{call}</p>{/if}
+	{#if call !== null || doing !== null}<p class="call" aria-live="polite">{turn === 'lit' ? (call ?? '') : (doing ?? '')}</p>{/if}
 </section>
 
 <style>

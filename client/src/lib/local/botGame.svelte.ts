@@ -1,7 +1,8 @@
 // A game against the bot, in this browser: one side the person's, the other the bot's, which answers
 // each of the person's moves from its worker (#lib/bot/bot.ts). The board and its moves are
-// LocalGame's; this adds whose side is whose, asking the bot, and the two endings besides two passes:
-// the bot resigns a game long lost (#lib/bot/endgame.ts), and the person may resign any time.
+// LocalGame's, each of the bot's kept with its search's value; this adds whose side is whose, asking
+// the bot, and the two endings besides two passes: the bot resigns a game long lost
+// (#lib/bot/endgame.ts), and the person may resign any time.
 //
 // Undo takes the person back to their own last move: it and the bot's answer, or only it while the
 // bot is still thinking. Nothing reaches the server.
@@ -18,9 +19,8 @@ export interface Opponent {
   move(position: Position, budget: Budget, signal: AbortSignal): Promise<Answer>;
 }
 
-/** A move made, by whom, with the search's value for it when the bot made it. */
-interface Ply {
-  readonly by: Color;
+/** What the bot's search made of a move the bot played: its value for the bot, if it gave one. */
+interface Searched {
   readonly value: number | null;
 }
 
@@ -29,24 +29,22 @@ export class BotGame {
   readonly bot: Color;
   /** Whether the bot is working out its move. */
   thinking = $state(false);
-  /** Why the bot couldn't make its move, until it's asked again (tryAgain). */
+  /** Why the bot couldn't make its move, until it's asked again (tryAgain): for the console, not the player. */
   trouble = $state<string | null>(null);
   /** The side that resigned, if one did. */
   resigned = $state<Color | null>(null);
 
-  readonly #game: LocalGame;
+  readonly #game: LocalGame<Searched>;
   readonly #rules: LocalRules;
   readonly #opponent: Opponent;
   readonly #budget: Budget;
-  /** Every move made, alongside the LocalGame's own record of them. */
-  #plies = $state.raw<readonly Ply[]>([]);
   /** The bot's search now, to stop it: an answer to any other is dropped. */
   #asking: AbortController | null = null;
 
   /** An empty board, the person playing `person`; when that's White, the bot makes the first move at once. */
   constructor(rules: LocalRules, radius: number, komi: number, person: Color, opponent: Opponent, budget: Budget) {
     this.#rules = rules;
-    this.#game = new LocalGame(rules, radius, komi);
+    this.#game = new LocalGame<Searched>(rules, radius, komi);
     this.#opponent = opponent;
     this.#budget = budget;
     this.person = person;
@@ -81,7 +79,7 @@ export class BotGame {
 
   /** Whether the person has a move of their own to take back. */
   get mayUndo(): boolean {
-    return !this.finished && this.#plies.some((ply) => ply.by === this.person);
+    return !this.finished && this.#game.played.some(({ move }) => move.color === this.person);
   }
 
   /** Whether passing now would end the game, as the rules say. */
@@ -93,14 +91,12 @@ export class BotGame {
   place(aim: Pick<Aim, "step" | "after">): void {
     if (!this.personToMove) return;
     this.#game.place(aim);
-    this.#made(this.person, null);
     this.#askBot();
   }
 
   pass(): void {
     if (!this.personToMove) return;
     this.#game.pass();
-    this.#made(this.person, null);
     this.#askBot();
   }
 
@@ -115,9 +111,8 @@ export class BotGame {
     if (!this.mayUndo) return;
     this.#stopBot();
     this.trouble = null;
-    const count = this.#plies.at(-1)?.by === this.person ? 1 : 2;
+    const count = this.#game.played.at(-1)?.move.color === this.person ? 1 : 2;
     for (let k = 0; k < count; k++) this.#game.undo();
-    this.#plies = this.#plies.slice(0, -count);
   }
 
   /** Asks the bot again for the move it couldn't make. */
@@ -128,10 +123,6 @@ export class BotGame {
   /** Stops the bot's search, for good: the game is being left. */
   close(): void {
     this.#stopBot();
-  }
-
-  #made(by: Color, value: number | null): void {
-    this.#plies = [...this.#plies, { by, value }];
   }
 
   /** Asks the bot for its move, when it's the bot's turn. Its answer is dropped if it's been stopped or asked again meanwhile. */
@@ -153,7 +144,7 @@ export class BotGame {
         if (this.#asking !== asking) return;
         this.#asking = null;
         this.thinking = false;
-        this.trouble = e instanceof Error ? e.message : String(e);
+        this.#stuck(e instanceof Error ? e.message : String(e));
       }
     );
   }
@@ -164,9 +155,15 @@ export class BotGame {
     this.thinking = false;
   }
 
+  #stuck(reason: string): void {
+    this.trouble = reason;
+    console.error(`The bot couldn't move: ${reason}.`);
+  }
+
   /** Plays the bot's answer, or resigns or passes for it as the endgame says. */
   #answer(position: Position, answer: Answer): void {
-    const values = [...this.#plies.filter((ply) => ply.by === this.bot).map((ply) => ply.value), answer.value];
+    const earlier = this.#game.played.filter(({ move }) => move.color === this.bot).map(({ note }) => note?.value ?? null);
+    const values = [...earlier, answer.value];
     const decided = verdict(values, position.passes > 0);
     if (decided === "resign") {
       this.resigned = this.bot;
@@ -175,11 +172,10 @@ export class BotGame {
     if (decided === "play" && answer.point) {
       const step = this.#rules.play(position, { kind: "place", ...answer.point });
       if (!isStep(step)) {
-        this.trouble = `its move was refused (${step.refused})`;
+        this.#stuck(`its move was refused (${step.refused})`);
         return;
       }
-      this.#game.place({ step, after: boardOf(this.#rules, step.after, step) });
-    } else this.#game.pass();
-    this.#made(this.bot, answer.value);
+      this.#game.place({ step, after: boardOf(this.#rules, step.after, step) }, { value: answer.value });
+    } else this.#game.pass({ value: answer.value });
   }
 }

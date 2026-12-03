@@ -31,7 +31,7 @@
 	const model = $derived(game && boardModel(game.board));
 	const scene = $derived(model && boardScene(model));
 	/** The move aimed at, as it would leave the board. */
-	const aimDrawn = $derived(aiming?.aimed && model ? aiming.drawn(model, aiming.aimed) : null);
+	const aimDrawn = $derived(model && aiming?.drawnOn(model));
 	/** Whether passing now would end the game: asked of the rules once, for the several places that say so. */
 	const passEnds = $derived(game?.passEnds ?? false);
 
@@ -54,31 +54,14 @@
 		const asked = Number(new URLSearchParams(location.search).get('size'));
 		size = SIZES.includes(asked) ? asked : 9;
 		game = new LocalGame(rules, radiusForSize(size), komiForSize(size));
-		aiming?.clear();
 	}
 
 	function onaim(at: Point | null): void {
-		if (model && !game?.finished) aiming?.aimAt(model, at);
-		else aiming?.clear();
+		if (model) aiming?.aimAt(model, at);
 	}
 
 	function onplay(at: Point): void {
-		if (!game || !model || !aiming || game.finished) return;
-		const press = aiming.press(model, at);
-		if ('refusal' in press) notice = { text: press.refusal };
-		else game.place(press.aim);
-		aiming.clear();
-	}
-
-	/** Passes, or takes back the last move: with the board changed, the aim is gone. */
-	function pass(): void {
-		game?.pass();
-		aiming?.clear();
-	}
-
-	function undo(): void {
-		game?.undo();
-		aiming?.clear();
+		if (model) aiming?.play(model, at, (aim) => game?.place(aim), (why) => (notice = { text: why }));
 	}
 </script>
 
@@ -104,7 +87,7 @@
 			aimed={aimDrawn?.board.analysis.score[side] ?? null}
 			toWin={finished ? null : shareToWin(side, position.komi)}
 			turn={!finished && side === toMove ? 'lit' : null}
-			call={!finished && side === toMove ? 'To play' : ''}
+			call="To play"
 		/>
 	{/snippet}
 	<!-- Both players sit at this screen, so the board is seen as a record is: Black at the bottom. -->
@@ -142,8 +125,8 @@
 			{#if finished}
 				<button class="primary" onclick={newGame}>New game</button>
 			{:else}
-				<button class:final={passEnds} onclick={pass}>{passEnds ? 'Pass and end' : 'Pass'}</button>
-				<button disabled={!mayUndo} onclick={undo}>Undo</button>
+				<button class:final={passEnds} onclick={() => game?.pass()}>{passEnds ? 'Pass and end' : 'Pass'}</button>
+				<button disabled={!mayUndo} onclick={() => game?.undo()}>Undo</button>
 			{/if}
 		{/snippet}
 	</Table>

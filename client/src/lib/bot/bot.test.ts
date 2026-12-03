@@ -1,7 +1,7 @@
 // The bot as a page holds it (./bot.ts), over a stand-in worker that keeps what it's sent and replies
 // as each test says.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Position } from "../board/rules";
 import { Bot, type WorkerLike } from "./bot";
 import { LEVELS } from "./levels";
@@ -26,6 +26,15 @@ function harness() {
 }
 
 describe("Bot", () => {
+  // A bot that couldn't load says why in the console.
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    logged.mockRestore();
+  });
+
   it("starts loading as soon as it's made", () => {
     expect(harness().sent).toEqual([{ kind: "warm" }]);
   });
@@ -76,6 +85,7 @@ describe("Bot", () => {
     target.dispatchEvent(Object.assign(new Event("error"), { message: "the script couldn't load" }));
     await expect(answer).rejects.toThrow("the script couldn't load");
     expect(told).toEqual([{ phase: "failed", message: "the script couldn't load" }]);
+    expect(logged).toHaveBeenCalledWith("The bot couldn't load: the script couldn't load.");
     await expect(bot.move(POSITION, LEVELS.easy)).rejects.toThrow("the script couldn't load");
   });
 

@@ -1,7 +1,7 @@
 // A game against the bot, with its rules stood in for (by ../board/standInRules.ts) and the bot too:
 // each move it's asked for waits until the test answers it. See ./botGame.svelte.ts.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardOf, isStep, type Color, type Move, type Position } from "../board/rules";
 import { standInRules } from "../board/standInRules";
 import { RESIGN_AFTER_MOVES } from "../bot/endgame";
@@ -56,6 +56,15 @@ const at = (x: number): Move => ({ kind: "place", x, y: 0.5 });
 const stone = (x: number, value: number | null = 0): Answer => ({ point: { x, y: 0.5 }, value });
 
 describe("BotGame", () => {
+  // A bot that couldn't move says why in the console.
+  let logged: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    logged.mockRestore();
+  });
+
   it("waits for the person's move when they have Black, and then asks the bot", async () => {
     const { game, asked } = setUp("B");
     expect([game.personToMove, game.thinking, asked.length]).toEqual([true, false, 0]);
@@ -165,6 +174,7 @@ describe("BotGame", () => {
     asked[0].fail("couldn't load /bot/model.onnx (404)");
     await settle();
     expect([game.trouble, game.thinking]).toEqual(["couldn't load /bot/model.onnx (404)", false]);
+    expect(logged).toHaveBeenCalledWith("The bot couldn't move: couldn't load /bot/model.onnx (404).");
     game.tryAgain();
     expect([game.trouble, game.thinking, asked.length]).toEqual([null, true, 2]);
     asked[1].answer(stone(0.2));

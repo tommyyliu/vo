@@ -41,13 +41,7 @@
 	const model = $derived(board && current && boardModel(board.boardAt(current)));
 	const scene = $derived(model && boardScene(model));
 	const over = $derived(board?.over ?? false);
-	const aim = $derived(aiming?.aimed && model ? aiming.drawn(model, aiming.aimed).drawing : null);
-
-	// Whatever is aimed at was aimed on the board shown before.
-	$effect(() => {
-		void current;
-		aiming?.clear();
-	});
+	const aim = $derived((model && aiming?.drawnOn(model)?.drawing) ?? null);
 
 	onMount(() => {
 		open();
@@ -143,17 +137,16 @@
 
 	function onaim(at: Point | null): void {
 		if (model && !over) aiming?.aimAt(model, at);
-		else aiming?.clear();
 	}
 
 	function onplay(at: Point): void {
-		if (!board || !model || !aiming || over) return;
-		const press = aiming.press(model, at);
-		if ('refusal' in press) {
-			notice = { text: press.refusal };
-			return;
-		}
-		board.play({ kind: 'place', x: press.aim.at.x, y: press.aim.at.y }, press.aim.step);
+		if (!model || over) return;
+		aiming?.play(
+			model,
+			at,
+			(aim) => board?.play({ kind: 'place', x: aim.at.x, y: aim.at.y }, aim.step),
+			(why) => (notice = { text: why })
+		);
 	}
 
 	/** Takes the move shown, and everything after it, out of the tree, after asking if there's more after it. */

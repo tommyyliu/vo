@@ -6,7 +6,7 @@
 	// its own.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount, untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
@@ -41,8 +41,9 @@
 	const passEnds = $derived(game?.passEnds ?? false);
 	/** The move drawn as aimed: the one sent and not yet answered, or else where this player is aiming. */
 	const aimDrawn = $derived.by(() => {
-		const showing = game?.sent && game.sent !== 'pass' ? game.sent : myMove ? (aiming?.aimed ?? null) : null;
-		return showing && model && aiming ? aiming.drawn(model, showing) : null;
+		if (!model || !aiming) return null;
+		if (game?.sent && game.sent !== 'pass') return aiming.drawn(model, game.sent);
+		return myMove ? aiming.drawnOn(model) : null;
 	});
 
 	onMount(() => {
@@ -60,9 +61,6 @@
 	$effect(() => {
 		const id = gameId;
 		failed = null;
-		// Whatever was aimed at was aimed on the last game's board. Untracked: this effect is for the
-		// address, and setting `aiming` below must not start the game over.
-		untrack(() => aiming?.clear());
 		// A game's id is a number; anything else is a mistyped link.
 		if (!/^\d+$/.test(id)) {
 			failed = { text: "There's no such game.", reload: false };
@@ -122,18 +120,10 @@
 
 	function onaim(at: Point | null): void {
 		if (model && myMove) aiming?.aimAt(model, at);
-		else aiming?.clear();
 	}
 
 	function onplay(at: Point): void {
-		if (!game || !model || !myMove || !aiming) return;
-		const press = aiming.press(model, at);
-		if ('refusal' in press) {
-			game.tell(press.refusal);
-			return;
-		}
-		game.place(press.aim);
-		aiming.clear();
+		if (model && myMove) aiming?.play(model, at, (aim) => game?.place(aim), (why) => game?.tell(why));
 	}
 
 	/** Makes this browser a guest, so it has a name to talk under, and joins the game again as them. */
@@ -181,7 +171,7 @@
 			aimed={aimDrawn?.board.analysis.score[side] ?? null}
 			toWin={result ? null : shareToWin(side, position.komi)}
 			turn={turnOf(side)}
-			call={players.you === side ? (turnOf(side) === 'lit' ? 'Your move' : '') : null}
+			call={players.you === side ? 'Your move' : null}
 		/>
 	{/snippet}
 	<h1 class="visually-hidden">{players.B.name} vs {players.W.name}</h1>

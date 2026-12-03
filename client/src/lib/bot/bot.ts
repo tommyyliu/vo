@@ -71,7 +71,7 @@ export class Bot {
 
   #receive(reply: FromBot): void {
     if (reply.kind === "status") {
-      this.#told(reply.status);
+      this.#tell(reply.status);
       return;
     }
     const waiting = this.#waiting.get(reply.id);
@@ -83,8 +83,14 @@ export class Bot {
   }
 
   #fail(message: string): void {
-    this.#told({ phase: "failed", message });
+    this.#tell({ phase: "failed", message });
     this.#end(new Error(message));
+  }
+
+  /** Tells the page how loading goes; why it failed goes to the console, the page saying only that it did. */
+  #tell(status: Status): void {
+    if (status.phase === "failed") console.error(`The bot couldn't load: ${status.message}.`);
+    this.#told(status);
   }
 
   /** Fails every move waiting, and every one asked for from now on, for `reason`. */
