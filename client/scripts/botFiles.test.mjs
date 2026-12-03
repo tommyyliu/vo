@@ -80,6 +80,16 @@ describe("syncBotFiles", () => {
     expect(gunzipSync(await copy(".gz")).toString()).toBe(CONTENTS["model.onnx"]);
   });
 
+  it("writes the copies again for a file kept without them, without fetching it", async () => {
+    await syncBotFiles(RELEASE, folder, network().options);
+    await rm(path.join(here, "model.onnx.br"));
+    const again = network();
+    await syncBotFiles(RELEASE, folder, again.options);
+    expect(again.asked).toEqual([]);
+    expect(again.said).toContain("bot: kept, with its copies written again, model.onnx");
+    expect(brotliDecompressSync(await readFile(path.join(here, "model.onnx.br"))).toString()).toBe(CONTENTS["model.onnx"]);
+  });
+
   it("refuses a file whose size or hash isn't the pinned one, and leaves nothing of it behind", async () => {
     const wrong = "the modem ".repeat(100);
     for (const [sent, why] of [[CONTENTS["model.onnx"] + "!", "bytes, not the pinned"], [wrong, "sha256"]]) {

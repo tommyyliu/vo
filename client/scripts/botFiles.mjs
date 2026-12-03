@@ -4,13 +4,15 @@
 // build. A release's files are never changed under the same name, so a browser may keep them for good.
 //
 // A file already there with the right hash is kept, so the network is needed only for a file that's
-// missing or has changed. Its copies are written before it, so where a file stands, so do they.
+// missing or has changed. Its copies are written before it, and written again for a file kept
+// without them all, such as after a change to what copies there are: a file left without its
+// copies still works, sent as it is, so nothing else would say they're missing.
 // Anything else in the folder, such as an older release or a download cut short, is removed. The
 // network, the pause between attempts and what's said along the way can be passed in, so this can be
 // tested without any of them.
 
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { COPIES, writeCompressed } from "./compress.mjs";
 
@@ -63,7 +65,14 @@ async function sweep(folder, kept, say) {
  */
 async function ensure({ name, size, sha256: wanted }, from, folder, network) {
   const file = path.join(folder, name);
-  if ((await hashOf(file)) === wanted) return "kept";
+  const there = await contentsOf(file);
+  if (there && sha256(there) === wanted) {
+    if (await hasCopies(file)) return "kept";
+    // A copy not worth writing, of a file that hardly compresses, is written again each time: the
+    // bot's files all compress.
+    await writeCompressed(file, there);
+    return "kept, with its copies written again,";
+  }
   const url = `${from}/${name}`;
   const bytes = await download(url, network);
   if (bytes.length !== size) throw new Error(`${url} has ${bytes.length} bytes, not the pinned ${size}`);
@@ -78,13 +87,19 @@ async function ensure({ name, size, sha256: wanted }, from, folder, network) {
   return "fetched";
 }
 
-/** The hash of what's at `file` now, or null when there's nothing. */
-async function hashOf(file) {
+/** What's at `file` now, or null when there's nothing. */
+async function contentsOf(file) {
   try {
-    return sha256(await readFile(file));
+    return await readFile(file);
   } catch {
     return null;
   }
+}
+
+/** Whether every compressed copy of `file` stands beside it. */
+async function hasCopies(file) {
+  const there = await Promise.all(COPIES.map((ending) => access(file + ending).then(() => true, () => false)));
+  return there.every(Boolean);
 }
 
 /**

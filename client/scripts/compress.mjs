@@ -6,7 +6,8 @@
 // Compressed once, when the file is made, not each time a browser asks: Brotli at its best takes
 // about half a minute on the bot's largest file.
 
-import { rename, rm, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 import zlib from "node:zlib";
 
@@ -46,4 +47,18 @@ export async function writeCompressed(file, bytes) {
     written.push(ending);
   }
   return written;
+}
+
+/**
+ * Writes the compressed copies of every file in `folder`, at any depth, but those under its
+ * subfolders named in `skip`, and the copies themselves. Answers how many files it took.
+ */
+export async function compressFolder(folder, { skip = [] } = {}) {
+  const skipped = skip.map((name) => path.join(folder, name) + path.sep);
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .filter((file) => !skipped.some((prefix) => file.startsWith(prefix)) && !COPIES.some((ending) => file.endsWith(ending)));
+  await Promise.all(files.map(async (file) => writeCompressed(file, await readFile(file))));
+  return files.length;
 }
