@@ -6,7 +6,7 @@ export const SMALLEST = 9;
 /** The largest board a game can have. */
 export const LARGEST = 19;
 
-/** The sizes ratings are kept and ranked at, the server's LADDER_SIZES, and the ones a page offers. */
+/** The sizes ratings are kept and ranked at, the server's LADDER_SIZES, marked on a size slider. */
 export const LADDER_SIZES: readonly number[] = [9, 13, 19];
 
 /** The size an address asks for (?size=11) when a board can have it, and `otherwise` when not. */

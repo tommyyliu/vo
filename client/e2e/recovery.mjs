@@ -3,7 +3,7 @@
 // another tab of the same player isn't pulled into a game it didn't make; and a tab back too late hears
 // its game was called off. The losses are staged by routing a page's lobby socket through a proxy.
 
-import { check, done, lookFor, newPage, pathOf, person, play, SITE, wait } from "./lib.mjs";
+import { check, done, lookFor, newPage, pathOf, person, play, sizeSlider, SITE, wait } from "./lib.mjs";
 
 /**
  * A page on Play whose lobby socket runs through a proxy the test steers: it can swallow the next
@@ -70,7 +70,7 @@ async function steered(name, context) {
   const thirteen = await person("another tab, same player", { context: nine.context() });
   const eve = await person("eve");
   await lookFor(eve, 13);
-  await thirteen.getByLabel("13", { exact: true }).check();
+  await sizeSlider(thirteen).fill("13");
   await thirteen.getByRole("button", { name: "Play online" }).click();
   await thirteen.waitForURL(/\/game\/\d+$/);
   proxy.cut();

@@ -4,7 +4,7 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { SITE, api, check, clickBoard, done, guestGame, newPage, refusal } from "./lib.mjs";
+import { SITE, api, check, clickBoard, done, guestGame, newPage, refusal, sizeSlider } from "./lib.mjs";
 
 /** The move a page's analysis board shows, as its panel says it: "Move 3: Black played", or "The start". */
 const showing = async (page) => (await page.locator(".panel strong").innerText()).replace(/\.$/, "");
@@ -157,21 +157,17 @@ async function download(page) {
   await page.goto(`${SITE}/analysis`);
   await page.getByText("The start").waitFor();
   await page.locator("textarea").fill("Opening notes.");
-  await page.getByLabel("19", { exact: true }).check();
+  await sizeSlider(page).fill("19");
   await page.waitForURL(/size=19$/);
   const komi = (await page.locator(".panel").innerText()).includes("+ 2% komi");
   check(komi, "an empty board can change size, which the address keeps");
   check((await page.locator("textarea").inputValue()) === "Opening notes.", "changing size keeps the opening comment");
   await place(page, 0.5, 0.5);
-  check((await page.getByLabel("13", { exact: true }).count()) === 0, "and can't once a move is played on it");
+  check((await sizeSlider(page).count()) === 0, "and can't once a move is played on it");
 
   await page.goto(`${SITE}/analysis?size=11`);
   await page.getByText("The start").waitFor();
-  const offered = await page.locator(".segments label").allInnerTexts();
-  check(offered.join() === "9,11,13,19" && (await page.getByLabel("11", { exact: true }).isChecked()), `a link can ask for any size, offered beside the usual ones: ${offered}`);
-  await page.getByLabel("13", { exact: true }).check();
-  await page.waitForURL(/size=13$/);
-  check((await page.locator(".segments label").count()) === 3, "until another is chosen");
+  check((await sizeSlider(page).inputValue()) === "11" && (await page.getByText("Size 11").isVisible()), "a link can ask for any size between");
 }
 
 // ---- A finished game, reviewed ----

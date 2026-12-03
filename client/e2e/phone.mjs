@@ -29,7 +29,7 @@ const role = async (page) => {
 
 {
   const cal = await phone("cal"), dee = await phone("dee");
-  await cal.getByRole("button", { name: "Play a friend" }).click();
+  await cal.getByRole("button", { name: "Send a link" }).click();
   await cal.waitForURL(/\/c\//);
   await cal.getByText("Waiting for your friend").waitFor();
   check(!(await cal.getByRole("button", { name: "Copy" }).isVisible()), "the link page hides Copy, since the clipboard needs a secure page");

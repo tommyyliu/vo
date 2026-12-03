@@ -59,16 +59,16 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
     return { page, account: name };
   };
   const guest = await person("guest");
+  const casual = guest.getByText("Casual. Sign up for rated games.");
+  await casual.waitFor();
   check(
-    (await guest.getByLabel("Rated", { exact: true }).isDisabled()) &&
-      (await guest.getByLabel("Casual", { exact: true }).isChecked()) &&
-      (await guest.getByText("Rated games are for players with an account.").isVisible()),
-    "a guest can't choose a rated game: Rated is disabled, Casual chosen, and the page says why",
+    (await guest.getByLabel("Rated", { exact: true }).count()) === 0 && (await casual.getByRole("link", { name: "Sign up" }).count()) === 1,
+    "a guest isn't offered a rated game: their games are casual, and Sign up is the way to rated ones",
   );
 
   // By link: casual, even between two accounts with Rated chosen.
   const maker = await account("maker"), friend = await account("friend");
-  await maker.page.getByRole("button", { name: "Play a friend" }).click();
+  await maker.page.getByRole("button", { name: "Send a link" }).click();
   await maker.page.waitForURL(/\/c\/[0-9a-f]{12}$/);
   await maker.page.getByText("A casual game, on a board 9 stones across.").waitFor();
   await friend.page.goto(maker.page.url());

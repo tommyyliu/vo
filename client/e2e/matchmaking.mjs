@@ -4,7 +4,7 @@
 // paired tab whose news is slow is sent its game when it next asks. Nobody sees anyone else's search, so a search that should have gone is
 // checked by someone else searching the same and being left to wait.
 
-import { check, done, lookFor, pathOf, person, play, stillLooking, text } from "./lib.mjs";
+import { check, done, lookFor, pathOf, person, play, sizeSlider, stillLooking, text } from "./lib.mjs";
 
 /** Waits for a page to be in a game, and answers whether it's that page's move there. */
 async function toMove(page) {
@@ -17,7 +17,7 @@ async function toMove(page) {
   const ann = await person("ann"), ben = await person("ben");
   await lookFor(ann, 9);
   check(/Waiting \d/.test(await text(ann)), "the first to press waits");
-  check(await ann.getByLabel("13", { exact: true }).isDisabled(), "while she waits, the size she's looking for can't be changed");
+  check(await sizeSlider(ann).isDisabled(), "while she waits, the size she's looking for can't be changed");
   await play(ben, 9);
   await ben.waitForURL(/\/game\/\d+$/);
   await ann.waitForURL(ben.url(), { timeout: 5000 });

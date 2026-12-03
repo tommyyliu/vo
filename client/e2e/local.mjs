@@ -1,7 +1,7 @@
 // Two people at one screen, on /play/local: playing, taking back and passing, the board size from the
 // Play page, and how fingers, pens and mice aim and play.
 
-import { SITE, check, done, newPage, person, stones } from "./lib.mjs";
+import { SITE, check, done, newPage, person, sizeSlider, stones } from "./lib.mjs";
 
 /** How far above a finger a held or sliding touch aims, in pixels. */
 const LIFT = 44;
@@ -50,7 +50,7 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
 // ---- The board size comes from the Play page ----
 {
   const play = await person("player");
-  await play.getByLabel("13", { exact: true }).check();
+  await sizeSlider(play).fill("13");
   await play.getByRole("link", { name: "Same device" }).click();
   await play.waitForURL("**/play/local?size=13");
   // Black needs half the board, and half the komi more.

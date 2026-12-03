@@ -7,6 +7,7 @@
 	// needs the browser: the address, files, asking first, and keys.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import SizeSlider from '#lib/SizeSlider.svelte';
 	import TreeView from '#lib/analysis/TreeView.svelte';
 	import { AnalysisBoard } from '#lib/analysis/analysisBoard.svelte.ts';
 	import { SgfError, readResult, type GameInfo } from '#lib/analysis/sgf.ts';
@@ -14,7 +15,7 @@
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
-	import { LADDER_SIZES, komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
+	import { komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import type { Point, Rules } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
@@ -29,8 +30,6 @@
 	let board = $state.raw<AnalysisBoard | null>(null);
 	/** The size of an empty board, which can change until a move is played on it. */
 	let size = $state(9);
-	/** The sizes offered for an empty board: the usual ones, and the board's own when a link asked for another. */
-	const sizes = $derived(LADDER_SIZES.includes(size) ? LADDER_SIZES : [...LADDER_SIZES, size].sort((a, b) => a - b));
 	let failed = $state('');
 	/** What came of opening a file, when it wasn't all opened. */
 	let opening = $state('');
@@ -241,14 +240,9 @@
 			{:else}
 				<h1>Analysis</h1>
 				{#if board.untouched}
-					<fieldset class="choices">
-						<legend class="visually-hidden">Board size</legend>
-						<div class="segments">
-							{#each sizes as choice (choice)}
-								<label><input type="radio" bind:group={size} value={choice} onchange={resize} /> {choice}</label>
-							{/each}
-						</div>
-					</fieldset>
+					<!-- The slider says the size to a screen reader. -->
+					<p aria-hidden="true">Size {size}</p>
+					<SizeSlider bind:size onchange={resize} />
 				{/if}
 			{/if}
 

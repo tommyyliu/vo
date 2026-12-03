@@ -40,7 +40,7 @@ const settle = (page) => page.waitForTimeout(300);
 /** A game by link between two new guests on the Play page, with both on the game's page. */
 async function linkGame() {
   const maker = await person("maker"), friend = await person("friend");
-  await maker.getByRole("button", { name: "Play a friend" }).click();
+  await maker.getByRole("button", { name: "Send a link" }).click();
   await maker.waitForURL(/\/c\/[0-9a-f]{12}$/);
   await maker.getByText("Waiting for your friend").waitFor();
   await friend.goto(maker.url());
@@ -57,7 +57,7 @@ async function linkGame() {
 // ---- A whole game by link, watched, with a reload ----
 {
   const alice = await person("challenger");
-  await alice.getByRole("button", { name: "Play a friend" }).click();
+  await alice.getByRole("button", { name: "Send a link" }).click();
   await alice.waitForURL(/\/c\/[0-9a-f]{12}$/);
   const link = alice.url();
   await alice.getByText("Waiting for your friend").waitFor();

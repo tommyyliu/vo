@@ -1,26 +1,26 @@
 <script lang="ts">
-	// Playing whoever's around: Play online, with its choice of a rated game or a casual one, beside
-	// the page's other ways to start a game, as buttons and quiet lines under them, which all give
-	// way to the search while there is one. The
+	// Playing whoever's around: Play online, with an account's choice of a rated game or a casual one
+	// beside it, and the page's other ways to start a game under it, all giving way to the search
+	// while there is one. A guest's games are casual, and the page says how to play rated ones. The
 	// lobby does the talking (see ./playLobby.svelte.ts). This page is where you wait, so the lobby
 	// lives as long as it does.
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { onMount, type Snippet } from 'svelte';
 	import { chime, primeChime } from './chime';
 	import { me } from './me.svelte';
 	import { PlayLobby } from './playLobby.svelte';
+	import { signInLink } from './signingIn';
 	import type { Searching } from './wire';
 
 	let {
 		/** The board size to look for. */
 		size,
-		/** The page's other ways to start a game, as buttons, shown beside Play online. */
+		/** The page's other ways to start a game, shown under Play online. */
 		children,
-		/** More ways to start a game, as quiet lines, shown under the buttons. */
-		lines,
 		/** Whether this page is searching, or about to: what it searches for is fixed meanwhile. */
 		searching = $bindable(false)
-	}: { size: number; children: Snippet; lines?: Snippet; searching?: boolean } = $props();
+	}: { size: number; children: Snippet; searching?: boolean } = $props();
 
 	/** Whether an account would rather play rated or casual. */
 	let wantsRated = $state(true);
@@ -85,62 +85,45 @@
 		<button onclick={() => lobby.cancel()}>Cancel</button>
 	</div>
 {:else}
-	<div class="ways">
-		<div class="online">
-			<button class="primary" onclick={playOnline} disabled={lobby.busy}>
-				{lobby.joining ? 'Joining…' : 'Play online'}
-			</button>
+	<div class="online">
+		<button class="primary" onclick={playOnline} disabled={lobby.busy}>
+			{lobby.joining ? 'Joining…' : 'Play online'}
+		</button>
+		{#if account}
 			<fieldset class="choices" disabled={lobby.busy}>
 				<legend class="visually-hidden">Rated or casual</legend>
 				<div class="segments">
-					<label title={account ? undefined : 'Rated games are for players with an account'}>
-						<input type="radio" name="kind" checked={rated} disabled={!account} onchange={() => (wantsRated = true)} />
-						Rated
-					</label>
-					<label>
-						<input type="radio" name="kind" checked={!rated} onchange={() => (wantsRated = false)} />
-						Casual
-					</label>
+					<label><input type="radio" name="kind" checked={rated} onchange={() => (wantsRated = true)} /> Rated</label>
+					<label><input type="radio" name="kind" checked={!rated} onchange={() => (wantsRated = false)} /> Casual</label>
 				</div>
 			</fieldset>
-		</div>
-		{@render children()}
+		{:else}
+			<p class="quiet">Casual. <a href={signInLink('/signup', page.url)}>Sign up</a> for rated games.</p>
+		{/if}
 	</div>
-	{#if lines}<div class="lines">{@render lines()}</div>{/if}
-	{#if !account}<p class="quiet">Rated games are for players with an account.</p>{/if}
+	{@render children()}
 {/if}
 {#if !lobby.connected}<p class="quiet">Reconnecting…</p>{/if}
 {#if lobby.error}<p role="alert">{lobby.error}</p>{/if}
 
 <style>
-	/* The ways to start a game: Play online across the row, the page's others sharing the next. */
-	.ways {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: var(--space-2);
-	}
-
-	.ways > :global(*) {
-		width: 100%;
-	}
-
-	.ways > :first-child {
-		grid-column: 1 / -1;
-	}
-
-	/* Play online, with its choice of rated or casual beside it. */
+	/* Play online, with an account's choice of rated or casual, or a guest's line, beside it. */
 	.online {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: var(--space-2);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
+		margin-bottom: var(--space-4);
 	}
 
-	.lines {
-		margin-top: var(--space-2);
-	}
-
-	.lines :global(p) {
+	.online p {
 		margin: 0;
+	}
+
+	/* Small beside the button: what's chosen is Play online. */
+	.online .segments label {
+		padding: 0.25rem 0.8rem;
+		font-size: 0.875rem;
 	}
 
 	/* While searching, this stands where the ways to start a game were. */

@@ -1,10 +1,11 @@
 <script lang="ts">
-	// The front door, one click from a game: online with whoever's around, with a friend sent a
-	// link, two people at this screen, or against the bot at a level, all on the board size chosen at
-	// the top. Nobody chooses a side: it's drawn when the game starts. A game with a friend is casual;
-	// online, an account chooses a rated game or a casual one (see PlayOnline).
+	// The front door, one click from a game. Above a line, what every way of playing shares: the board
+	// size, and the time. Below it the ways: online with whoever's around, the one to press first;
+	// then against the bot at a level, and with a friend sent a link or at this screen. Nobody chooses
+	// a side: it's drawn when the game starts. A game with a friend is casual; online, an account
+	// chooses a rated game or a casual one (see PlayOnline).
 	import { goto } from '$app/navigation';
-	import { LADDER_SIZES } from '#lib/board/sizes.ts';
+	import SizeSlider from '#lib/SizeSlider.svelte';
 	import { LEVEL_NAME, LEVELS } from '#lib/bot/levels.ts';
 	import PlayOnline from '#lib/live/PlayOnline.svelte';
 	import { primeChime } from '#lib/live/chime.ts';
@@ -44,29 +45,30 @@
 <div class="start">
 	<h1 class="visually-hidden">Play</h1>
 
-	<!-- The sizes say what they are; the words are for screen readers. -->
-	<fieldset class="choices" disabled={searching}>
-		<legend class="visually-hidden">Board size</legend>
-		<div class="segments">
-			{#each LADDER_SIZES as choice (choice)}
-				<label><input type="radio" bind:group={size} value={choice} /> {choice}</label>
-			{/each}
-		</div>
-	</fieldset>
+	<div class="shared">
+		<!-- The slider says the size to a screen reader. -->
+		<p class="size" aria-hidden="true">Size {size}</p>
+		<SizeSlider bind:size disabled={searching} />
+		<!-- The clock every game online has: Clock::STANDARD in server/src/games.rs. -->
+		<p class="quiet">10 minutes each, and 10 more seconds every move</p>
+	</div>
 
 	<!-- Once it's known who this browser plays as, so the lobby isn't joined twice over. -->
 	{#if me.known}
 		<PlayOnline {size} bind:searching>
-			<button onclick={playAFriend} disabled={making}>Play a friend</button>
-			<a class="button" href="/play/local?size={size}">Same device</a>
-			{#snippet lines()}
-				<p>
-					Play a bot:
-					{#each LEVELS as level, k (level)}
-						{#if k > 0}{' · '}{/if}<a href="/play/bot?level={level}&size={size}">{LEVEL_NAME[level]}</a>
+			<div class="ways">
+				<span class="quiet">Play a bot</span>
+				<span class="options">
+					{#each LEVELS as level (level)}
+						<a href="/play/bot?level={level}&size={size}">{LEVEL_NAME[level]}</a>
 					{/each}
-				</p>
-			{/snippet}
+				</span>
+				<span class="quiet">Play a friend</span>
+				<span class="options">
+					<button class="link" onclick={playAFriend} disabled={making}>Send a link</button>
+					<a href="/play/local?size={size}">Same device</a>
+				</span>
+			</div>
 		</PlayOnline>
 	{/if}
 
@@ -78,8 +80,43 @@
 	.start {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-3);
+		gap: var(--space-4);
 		width: min(100%, var(--text-width));
 		margin: clamp(var(--space-4), 10vh, 6rem) auto 0;
+	}
+
+	/* What every way of playing shares, set off from the ways by a line. */
+	.shared {
+		padding-bottom: var(--space-4);
+		border-bottom: 1px solid var(--line);
+	}
+
+	.size {
+		margin: 0 0 var(--space-2);
+		font: 700 clamp(3.5rem, 2rem + 6vw, 4.5rem) / 1 var(--display);
+		letter-spacing: -0.04em;
+	}
+
+	.quiet {
+		margin: var(--space-2) 0 0;
+		color: var(--ink-quiet);
+	}
+
+	/* Each other way to play: its name, then the games it starts. */
+	.ways {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: var(--space-3) var(--space-5);
+	}
+
+	.ways .quiet {
+		margin: 0;
+	}
+
+	.options {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		font-weight: 500;
 	}
 </style>

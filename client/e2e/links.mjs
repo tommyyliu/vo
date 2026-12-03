@@ -70,7 +70,7 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
 // ---- Forty guests accept one link at once ----
 {
   const maker = await person("maker");
-  await maker.getByRole("button", { name: "Play a friend" }).click();
+  await maker.getByRole("button", { name: "Send a link" }).click();
   await maker.waitForURL(/\/c\//);
   await maker.getByText("Waiting for your friend").waitFor();
   const link = maker.url().split("/c/")[1];

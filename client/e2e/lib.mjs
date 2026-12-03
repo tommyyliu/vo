@@ -62,9 +62,12 @@ export const text = (page) => page.locator("body").innerText();
 export const pathOf = (page) => new URL(page.url()).pathname;
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The size slider on a page, on Play or analysis. */
+export const sizeSlider = (page) => page.getByRole("slider", { name: "Board size" });
+
 /** Picks a board size, and presses Play online. */
 export async function play(page, size) {
-  await page.getByLabel(String(size), { exact: true }).check();
+  await sizeSlider(page).fill(String(size));
   await page.getByRole("button", { name: "Play online" }).click();
 }
 
