@@ -14,6 +14,8 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
   await play.getByRole("link", { name: "Same device" }).click();
   await play.waitForURL(/\/play\/local/);
   await play.locator(".board").waitFor();
+  const current = await play.getByRole("navigation", { name: "Pages" }).locator("[aria-current=page]").innerText();
+  check(current === "Play", `the header counts it as one of Play's pages: "${current}"`);
   /** The side to play, as its lit seat names it. */
   const toPlay = () => play.locator(".seat.lit").getAttribute("aria-label");
   const news = () => play.locator(".news").innerText();

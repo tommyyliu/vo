@@ -16,9 +16,9 @@
 
 	let error = $state('');
 
-	/** The site's pages, each with whether an address belongs to it. */
+	/** The site's pages, each with whether an address belongs to it. Play's own are under /play/, with the slash: /player is a profile's. */
 	const PAGES = [
-		{ href: '/', label: 'Play', owns: (path: string) => path === '/' || path.startsWith('/play') },
+		{ href: '/', label: 'Play', owns: (path: string) => path === '/' || path.startsWith('/play/') },
 		{ href: '/watch', label: 'Watch', owns: (path: string) => path === '/watch' },
 		{ href: '/ladder', label: 'Ladder', owns: (path: string) => path === '/ladder' },
 		{ href: '/analysis', label: 'Analysis', owns: (path: string) => path === '/analysis' }

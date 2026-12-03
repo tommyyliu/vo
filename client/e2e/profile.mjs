@@ -40,6 +40,7 @@ check((await black.locator(".seat").getByRole("link", { name: whiteName }).count
 await black.getByRole("link", { name: blackName }).first().click();
 await black.waitForURL(profileOf(blackName));
 check(true, "the header's name leads to your own profile");
+check((await black.locator("[aria-current=page]").count()) === 0, "and no page in the header is marked as the one you're on");
 await black.getByRole("heading", { name: "Record" }).waitFor();
 check(JSON.stringify(await rows(black, "Record")) === JSON.stringify([["9", "1", "0", "0"]]), "the winner's record has the win");
 const [row] = await rows(black, "Games");
