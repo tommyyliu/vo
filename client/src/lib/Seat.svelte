@@ -16,8 +16,8 @@
 <script lang="ts">
 	// One side at a game, as the page seats it: its stone and player, its clock, its share of the
 	// board and the share it needs to win. Whose move it is shows on the seat: filled with ink for a
-	// player at this screen, and saying so; outlined for anyone else, so a page stays calm while it
-	// waits without looking switched off.
+	// player at this screen; outlined for anyone else, so a page stays calm while it waits without
+	// looking switched off. Under it, a line the page gives, such as "Your move" or what a bot is doing.
 	import { percent, SIDE_NAME } from '#lib/words.ts';
 	import Name from '#lib/live/Name.svelte';
 	import type { Side } from '#lib/live/wire.ts';
@@ -25,6 +25,8 @@
 	interface Props {
 		side: Side;
 		seated?: Seated | null;
+		/** What a seat with nobody online in it is called, such as "You": the side's name when not given. */
+		name?: string | null;
 		/** Their time left, as the page shows it, in a game with clocks. */
 		clock?: string | null;
 		/** Their share of the board now, from 0 to 1, and after the move being aimed, if one is. */
@@ -34,13 +36,14 @@
 		toWin: number | null;
 		/** Whether it's this side's move: `lit` for a player at this screen, `outlined` for anyone else. */
 		turn?: 'lit' | 'outlined' | null;
-		/** What a lit seat says, such as "Your move". A seat that can be lit keeps room for it. */
+		/** What the seat says under it now, such as "Your move", or "" for nothing now. A seat given one keeps room for it. */
 		call?: string | null;
 	}
 
 	let {
 		side,
 		seated = null,
+		name = null,
 		clock = null,
 		share,
 		aimed = null,
@@ -50,7 +53,7 @@
 	}: Props = $props();
 </script>
 
-<section class="seat" class:lit={turn === 'lit'} class:outlined={turn === 'outlined'} aria-label={seated ? `${SIDE_NAME[side]}: ${seated.player.name}` : SIDE_NAME[side]}>
+<section class="seat" class:lit={turn === 'lit'} class:outlined={turn === 'outlined'} aria-label={seated ? `${SIDE_NAME[side]}: ${seated.player.name}` : name ? `${SIDE_NAME[side]}: ${name}` : SIDE_NAME[side]}>
 	<p class="who">
 		<span class="stone {side}" aria-hidden="true"></span>
 		{#if seated}
@@ -58,7 +61,7 @@
 			{#if seated.rating}<span class="quiet">{seated.rating}</span>{/if}
 			{#if seated.you}<span class="tag">you</span>{/if}
 		{:else}
-			<span class="name">{SIDE_NAME[side]}</span>
+			<span class="name">{name ?? SIDE_NAME[side]}</span>
 		{/if}
 	</p>
 	<div class="row">
@@ -70,7 +73,7 @@
 			{#if toWin !== null}<span class="quiet">needs {percent(toWin)}</span>{/if}
 		</p>
 	</div>
-	{#if call !== null}<p class="call" aria-live="polite">{turn === 'lit' ? call : ''}</p>{/if}
+	{#if call !== null}<p class="call" aria-live="polite">{call}</p>{/if}
 </section>
 
 <style>

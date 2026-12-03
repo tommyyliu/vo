@@ -23,14 +23,14 @@
 	 * theirs, such as a profile, lights none of them.
 	 */
 	const PAGES: readonly { href: string; label: string; routes: readonly RouteId[] }[] = [
-		{ href: '/', label: 'Play', routes: ['/', '/play/local'] },
+		{ href: '/', label: 'Play', routes: ['/', '/play/local', '/play/bot'] },
 		{ href: '/watch', label: 'Watch', routes: ['/watch'] },
 		{ href: '/ladder', label: 'Ladder', routes: ['/ladder'] },
 		{ href: '/analysis', label: 'Analysis', routes: ['/analysis'] }
 	];
 
 	/** The games, online or at one screen, whose board takes all the room the screen has, so the site widens for them. */
-	const WIDE: readonly RouteId[] = ['/game/[id]', '/play/local'];
+	const WIDE: readonly RouteId[] = ['/game/[id]', '/play/local', '/play/bot'];
 	const wide = $derived(page.route.id !== null && WIDE.includes(page.route.id));
 
 	// Asked once for the whole site, so pages find `me` ready, or about to be.

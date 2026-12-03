@@ -15,6 +15,9 @@ export const LEVELS: Readonly<Record<Level, Budget>> = {
   hard: { thinkMillis: 15_000, maxSimulations: 2_000 },
 };
 
+/** Each level as a page names it. */
+export const LEVEL_NAME: Readonly<Record<Level, string>> = { easy: "Easy", normal: "Normal", hard: "Hard" };
+
 /** Whether a word, such as one from an address, names a level. */
 export function isLevel(word: string): word is Level {
   return Object.hasOwn(LEVELS, word);

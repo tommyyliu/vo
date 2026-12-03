@@ -181,7 +181,7 @@
 			aimed={aimDrawn?.board.analysis.score[side] ?? null}
 			toWin={result ? null : shareToWin(side, position.komi)}
 			turn={turnOf(side)}
-			call={players.you === side ? 'Your move' : null}
+			call={players.you === side ? (turnOf(side) === 'lit' ? 'Your move' : '') : null}
 		/>
 	{/snippet}
 	<h1 class="visually-hidden">{players.B.name} vs {players.W.name}</h1>

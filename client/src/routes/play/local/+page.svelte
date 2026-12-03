@@ -104,7 +104,7 @@
 			aimed={aimDrawn?.board.analysis.score[side] ?? null}
 			toWin={finished ? null : shareToWin(side, position.komi)}
 			turn={!finished && side === toMove ? 'lit' : null}
-			call="To play"
+			call={!finished && side === toMove ? 'To play' : ''}
 		/>
 	{/snippet}
 	<!-- Both players sit at this screen, so the board is seen as a record is: Black at the bottom. -->
