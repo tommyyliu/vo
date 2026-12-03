@@ -72,10 +72,10 @@ async function linkGame() {
   const game = bob.url();
   await alice.waitForURL(game, { timeout: 5000 });
   check(true, "accepting takes both to the game");
-  check((await alice.getByText("you", { exact: true }).count()) === 1, "the challenger's page marks them as you");
   const [black, white] = await bySide(gameOf(bob), alice, bob);
   await black.getByText("Your move").waitFor();
   await white.getByText("Waiting for").waitFor();
+  check((await alice.getByText("you", { exact: true }).count()) === 1, "the challenger's page marks them as you");
 
   const moves = [[0.5, 0.5], [0.3, 0.3], [0.7, 0.7], [0.3, 0.7], [0.7, 0.3], [0.5, 0.2]];
   for (const [k, [x, y]] of moves.entries()) {

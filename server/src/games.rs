@@ -573,11 +573,19 @@ pub async fn interrupt_unfinished(db: &PgPool) -> sqlx::Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::komi;
+    use super::{draw_sides, komi};
 
     #[test]
     fn komi_is_a_whole_percent_of_the_board() {
         let komis: Vec<f64> = [9, 11, 13, 19].into_iter().map(komi).collect();
         assert_eq!(komis, [0.09, 0.06, 0.04, 0.02]);
+    }
+
+    #[test]
+    fn sides_are_drawn_either_way() {
+        let draws: Vec<(i64, i64)> = (0..64).map(|_| draw_sides(1, 2).unwrap()).collect();
+        assert!(draws.iter().all(|&draw| draw == (1, 2) || draw == (2, 1)));
+        // Each way is drawn about half the time: never in 64 draws is a chance of 1 in 2⁶³.
+        assert!(draws.contains(&(1, 2)) && draws.contains(&(2, 1)));
     }
 }

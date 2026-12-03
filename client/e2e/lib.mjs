@@ -152,6 +152,9 @@ export async function signUp(page) {
   return name;
 }
 
+/** Who a page's browser plays as. */
+const nameOf = async (page) => JSON.parse((await api(page, "GET", "/me")).text).name;
+
 /**
  * Two players' pages as Black's and White's, in `game`, which they're both playing: sides are drawn
  * when a game starts. Read off the first one's profile, so neither page need be on the game.
@@ -184,8 +187,6 @@ export async function guestGame() {
   return { black, white, game, blackName: await nameOf(black), whiteName: await nameOf(white) };
 }
 
-/** Who a page's browser plays as. */
-const nameOf = async (page) => JSON.parse((await api(page, "GET", "/me")).text).name;
 
 /**
  * A rated game between two new accounts, found online on size 9, with both on the game's page and
