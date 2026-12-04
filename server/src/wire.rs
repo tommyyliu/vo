@@ -4,11 +4,14 @@
 //!
 //! `PlayerName` is here too, though the API's answers use it as well: it's how a browser is told
 //! who anyone is. Besides these messages, every socket carries a heartbeat (see `sockets`).
+//!
+//! There are three sockets: a game's (`FromBrowser`, `ToBrowser`), a review's (`FromReview`,
+//! `ToReview`), and the Play page's (`FromPlay`, `ToPlay`).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::games::{GameResult, Move, Side};
+use crate::games::{GameRecord, GameResult, Move, Side};
 use crate::ratings::{Estimate, GameRatings};
 
 /// A player as others see them: their name, and whether they're a guest, so a page can mark it.
@@ -75,11 +78,19 @@ pub enum FromBrowser {
     DeclineUndo {
         number: usize,
     },
+    /// Once the game is over: goes over it in a review. A public one goes to the review of it
+    /// going on, if there is one, or else to this player's own, taking everyone at the game along;
+    /// a private one, to this player's own private review of it. See `reviews`.
+    Review {
+        private: bool,
+    },
 }
 
 /// To a tab on a game's page.
 #[derive(Serialize, TS)]
 #[ts(export)]
+// A message is written as JSON as soon as it's made, so its size in memory matters little.
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ToBrowser {
     /// The game as it stands, in answer to `join`. `first` moves come before those in `moves`:
@@ -111,6 +122,8 @@ pub enum ToBrowser {
         by_link: bool,
         /// What's been said in the game that this tab sees, in the order it was said.
         chat: Vec<Said>,
+        /// The review of it going on now, if there's one, once it's over.
+        reviewing: Option<Reviewing>,
     },
     /// Move `number` was played, by whichever side was to move; `fingerprint` is the position
     /// after it. Nobody has asked to take it back yet, and an undo asked for the move before it
@@ -149,6 +162,9 @@ pub enum ToBrowser {
     Presence { presence: Presence },
     /// A rematch was asked for, declined or taken back, or started.
     Rematch { rematch: Option<Rematch> },
+    /// Goes over the game in this review: the one this tab asked for, or one someone at the game
+    /// started, which takes everyone along.
+    Review { review: String },
     /// What this tab sent was not done.
     Refused { reason: Refusal },
     /// This tab runs other rules than the server: it was loaded before a deploy, and has to reload.
@@ -183,6 +199,15 @@ pub struct Presence {
     pub black_away_ms: Option<u32>,
     pub white_away_ms: Option<u32>,
     pub claimable: Option<Side>,
+}
+
+/// A review of a finished game going on now: people are in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Reviewing {
+    pub review: String,
+    /// How many people are in it.
+    pub here: usize,
 }
 
 /// A rematch, once the game is over: asked for by one side, or started as a new game.
@@ -243,6 +268,162 @@ pub enum Refusal {
     UndoDeclined,
     /// The opponent hasn't asked to take back their last move.
     NoUndoAsked,
+}
+
+/// A node in a review's tree, as the child taken at each step from the start: 0 for the line it
+/// goes on with, 1 for the first variation, and so on. The game's move 3 is [0, 0, 0]. A
+/// follower's own tries, on their board alone, aren't counted among a node's children.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NodePath(pub Vec<u32>);
+
+impl NodePath {
+    /// The node `moves` moves along the main line: where the game stood after them.
+    pub fn along_main_line(moves: usize) -> Self {
+        NodePath(vec![0; moves])
+    }
+}
+
+/// From a tab on a review's page, over `/ws/review/<key>`. See `reviews::room`.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum FromReview {
+    /// Sent each time the socket opens: the rules the tab runs.
+    Join { rules: String },
+    /// From the leader: their tree changed, a move tried or deleted or a note written, and this is
+    /// all of it, as SGF, with where they are in it.
+    Change { tree: String, at: NodePath },
+    /// From the leader: they went to another node.
+    Show { at: NodePath },
+    /// Says something in the review's chat, at the node `at`, `moves` moves in.
+    Say { text: String, at: NodePath, moves: usize },
+    /// Hands the lead to someone here, by name: the host may, or whoever leads.
+    HandLead { to: String },
+    /// The host takes the lead.
+    TakeLead,
+    /// The host removes someone here from the review, by name: they can't come back into it.
+    Remove { name: String },
+    /// The host renames the review.
+    Rename { title: String },
+    /// The host opens a private review to anyone. A public one never goes private.
+    MakePublic,
+    /// The host deletes the review, and its chat.
+    Delete,
+    /// Starts a review of the tab's player's own from what's on its board: `tree`, at `at`. This
+    /// review's chat links to it, at `from`, the node on this review's tree it starts from, which
+    /// is `moves` moves in.
+    NewReview {
+        tree: String,
+        at: NodePath,
+        from: NodePath,
+        moves: usize,
+    },
+}
+
+/// To a tab on a review's page.
+#[derive(Serialize, TS)]
+#[ts(export)]
+// A message is written as JSON as soon as it's made, so its size in memory matters little.
+#[allow(clippy::large_enum_variant)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ToReview {
+    /// The review as it stands, in answer to `join`. `tree` is None until anything's been done
+    /// to it: it's the game's own moves, as played. `at` is where the leader is, or last was.
+    Review {
+        title: String,
+        host: PlayerName,
+        public: bool,
+        #[ts(type = "number")]
+        game: i64,
+        record: GameRecord,
+        tree: Option<String>,
+        at: NodePath,
+        here: Here,
+        /// Who this tab is, or None for nobody: it can follow, but not talk or lead.
+        you: Option<PlayerName>,
+        chat: Vec<Remark>,
+    },
+    /// The leader's tree changed: all of it, and where they are in it.
+    Changed { tree: String, at: NodePath },
+    /// The leader went to another node.
+    Shown { at: NodePath },
+    /// The review's tree as it stands, and where the leader is: to a tab whose change came after
+    /// the lead had gone to someone else, which takes it in place of its own.
+    Tree { tree: Option<String>, at: NodePath },
+    /// Someone came or went, or the lead changed hands.
+    Here { here: Here },
+    Said { remark: Remark },
+    Renamed { title: String },
+    MadePublic,
+    /// The review this tab's player just started from its board: the tab goes to it.
+    Opened { review: String },
+    /// The host deleted the review: what's on the tab's board stays, unsaved.
+    Deleted,
+    /// The host removed this tab's player from the review.
+    Removed,
+    /// What this tab sent was not done.
+    Refused { reason: ReviewRefusal },
+    /// This tab runs other rules than the server, and has to reload.
+    Reload,
+    /// There's no such review, or it's private and not this tab's player's.
+    Missing,
+}
+
+/// Who's in a review's room: the people with it open, in the order they came, and the name of
+/// whoever leads, if anyone does. Someone with it open as nobody isn't listed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Here {
+    pub people: Vec<PlayerName>,
+    pub leader: Option<String>,
+}
+
+/// Something in a review's chat: from its game's chat, carried on, or said in the review. Each is
+/// at the node its sender was on, `moves` moves in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Remark {
+    pub by: PlayerName,
+    pub at: NodePath,
+    pub moves: usize,
+    pub what: Remarked,
+}
+
+/// What a remark is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Remarked {
+    Said { text: String },
+    /// They started a review of their own from here: its key.
+    Opened { review: String },
+}
+
+/// Why what a tab sent to a review wasn't done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewRefusal {
+    /// Only whoever leads may change the tree or move everyone's board.
+    NotLeading,
+    /// Only the host may do that.
+    NotHost,
+    /// Nobody plays from this tab, so it has no name to talk or start a review under.
+    Nameless,
+    /// The lead can only go to someone here.
+    NotHere,
+    /// The host can't remove themselves.
+    Yourself,
+    EmptyMessage,
+    /// More than `rooms::chat::LONGEST` characters.
+    LongMessage,
+    /// A title is 1 to 80 characters.
+    BadTitle,
+    /// A tree larger than `reviews::LARGEST_TREE`.
+    TooBig,
+    /// The server couldn't save it.
+    NotSaved,
 }
 
 /// From the Play page, over `/ws/lobby`.

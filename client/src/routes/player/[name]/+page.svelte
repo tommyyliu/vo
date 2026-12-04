@@ -4,7 +4,8 @@
 	// each of the ladder's sizes, a card each, with the record there and their place on the ladder,
 	// which opens it, if they're on it; a guest has none, and nothing says why. The games they're
 	// playing now, each with its board and Watch. Then their finished games as rows, newest first,
-	// each row opening its review, and older ones a page at a time with Show more.
+	// each row opening the game, and older ones a page at a time with Show more. Then their reviews,
+	// lately changed first, each opening it: their private ones too, to them alone.
 	import { page } from '$app/state';
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
 	import Cells from '#lib/Cells.svelte';
@@ -204,7 +205,7 @@
 								<span class="day">{date(game.started)}</span>
 							</span>
 							<span class="result" class:won>{game.result && outcome(game.result, game.side)}</span>
-							<a class="review" href="/analysis?game={game.id}"><span class="word">Review</span></a>
+							<a class="open" href="/game/{game.id}"><span class="word">Open</span></a>
 						</li>
 					{/each}
 				</ol>
@@ -213,6 +214,21 @@
 				<p class="quiet">No finished games yet.</p>
 			{/if}
 		</section>
+
+		{#if profile.reviews.length}
+			<section>
+				<h2>Reviews</h2>
+				<ol class="reviews">
+					{#each profile.reviews as review (review.review)}
+						<li>
+							<a href="/review/{review.review}">{review.title}</a>
+							{#if !review.public}<span class="tag">Private</span>{/if}
+							<span class="quiet">Size {review.size} · {date(review.changed)}</span>
+						</li>
+					{/each}
+				</ol>
+			</section>
+		{/if}
 	</div>
 {/if}
 
@@ -381,8 +397,8 @@
 	.games li {
 		position: relative;
 		display: grid;
-		grid-template-areas: 'day stone vs size result review';
-		/* The room to spare goes to the result, so the row reads together and Review sits at the end. */
+		grid-template-areas: 'day stone vs size result open';
+		/* The room to spare goes to the result, so the row reads together and Open sits at the end. */
 		grid-template-columns: 5rem 1.5rem minmax(0, 18rem) 5rem minmax(0, 1fr) auto;
 		align-items: center;
 		gap: var(--space-2);
@@ -426,18 +442,18 @@
 		font-weight: 600;
 	}
 
-	/* The whole row opens its review. */
-	.review {
-		grid-area: review;
+	/* The whole row opens the game. */
+	.open {
+		grid-area: open;
 	}
 
-	.review::after {
+	.open::after {
 		content: '';
 		position: absolute;
 		inset: 0;
 	}
 
-	.games li:hover .review {
+	.games li:hover .open {
 		text-decoration-thickness: 2px;
 	}
 
@@ -449,6 +465,44 @@
 
 	button {
 		margin-top: var(--space-3);
+	}
+
+	/* ---- Reviews: a line each ---- */
+
+	.reviews {
+		margin: 0;
+		padding: 0;
+		border-top: 1px solid var(--line);
+		list-style: none;
+	}
+
+	.reviews li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--space-1) var(--space-3);
+		padding-block: 0.75rem;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.reviews a {
+		min-width: 0;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.reviews .quiet {
+		margin-left: auto;
+		font-size: 0.875rem;
+	}
+
+	.tag {
+		padding: 0 0.5rem;
+		border: 1px solid var(--line);
+		border-radius: var(--round);
+		color: var(--ink-quiet);
+		font-size: 0.75rem;
+		font-weight: 600;
 	}
 
 	@media (max-width: 40rem) {
@@ -482,11 +536,11 @@
 			display: inline;
 		}
 
-		/* Two lines a game, the whole row the link to its review, with a › at the edge. */
+		/* Two lines a game, the whole row the link to it, with a › at the edge. */
 		.games li {
 			grid-template-areas:
-				'stone vs result review'
-				'. meta meta review';
+				'stone vs result open'
+				'. meta meta open';
 			grid-template-columns: 1.25rem minmax(0, 1fr) auto 1rem;
 			row-gap: var(--space-1);
 		}
@@ -502,12 +556,12 @@
 			content: ' · ';
 		}
 
-		.review {
+		.open {
 			color: var(--ink-quiet);
 			text-decoration: none;
 		}
 
-		.review::before {
+		.open::before {
 			content: '›';
 			font-size: 1.25rem;
 		}

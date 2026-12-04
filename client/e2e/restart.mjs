@@ -77,7 +77,7 @@ await restartServer();
 
 const watcher = await newPage("watcher");
 await watcher.goto(`${SITE}/watch`);
-const listed = watcher.locator(".finished li", { has: watcher.locator(`a[href="/analysis?game=${resigned}"]`) });
+const listed = watcher.locator(".finished li", { has: watcher.locator(`a[href="/game/${resigned}"]`) });
 const more = watcher.getByRole("region", { name: "Finished lately" }).getByRole("button", { name: "Show more" });
 await watcher.getByRole("heading", { name: "Finished lately" }).waitFor();
 while ((await listed.count()) === 0 && (await more.count()) > 0) await more.click();

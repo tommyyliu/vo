@@ -16,11 +16,11 @@
 // Vo's properties off them. Neither knows the rules: `replay` plays a record into a MoveTree, which
 // has them.
 
-import { emptyPosition, type Color, type PlayedMove, type Point, type Position } from "../board/rules";
+import { emptyPosition, type Color, type Move, type PlayedMove, type Point, type Position } from "../board/rules";
 import type { GameResult } from "../live/wire";
 import { SIDE_NAME } from "../words";
 import { applySetup, pointKey, type SetupEdit } from "../board/setup";
-import { moveNumber, type MoveTree, type NodeAction, type TreeNode } from "./tree.svelte";
+import { moveNumber, type Counted, type MoveTree, type NodeAction, type TreeNode } from "./tree.svelte";
 
 /** A file that can't be read as a record, and why. */
 export class SgfError extends Error {}
@@ -134,7 +134,7 @@ export interface SgfRecord {
 }
 
 /** A node of a record after its first, as a tree node is: what it does, what's said of it, and what follows. */
-interface RecordNode {
+export interface RecordNode {
   readonly action: NodeAction;
   readonly comment: string;
   readonly children: readonly RecordNode[];
@@ -274,10 +274,10 @@ const escape = (value: string) => value.replace(/[\\\]]/g, (c) => "\\" + c);
 const exact = (value: number) => String(value);
 
 /**
- * The record of `root`'s tree: every variation, setup and comment in it. `rules` is the rules'
- * version, noted with the app's name.
+ * The record of `root`'s tree: every variation, setup and comment in it, among the nodes `counts`
+ * counts. `rules` is the rules' version, noted with the app's name.
  */
-export function writeRecord(root: TreeNode, info: GameInfo, rules: string): string {
+export function writeRecord(root: TreeNode, info: GameInfo, rules: string, counts: Counted = () => true): string {
   const pointText = ({ x, y }: Point) => `${exact(x)},${exact(y)}`;
   const property = (key: string, value: string | undefined) => (value ? `${key}[${escape(value)}]` : "");
   const points = (key: string, values: readonly Point[]) =>
@@ -309,8 +309,9 @@ export function writeRecord(root: TreeNode, info: GameInfo, rules: string): stri
   };
   // A line goes on in place; only where it branches does each way go in brackets.
   const after = (node: TreeNode): string => {
-    if (node.children.length === 1) return sequence(node.children[0]!);
-    return node.children.map((child) => `(${sequence(child)})`).join("");
+    const children = node.children.filter(counts);
+    if (children.length === 1) return sequence(children[0]!);
+    return children.map((child) => `(${sequence(child)})`).join("");
   };
   return `(${head}${after(root)})\n`;
 }
@@ -332,6 +333,17 @@ export function resultForRecord({ endedBy, winner, margin }: GameResult): string
     case "aborted":
       return "Void";
   }
+}
+
+/** A finished game's own moves as a record, with nothing tried or said: what a review is until it's changed. */
+export function gameLine(game: { radius: number; komi: number; moves: readonly Move[] }): SgfRecord {
+  let children: RecordNode[] = [];
+  for (let index = game.moves.length - 1; index >= 0; index--) {
+    // Black moves first, and the sides take turns, a pass as much as a stone.
+    const color: Color = index % 2 === 0 ? "B" : "W";
+    children = [{ action: { kind: "move", move: { ...game.moves[index]!, color } }, comment: "", children }];
+  }
+  return { position: emptyPosition(game.radius, game.komi), info: {}, comment: "", children };
 }
 
 /** A result in SGF's words, as Vo's own, or null for one Vo has no words for: "Void", "?". */

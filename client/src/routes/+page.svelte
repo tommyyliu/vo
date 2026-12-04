@@ -77,7 +77,7 @@
 		const stopRefreshing = games.start();
 		// The boards wait for the rules, which work out each one's land.
 		loadRules().then((rules) =>
-			games.drawWith(({ position, last }) => glanceScene(position, rules.analyze(position), last))
+			games.drawWith({ game: ({ position, last }) => glanceScene(position, rules.analyze(position), last) })
 		);
 		// Leaving Play ends this tab's search.
 		return () => {
@@ -256,8 +256,8 @@
 							<GameCard
 								{game}
 								scene={games.board(game.id)}
-								href="/analysis?game={game.id}"
-								opens="Review"
+								href="/game/{game.id}"
+								opens="Open"
 								px={200}
 								line="Size {game.size} · {endedHow(game.result)}"
 								winner={game.result.winner}

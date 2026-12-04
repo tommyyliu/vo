@@ -5,9 +5,10 @@
 // has left, and the page counts the running clock down from there. It says who has the game open,
 // and when the one still here may claim the win from one who left. While it goes on, a player may
 // ask to take back their last move, and the board steps back if the opponent allows it (see
-// server/src/rooms/undo.rs). Once the game is over, either player may ask for a rematch. Anyone
-// with a name may talk in the game's chat, players and watchers each among themselves until the
-// game is over (see server/src/rooms/chat.rs).
+// server/src/rooms/undo.rs). Once the game is over, either player may ask for a rematch, anyone
+// with a name may go over it in a review (see server/src/reviews.rs), and any of its moves can be
+// shown, to step through it. Anyone with a name may talk in the game's chat, players and watchers
+// each among themselves until the game is over (see server/src/rooms/chat.rs).
 //
 // Kept apart from the game's page, which only shows it, so it can be tested without a page: the
 // socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the
@@ -17,7 +18,21 @@
 import type { Aim } from "../board/model";
 import { boardOf, emptyPosition, isStep, passWouldEnd, type Board, type Color, type Move, type Played, type Position, type Rules } from "../board/rules";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
-import type { Clocks, FromBrowser, GameRatings, GameResult, PlayerName, Presence, Refusal, Rematch, Said, SideRating, ToBrowser, UndoRequest } from "./wire";
+import type {
+  Clocks,
+  FromBrowser,
+  GameRatings,
+  GameResult,
+  PlayerName,
+  Presence,
+  Refusal,
+  Rematch,
+  Reviewing,
+  Said,
+  SideRating,
+  ToBrowser,
+  UndoRequest,
+} from "./wire";
 
 type GameMessage = Extract<ToBrowser, { type: "game" }>;
 type MovedMessage = Extract<ToBrowser, { type: "moved" }>;
@@ -48,6 +63,8 @@ export interface LiveGameOptions {
   rematchAsked?(): void;
   /** The opponent asked this page's player to let them take back their last move. */
   undoAsked?(): void;
+  /** The game is being gone over in this review, which this page asked for or was taken along to: the page goes to it. */
+  reviewStarted?(review: string): void;
   /** Opens a socket that reconnects by itself; `liveSocket` unless stood in for. */
   openSocket?: <In, Out>(path: string, handlers: LiveHandlers<In>) => LiveSocket<Out>;
   /** This page's clock, in milliseconds: `performance.now` unless stood in for. */
@@ -82,6 +99,8 @@ export class LiveGame {
   byLink = $state(false);
   /** What's been said in the game that this page sees, in the order it was said. */
   chat = $state.raw<readonly Said[]>([]);
+  /** The review of the game going on when this page joined, once it's over: as the server said then. */
+  reviewing = $state.raw<Reviewing | null>(null);
   connected = $state(false);
   /** Why the page can't go on, when it can't: shown in place of the game. */
   stopped = $state.raw<{ text: string; reload: boolean } | null>(null);
@@ -103,6 +122,10 @@ export class LiveGame {
   readonly #options: LiveGameOptions;
   readonly #clock: () => number;
   #socket: LiveSocket<FromBrowser> | null = null;
+  /** Whether the server has sent the game since the socket last opened, so it hears what's sent. */
+  #joined = false;
+  /** A review asked for before the game came, public or private, sent once it has. */
+  #reviewWaiting: { private: boolean } | null = null;
 
   constructor(id: number, rules: GameRules, options: LiveGameOptions) {
     this.#id = id;
@@ -150,7 +173,10 @@ export class LiveGame {
         this.#join();
       },
       onmessage: (message) => this.#receive(message),
-      ondrop: () => (this.connected = false),
+      ondrop: () => {
+        this.connected = false;
+        this.#joined = false;
+      },
     });
   }
 
@@ -162,6 +188,7 @@ export class LiveGame {
   reconnect(): void {
     this.close();
     this.connected = false;
+    this.#joined = false;
     this.connect();
   }
 
@@ -214,6 +241,28 @@ export class LiveGame {
   /** Doesn't let the opponent take back their last move. */
   declineUndo(): void {
     this.#socket?.send({ type: "declineUndo", number: this.played });
+  }
+
+  /**
+   * Goes over the game, once it's over, in a review: the one going on, or this player's own, which
+   * takes everyone here along; or, `private`, this player's own private one. Sent once the game has
+   * come, when it hasn't yet, as after `reconnect`.
+   */
+  review(options: { private: boolean }): void {
+    if (this.#joined) this.#socket?.send({ type: "review", private: options.private });
+    else this.#reviewWaiting = options;
+  }
+
+  /**
+   * The board after the game's first `moves` moves, of those played: to step through a finished
+   * game. Null while the page waits for the game.
+   */
+  boardAfter(moves: number): Board | null {
+    if (!this.position) return null;
+    let position = this.position;
+    const kept = Math.max(0, Math.min(moves, this.played));
+    for (let at = this.#played.length - 1; at >= kept; at--) position = this.#rules.unplay(position, this.#played[at]!.undo);
+    return boardOf(this.#rules, position, kept > 0 ? this.#played[kept - 1]! : null);
   }
 
   /** Says something in the game's chat. It shows once the server sends it back. */
@@ -270,6 +319,8 @@ export class LiveGame {
         return;
       case "rematch":
         return this.#rematchSaid(message.rematch);
+      case "review":
+        return this.#options.reviewStarted?.(message.review);
       case "refused":
         this.sent = null;
         this.tell(REFUSED[message.reason]);
@@ -301,6 +352,12 @@ export class LiveGame {
     this.ratings = game.ratings;
     this.byLink = game.byLink;
     this.chat = game.chat;
+    this.reviewing = game.reviewing;
+    this.#joined = true;
+    if (this.#reviewWaiting) {
+      this.#socket?.send({ type: "review", ...this.#reviewWaiting });
+      this.#reviewWaiting = null;
+    }
     this.sent = null; // a move sent before a reconnection is among `game.moves` if it was played
     const fromScratch = game.first === 0;
     if (fromScratch) {

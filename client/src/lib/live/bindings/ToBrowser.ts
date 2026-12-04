@@ -7,6 +7,7 @@ import type { PlayerName } from "./PlayerName";
 import type { Presence } from "./Presence";
 import type { Refusal } from "./Refusal";
 import type { Rematch } from "./Rematch";
+import type { Reviewing } from "./Reviewing";
 import type { Said } from "./Said";
 import type { Side } from "./Side";
 import type { UndoRequest } from "./UndoRequest";
@@ -35,8 +36,12 @@ byLink: boolean,
 /**
  * What's been said in the game that this tab sees, in the order it was said.
  */
-chat: Array<Said>, } | { "type": "moved", number: number, move: Move, fingerprint: string, 
+chat: Array<Said>, 
+/**
+ * The review of it going on now, if there's one, once it's over.
+ */
+reviewing: Reviewing | null, } | { "type": "moved", number: number, move: Move, fingerprint: string, 
 /**
  * Whether the game has started, which this move may have done.
  */
-started: boolean, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, chat: Array<Said>, } | { "type": "said", said: Said, } | { "type": "undo", request: UndoRequest, } | { "type": "undone", number: number, fingerprint: string, clocks: Clocks, undo: UndoRequest | null, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };
+started: boolean, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, chat: Array<Said>, } | { "type": "said", said: Said, } | { "type": "undo", request: UndoRequest, } | { "type": "undone", number: number, fingerprint: string, clocks: Clocks, undo: UndoRequest | null, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "review", review: string, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };

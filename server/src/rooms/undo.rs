@@ -187,7 +187,7 @@ mod tests {
     fn every_tab_is_told_of_the_asking_and_the_answer_and_a_tab_joining_is_too() {
         let mut room = Room::new(game(&[CENTRE]), Vec::new());
         let (watcher, mut told) = test_connection();
-        room.join(&watcher, None, rules::VERSION, 1);
+        room.join(&watcher, None, rules::VERSION, 1, None);
         heard(&mut told);
 
         room.ask_undo_as(Side::B, 1).unwrap();
@@ -196,7 +196,7 @@ mod tests {
             [json!({"type": "undo", "request": "asked"})]
         );
         let (late, mut sent) = test_connection();
-        room.join(&late, None, rules::VERSION, 1);
+        room.join(&late, None, rules::VERSION, 1, None);
         assert_eq!(heard(&mut sent)[0]["undo"], "asked");
 
         room.decline_undo(Some(WHITE), 1).unwrap();

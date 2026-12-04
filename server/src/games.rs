@@ -25,7 +25,7 @@ pub fn routes() -> Router<App> {
 }
 
 /// A finished game as a review opens it: who played, on what board, every move, and how it ended.
-#[derive(Serialize, TS)]
+#[derive(Clone, Serialize, TS)]
 #[ts(export)]
 pub struct GameRecord {
     pub black: PlayerName,
@@ -46,17 +46,23 @@ async fn record(State(db): State<PgPool>, Path(id): Path<i64>) -> ApiResult<Json
         .await
         .map_err(internal)?
         .ok_or(ApiError::NoSuchGame)?;
-    let result = game.result.ok_or(ApiError::GameNotOver)?;
-    Ok(Json(GameRecord {
-        black: game.black.shown(),
-        white: game.white.shown(),
-        size: game.size,
-        radius: radius(game.size),
-        komi: game.komi,
-        moves: game.moves.iter().map(|saved| saved.chosen).collect(),
-        result,
-        ratings: game.ratings,
-    }))
+    Ok(Json(GameRecord::of(&game).ok_or(ApiError::GameNotOver)?))
+}
+
+impl GameRecord {
+    /// A game's record, once it's over.
+    pub fn of(game: &Game) -> Option<Self> {
+        Some(GameRecord {
+            black: game.black.shown(),
+            white: game.white.shown(),
+            size: game.size,
+            radius: radius(game.size),
+            komi: game.komi,
+            moves: game.moves.iter().map(|saved| saved.chosen).collect(),
+            result: game.result.clone()?,
+            ratings: game.ratings,
+        })
+    }
 }
 
 /// The board sizes a game can have: stones across the board. Any whole size from 9 to 19, the

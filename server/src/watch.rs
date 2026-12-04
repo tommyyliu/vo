@@ -1,5 +1,5 @@
-//! Watch: the games being played now, each with its board as it stands, and the games finished
-//! lately, each with its board as it ended. Every game being played has a room from the moment it
+//! Watch: the games being played now, each with its board as it stands, the reviews going on, each
+//! with the tree its leader has, and the games finished lately, each with its board as it ended. Every game being played has a room from the moment it
 //! starts (`rooms::keep_time`), so the rooms are the list of live games, and each already holds
 //! its position: the boards come from memory. The finished games are listed from the database,
 //! and their boards come from their rooms while they have one. A game that finished before the
@@ -17,9 +17,9 @@ use ts_rs::TS;
 
 use crate::App;
 use crate::errors::{ApiResult, internal};
-use crate::games::{GameResult, Move, Side};
+use crate::games::{GameRecord, GameResult, Move, Side};
 use crate::ratings::GameRatings;
-use crate::wire::PlayerName;
+use crate::wire::{Here, NodePath, PlayerName};
 
 pub fn routes() -> Router<App> {
     Router::new().route("/watch", get(watch))
@@ -36,6 +36,8 @@ pub struct Watching {
     /// The games being played: the strongest first, by their players' ratings, then the
     /// newest unrated ones.
     pub live: Vec<WatchedGame>,
+    /// The public reviews with people in them: the most people first.
+    pub reviewing: Vec<WatchedReview>,
     /// The games finished lately, the latest first: those played to an end. Games called off, or
     /// interrupted by a restart, aren't among them; a deploy would otherwise fill the list.
     pub finished: Vec<FinishedGame>,
@@ -57,6 +59,23 @@ pub struct WatchedGame {
     pub last: Option<Move>,
     /// A rated game's ratings, as they stood when it began.
     pub ratings: Option<GameRatings>,
+}
+
+/// A review going on, as Watch shows it: the board where its leader is. The page works that out
+/// from the tree, which only browsers read.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct WatchedReview {
+    pub review: String,
+    pub title: String,
+    #[ts(type = "number")]
+    pub game: i64,
+    pub record: GameRecord,
+    /// The tree, as SGF: None while it's the game's own moves.
+    pub tree: Option<String>,
+    /// Where the leader is, or last was.
+    pub at: NodePath,
+    pub here: Here,
 }
 
 /// A board as it stands, in the shape the rules door in the browser takes it
@@ -147,8 +166,15 @@ async fn watch(State(app): State<App>) -> ApiResult<Json<Watching>> {
     let mut live = app.rooms.live().await;
     live.sort_by(|a, b| strength(b).total_cmp(&strength(a)).then(b.id.cmp(&a.id)));
     live.truncate(SHOWN);
+    let mut reviewing = app.reviews.watched().await;
+    reviewing.sort_by_key(|review| std::cmp::Reverse(review.here.people.len()));
+    reviewing.truncate(SHOWN);
     let finished = finished_lately(&app).await.map_err(internal)?;
-    Ok(Json(Watching { live, finished }))
+    Ok(Json(Watching {
+        live,
+        reviewing,
+        finished,
+    }))
 }
 
 /// How strong a game is, to put the strongest first: its players' average rating, or nothing

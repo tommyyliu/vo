@@ -1,15 +1,18 @@
 <script lang="ts">
-	// Watch: the games being played now, and the games finished lately, each as its board, large
-	// enough to read, with its players and how far in it is or how it ended. The side to play is
-	// outlined, and a winner stands out, the other player quiet (GameCard). A live board opens the
-	// game to watch; a finished one, its review. Each list shows a few, and Show more brings the next
-	// few, when there are more. What the list holds and when it's asked for again is WatchList's
-	// (#lib/live/watchList.svelte.ts); this page draws it.
+	// Watch: the games being played now, the reviews going on, and the games finished lately, each as
+	// its board, large enough to read, with its players and how far in it is, who's in the review, or
+	// how it ended. The side to play is outlined, and a winner stands out, the other player quiet
+	// (GameCard). A board opens its game, or its review, there to join; a review's board is where its
+	// leader is. Each list shows a few, and Show more brings the next few, when there are more. What
+	// the list holds and when it's asked for again is WatchList's (#lib/live/watchList.svelte.ts);
+	// this page draws it.
 	import { onMount } from 'svelte';
 	import { loadRules } from '#lib/board/load.ts';
 	import { glanceScene } from '#lib/board/model.ts';
 	import GameCard from '#lib/live/GameCard.svelte';
 	import { WatchList } from '#lib/live/watchList.svelte.ts';
+	import type { WatchedReview } from '#lib/live/wire.ts';
+	import { reviewGlance } from '#lib/review/glance.ts';
 	import { endedHow } from '#lib/words.ts';
 
 	/** How many of a list show at first, and how many more each Show more brings. */
@@ -20,13 +23,17 @@
 
 	const list = new WatchList();
 	let liveShown = $state(FEW);
+	let reviewingShown = $state(FEW);
 	let finishedShown = $state(FEW);
 
 	onMount(() => {
 		const stopRefreshing = list.start();
 		// The boards wait for the rules, which work out each one's land.
 		loadRules().then((rules) =>
-			list.drawWith(({ position, last }) => glanceScene(position, rules.analyze(position), last))
+			list.drawWith({
+				game: ({ position, last }) => glanceScene(position, rules.analyze(position), last),
+				review: (review) => reviewGlance(rules, review)
+			})
 		);
 		const onVisible = () => {
 			if (document.visibilityState === 'visible') list.cameIntoView();
@@ -37,6 +44,12 @@
 			document.removeEventListener('visibilitychange', onVisible);
 		};
 	});
+
+	/** A review's line: how many are in it, after its title when it's been given one. */
+	function reviewLine({ title, record, here }: WatchedReview): string {
+		const named = title !== `${record.black.name} vs ${record.white.name}`;
+		return `${named ? `${title} · ` : ''}${here.people.length} here`;
+	}
 </script>
 
 <svelte:head>
@@ -46,7 +59,7 @@
 <h1>Watch</h1>
 {#if list.failed}<p role="alert">{list.failed}</p>{/if}
 {#if list.watching}
-	{@const { live, finished } = list.watching}
+	{@const { live, reviewing, finished } = list.watching}
 	<section aria-labelledby="live-now">
 		<h2 id="live-now">Live now{#if live.length}&nbsp;<span class="count">{live.length}</span>{/if}</h2>
 		{#if live.length}
@@ -75,6 +88,27 @@
 		{/if}
 	</section>
 
+	{#if reviewing.length}
+		<section aria-labelledby="being-reviewed">
+			<h2 id="being-reviewed">Being reviewed</h2>
+			<ul class="games finished">
+				{#each reviewing.slice(0, reviewingShown) as review (review.review)}
+					<GameCard
+						game={review.record}
+						scene={list.reviewBoard(review.review)}
+						href="/review/{review.review}"
+						opens="Join the review of"
+						px={FINISHED_PX}
+						line={reviewLine(review)}
+					/>
+				{/each}
+			</ul>
+			{#if reviewing.length > reviewingShown}
+				<button onclick={() => (reviewingShown += FEW)}>Show more</button>
+			{/if}
+		</section>
+	{/if}
+
 	<section aria-labelledby="finished-lately">
 		<h2 id="finished-lately">Finished lately</h2>
 		{#if finished.length}
@@ -83,8 +117,8 @@
 					<GameCard
 						{game}
 						scene={list.board(game.id)}
-						href="/analysis?game={game.id}"
-						opens="Review"
+						href="/game/{game.id}"
+						opens="Open"
 						px={FINISHED_PX}
 						line="Size {game.size} · {endedHow(game.result)}"
 						winner={game.result.winner}

@@ -2,16 +2,15 @@
 	// A game as a card in a list of them: its board, which opens it, then each player with their
 	// stone, name and rating if the game is rated, and a line on how far it's come or how it ended.
 	// In a live game the side to play is outlined; in a finished one the winner stands out, the
-	// other player quiet. Watch and Play list games this way. Until its board is drawn, a blank
-	// square stands in its place.
+	// other player quiet. Watch and Play list games this way, and Watch its reviews going on. Until
+	// its board is drawn, a blank square stands in its place.
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
 	import type { BoardScene } from '#lib/board/scene.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import Stone from '#lib/Stone.svelte';
 	import { rating } from '#lib/words.ts';
 	import Name from './Name.svelte';
-	import type { ListedGame } from './watchList.svelte';
-	import type { Side } from './wire';
+	import type { GameRatings, PlayerName, Side } from './wire';
 
 	let {
 		game,
@@ -23,11 +22,12 @@
 		toPlay,
 		winner
 	}: {
-		game: ListedGame;
+		/** Who played it, and their ratings if it's rated. */
+		game: { black: PlayerName; white: PlayerName; ratings: GameRatings | null };
 		scene: BoardScene | undefined;
-		/** Where the board leads: the game to watch, or its review. */
+		/** Where the board leads: the game, or its review. */
 		href: string;
-		/** What following the board does, said to a screen reader before the players: Watch, Review. */
+		/** What following the board does, said to a screen reader before the players: Watch, Review, Join the review of. */
 		opens: string;
 		/** The board's size in CSS pixels, before the list scales it to its column. */
 		px: number;

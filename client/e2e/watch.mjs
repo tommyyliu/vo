@@ -61,7 +61,7 @@ const lost = await finished.locator(".player.lost").innerText();
 check(lost.includes(whiteName) && !lost.includes(blackName), "the loser quiet, so the winner stands out");
 await finished.locator(".board svg circle").first().waitFor();
 check(true, "and its board as it ended");
-check((await finished.getByRole("link", { name: "Review" }).getAttribute("href")) === `/analysis?game=${game}`, "to review");
+check((await finished.getByRole("link", { name: /^Open/ }).getAttribute("href")) === `/game/${game}`, "opening the game");
 check((await card().count()) === 0, "and no longer as being played");
 check((await watcher.locator(".finished li", { hasText: blackName }).count()) === 1, "games called off, interrupted, or ended before a move aren't listed as finished");
 

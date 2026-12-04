@@ -172,6 +172,14 @@ button.plain {
 	background: color-mix(in oklab, var(--field) 55%, var(--page));
 }
 
+/* A box of its own among others on a page, such as an analysis's moves, or who's in a review. */
+.boxed {
+	padding: var(--space-3);
+	border: 1px solid var(--line);
+	border-radius: 1rem;
+	background: color-mix(in oklab, var(--field) 55%, var(--page));
+}
+
 /* A press that can't be taken back, such as a pass that ends the game: outlined in ink. */
 button.final {
 	box-shadow: inset 0 0 0 2px var(--ink);

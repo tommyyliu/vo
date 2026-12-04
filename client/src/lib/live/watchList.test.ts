@@ -3,8 +3,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardScene } from "../board/scene";
-import { REFRESH_MS, WatchList, type ListedGame } from "./watchList.svelte";
-import type { FinishedGame, WatchedGame, Watching } from "./wire";
+import { REFRESH_MS, WatchList, type Drawing } from "./watchList.svelte";
+import type { FinishedGame, WatchedGame, WatchedReview, Watching } from "./wire";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -31,16 +31,30 @@ function finished(id: number): FinishedGame {
   return { id, black, white, size, position, last, ratings, result: { endedBy: "resignation", winner: "B", margin: null } };
 }
 
+/** A review going on, its leader at `at`. */
+function review(key: string, at: number[]): WatchedReview {
+  const { black, white, size, ratings } = game(1, 0);
+  const record = { black, white, size, radius: 1 / 18, komi: 0.09, moves: [], result: { endedBy: "resignation" as const, winner: "B" as const, margin: null }, ratings };
+  return { review: key, title: "Odd Otter vs Bold Bee", game: 1, record, tree: null, at, here: { people: [black], leader: black.name } };
+}
+
 /** A list whose server answers with `answers` in turn, the last again and again. */
 function listFor(answers: Watching[], { inView = (): boolean => true }: { inView?: () => boolean } = {}) {
   let asked = 0;
   const ask = vi.fn(async () => answers[Math.min(asked++, answers.length - 1)]!);
   const list = new WatchList({ ask, inView });
-  /** Each board drawn, as the game and moves it was drawn for, or that it's over. */
+  /** Each board drawn, as the game and moves it was drawn for, or that it's over; or the review and where its leader was. */
   const drawn: string[] = [];
-  const draw = (listed: ListedGame): BoardScene => {
-    drawn.push(`${listed.id}:${"played" in listed ? listed.played : "over"}`);
-    return { radius: 0, stones: [], land: { B: [], W: [] }, front: [], settled: [], last: null, removed: [] };
+  const blank = (): BoardScene => ({ radius: 0, stones: [], land: { B: [], W: [] }, front: [], settled: [], last: null, removed: [] });
+  const draw: Drawing = {
+    game: (listed) => {
+      drawn.push(`${listed.id}:${"played" in listed ? listed.played : "over"}`);
+      return blank();
+    },
+    review: (review) => {
+      drawn.push(`${review.review}@${review.at.join(".")}`);
+      return blank();
+    },
   };
   return { list, ask, draw, drawn };
 }
@@ -49,7 +63,7 @@ describe("WatchList", () => {
   it("asks at once, then every 15 seconds while the page is in view", async () => {
     vi.useFakeTimers();
     let inView = true;
-    const { list, ask } = listFor([{ live: [], finished: [] }], { inView: () => inView });
+    const { list, ask } = listFor([{ live: [], reviewing: [], finished: [] }], { inView: () => inView });
     const stop = list.start();
     expect(ask).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(REFRESH_MS);
@@ -69,9 +83,9 @@ describe("WatchList", () => {
 
   it("draws the boards once it can, and again only for a game that has moved", async () => {
     const { list, draw, drawn } = listFor([
-      { live: [game(1, 0), game(2, 4)], finished: [] },
-      { live: [game(1, 0), game(2, 5)], finished: [] },
-      { live: [game(2, 5)], finished: [] },
+      { live: [game(1, 0), game(2, 4)], reviewing: [], finished: [] },
+      { live: [game(1, 0), game(2, 5)], reviewing: [], finished: [] },
+      { live: [game(2, 5)], reviewing: [], finished: [] },
     ]);
     await list.refresh();
     expect(list.board(1)).toBeUndefined();
@@ -87,8 +101,8 @@ describe("WatchList", () => {
 
   it("draws a finished game's board once, as it ended", async () => {
     const { list, draw, drawn } = listFor([
-      { live: [game(1, 3)], finished: [finished(2)] },
-      { live: [], finished: [finished(1), finished(2)] },
+      { live: [game(1, 3)], reviewing: [], finished: [finished(2)] },
+      { live: [], reviewing: [], finished: [finished(1), finished(2)] },
     ]);
     list.drawWith(draw);
     await list.refresh();
@@ -98,10 +112,24 @@ describe("WatchList", () => {
     expect(list.board(2)).toBeDefined();
   });
 
+  it("draws a review's board again only when its leader goes elsewhere", async () => {
+    const { list, draw, drawn } = listFor([
+      { live: [], reviewing: [review("k1", [0])], finished: [] },
+      { live: [], reviewing: [review("k1", [0])], finished: [] },
+      { live: [], reviewing: [review("k1", [0, 0])], finished: [] },
+    ]);
+    list.drawWith(draw);
+    await list.refresh();
+    await list.refresh();
+    await list.refresh();
+    expect(drawn).toEqual(["k1@0", "k1@0.0"]);
+    expect(list.reviewBoard("k1")).toBeDefined();
+  });
+
   it("redraws a replacement move even when the move count stays the same", async () => {
     const { list, draw, drawn } = listFor([
-      { live: [game(1, 1, 0.25)], finished: [] },
-      { live: [game(1, 1, 0.75)], finished: [] },
+      { live: [game(1, 1, 0.25)], reviewing: [], finished: [] },
+      { live: [game(1, 1, 0.75)], reviewing: [], finished: [] },
     ]);
     list.drawWith(draw);
     await list.refresh();
@@ -116,7 +144,7 @@ describe("WatchList", () => {
     const list = new WatchList({
       ask: async () => {
         if (!up) throw new Error("There's no server.");
-        return { live: [], finished: [] };
+        return { live: [], reviewing: [], finished: [] };
       },
       inView: () => true,
     });
@@ -125,6 +153,6 @@ describe("WatchList", () => {
     up = true;
     await list.refresh();
     expect(list.failed).toBe("");
-    expect(list.watching).toEqual({ live: [], finished: [] });
+    expect(list.watching).toEqual({ live: [], reviewing: [], finished: [] });
   });
 });

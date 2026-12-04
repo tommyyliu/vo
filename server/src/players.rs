@@ -1,17 +1,19 @@
 //! A player in public: their profile, guest or account. It shows who they are, their record at
-//! each size, the games they're playing now, and their finished games, newest first, a page at a
-//! time.
+//! each size, the games they're playing now, the reviews they started, and their finished games,
+//! newest first, a page at a time. Their private reviews are listed to them alone.
 
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use ts_rs::TS;
 
-use crate::App;
+use crate::reviews::{self, ReviewSummary};
+use crate::{App, auth};
 use crate::errors::{ApiError, ApiResult, internal};
 use crate::games::{EndedBy, GameResult, Side};
 use crate::ratings::{Estimate, GameRatings, store};
@@ -38,6 +40,8 @@ pub struct Profile {
     pub record: Vec<SizeRecord>,
     /// The games they're playing now.
     pub playing: Vec<GameSummary>,
+    /// The reviews they started, the latest changed first: the private ones only to themselves.
+    pub reviews: Vec<ReviewSummary>,
     /// Finished games, newest first: the first page, or the one before the game asked for.
     pub games: Vec<GameSummary>,
     /// How many finished games they have in all.
@@ -100,6 +104,7 @@ async fn profile(
     State(db): State<PgPool>,
     Path(name): Path<String>,
     Query(page): Query<Page>,
+    headers: HeaderMap,
 ) -> ApiResult<Json<Profile>> {
     let found: Option<(i64, String, bool, i64)> = sqlx::query_as(
         "select id, name, guest, (extract(epoch from created) * 1000)::bigint
@@ -112,6 +117,11 @@ async fn profile(
     let (id, name, guest, joined) = found.ok_or(ApiError::NoSuchPlayer)?;
 
     let playing = games_of(&db, id, Listed::Playing, None, PAGE)
+        .await
+        .map_err(internal)?;
+    let viewer = auth::signed_in(&db, &headers).await.map_err(internal)?;
+    let theirs = viewer.is_some_and(|viewer| viewer.id == id);
+    let reviews = reviews::hosted_by(&db, id, theirs)
         .await
         .map_err(internal)?;
     // One more than a page, to know whether there's another.
@@ -154,6 +164,7 @@ async fn profile(
         ratings,
         record: record_of(&db, id).await.map_err(internal)?,
         playing,
+        reviews,
         games,
         finished,
         more,

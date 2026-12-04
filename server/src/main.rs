@@ -8,6 +8,7 @@ mod names;
 mod players;
 mod random;
 mod ratings;
+mod reviews;
 mod rooms;
 mod sockets;
 mod watch;
@@ -34,6 +35,7 @@ const CLIENT_FALLBACK: &str = "client/build/200.html";
 pub struct App {
     pub db: PgPool,
     pub rooms: rooms::Rooms,
+    pub reviews: reviews::room::ReviewRooms,
     pub finished_boards: watch::FinishedBoards,
     pub lobby: lobby::Lobby,
 }
@@ -77,6 +79,7 @@ async fn main() {
     let app = App {
         db,
         rooms: rooms::Rooms::default(),
+        reviews: reviews::room::ReviewRooms::default(),
         finished_boards: watch::FinishedBoards::default(),
         lobby: lobby::Lobby::default(),
     };
@@ -88,6 +91,7 @@ async fn main() {
         .route("/c/{id}", get_service(boot_page()))
         .route("/game/{id}", get_service(boot_page()))
         .route("/player/{name}", get_service(boot_page()))
+        .route("/review/{key}", get_service(boot_page()))
         .fallback_service(
             ServeDir::new(CLIENT)
                 .precompressed_br()
@@ -109,6 +113,7 @@ async fn main() {
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))
         .route("/ws/game/{id}", get(rooms::socket))
+        .route("/ws/review/{key}", get(reviews::room::socket))
         .with_state(app)
         .fallback_service(pages);
 
@@ -120,7 +125,7 @@ async fn main() {
 }
 
 /// The page that boots the client, for a path that has no page of its own to prerender: a
-/// challenge's, a game's or a player's, which only exist once someone makes them.
+/// challenge's, a game's, a player's or a review's, which only exist once someone makes them.
 fn boot_page() -> ServeFile {
     ServeFile::new(CLIENT_FALLBACK)
         .precompressed_br()

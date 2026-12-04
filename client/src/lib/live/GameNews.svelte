@@ -2,7 +2,8 @@
 	// A game's news, as one page sees it, just above its moves at the table (#lib/Table.svelte): how
 	// it goes on, and anything that waits on this page's player, such as a pass that would end it, an
 	// undo or a rematch they're asked for, or a win they may claim. How it ended is the seats' to say;
-	// the news says only why, when the seats' word for it needs that.
+	// the news says only why, when the seats' word for it needs that. Once it's over, a review of it
+	// going on is news too, with the way to join it.
 	import Decision from '#lib/Decision.svelte';
 	import { SIDE_NAME } from '#lib/words.ts';
 	import type { LiveGame } from './liveGame.svelte';
@@ -61,6 +62,9 @@
 				<span class="quiet">You asked {opponent} for a rematch.</span>
 				<button class="plain" onclick={() => game.noRematch()}>Cancel</button>
 			</p>
+		{/if}
+		{#if game.reviewing}
+			<p>Being reviewed now · {game.reviewing.here} here. <a href="/review/{game.reviewing.review}">Join</a></p>
 		{/if}
 	{:else}
 		{#if passEnds}

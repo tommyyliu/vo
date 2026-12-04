@@ -16,7 +16,7 @@ await watcher.goto(`${SITE}/game/${game}`);
 await watcher.getByText("Resigned", { exact: true }).waitFor();
 check((await watcher.getByRole("button", { name: "Rematch" }).count()) === 0, "a watcher can't ask for a rematch");
 check(
-  (await black.getByRole("link", { name: "Review" }).count()) === 1 && (await black.getByRole("link", { name: "Play again" }).count()) === 0,
+  (await black.getByRole("button", { name: "Review", exact: true }).count()) === 1 && (await black.getByRole("link", { name: "Play again" }).count()) === 0,
   "a game from a link offers Review, and no Play again: it would search for a stranger",
 );
 

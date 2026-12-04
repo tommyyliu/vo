@@ -53,6 +53,7 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
     ratings: null,
     byLink: false,
     chat: [],
+    reviewing: null,
     ...more,
   };
 }

@@ -123,6 +123,41 @@ export function onMainLine(node: TreeNode): boolean {
   return true;
 }
 
+/** Which children of a node count, for a path: every one, unless a board keeps some of its own. */
+export type Counted = (node: TreeNode) => boolean;
+
+const everyChild: Counted = () => true;
+
+/**
+ * The way to `node` from the start of its tree: the child taken at each step, 0 for the line, 1 for
+ * the first variation, and so on, among the children `counts` counts. `node` must be one it counts.
+ */
+export function pathTo(node: TreeNode, counts: Counted = everyChild): number[] {
+  const path: number[] = [];
+  for (let at = node; at.parent; at = at.parent) path.push(at.parent.children.filter(counts).indexOf(at));
+  return path.reverse();
+}
+
+/** The node `path` leads to from `root`, among the children `counts` counts, or null if there's none. */
+export function nodeAt(root: TreeNode, path: readonly number[], counts: Counted = everyChild): TreeNode | null {
+  let at = root;
+  for (const step of path) {
+    const next = at.children.filter(counts)[step];
+    if (!next) return null;
+    at = next;
+  }
+  return at;
+}
+
+/** Whether `node` is still in the tree whose start is `root`: nothing before it has been taken out. */
+export function inTree(root: TreeNode, node: TreeNode): boolean {
+  let at = node;
+  for (; at.parent; at = at.parent) {
+    if (!at.parent.children.includes(at)) return false;
+  }
+  return at === root;
+}
+
 /** `root` and every node after it, each before the moves tried from it. */
 export function* everyNode(root: TreeNode): Generator<TreeNode> {
   yield root;

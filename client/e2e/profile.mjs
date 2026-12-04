@@ -58,7 +58,7 @@ check((await line(black)) === "1 game, 1 won", `the winner's line has the win: "
 const [row] = await rows(black);
 check(row.join(" | ") === `Size 9 | Black | ${whiteName} | Won by resignation`, `the game is listed: ${row.join(" | ")}`);
 check((await black.getByRole("heading", { name: "Playing now" }).count()) === 0, "and no longer as being played");
-check((await black.getByRole("link", { name: "Review" }).getAttribute("href")) === `/analysis?game=${game}`, "with a link to review it");
+check((await black.locator(".games").getByRole("link", { name: "Open" }).getAttribute("href")) === `/game/${game}`, "with a link to the game");
 
 await black.locator(".games").getByRole("link", { name: whiteName }).click();
 await black.waitForURL(profileOf(whiteName));

@@ -33,6 +33,9 @@
 //! While it goes on, a player may ask to take back their last move, and the other may allow it
 //! (`undo`). Anyone with a name may talk in the game, players and watchers each among themselves
 //! while it goes on, and all together once it's over (`chat`).
+//!
+//! Once it's over, anyone with a name may go over it in a review (`crate::reviews`): the one of it
+//! going on, if there is one, or else their own, which takes everyone at the game along with them.
 
 mod attendance;
 pub mod chat;
@@ -57,10 +60,13 @@ use crate::App;
 use crate::auth;
 use crate::errors::internal;
 use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
+use crate::reviews::{self, NewReview, NotMade};
 use crate::ratings::GameRatings;
 use crate::sockets::{self, Connection};
 use crate::watch::{Ended, ShownPosition, WatchedGame};
-use crate::wire::{Clocks, FromBrowser, Presence, Refusal, Rematch, Said, ToBrowser, UndoRequest};
+use crate::wire::{
+    Clocks, FromBrowser, NodePath, Presence, Refusal, Rematch, Reviewing, Said, ToBrowser, UndoRequest,
+};
 use attendance::Attendance;
 
 /// How long each side has to make its first move before the game is called off.
@@ -71,6 +77,10 @@ const CLAIM_AFTER: Duration = Duration::from_secs(60);
 
 /// How soon to try again to end a game whose time ran out, when its result couldn't be saved.
 const RETRY_SAVE: Duration = Duration::from_secs(1);
+
+/// How long a review that takes everyone at a game along is kept open for them to arrive, so it
+/// counts as going on, and a second Review pressed meanwhile goes to it.
+const ARRIVING: Duration = Duration::from_secs(10);
 
 /// Every game with a room, by id.
 #[derive(Clone, Default)]
@@ -356,7 +366,12 @@ impl Room {
         let db = &app.db;
         let done = match message {
             FromBrowser::Join { rules, seen } => {
-                self.join(me, player, &rules, seen);
+                let reviewing = if self.going_on() {
+                    None
+                } else {
+                    app.reviews.going_on(self.game.id).await
+                };
+                self.join(me, player, &rules, seen, reviewing);
                 Ok(())
             }
             FromBrowser::Move { number, chosen } => self.play(db, player, number, chosen).await,
@@ -368,6 +383,7 @@ impl Room {
             FromBrowser::AskUndo { number } => self.ask_undo(db, player, number).await,
             FromBrowser::AllowUndo { number } => self.allow_undo(db, player, number).await,
             FromBrowser::DeclineUndo { number } => self.decline_undo(player, number),
+            FromBrowser::Review { private } => self.review(app, me, player, private).await,
         };
         if let Err(reason) = done {
             me.send(&ToBrowser::Refused { reason });
@@ -376,8 +392,15 @@ impl Room {
 
     /// Adds the tab to the room and sends it the game, or tells it to reload when it runs other
     /// rules, or that the game can't be shown. `seen` is how many moves it has; it's sent only
-    /// the rest.
-    fn join(&mut self, me: &Connection, player: Option<i64>, rules: &str, seen: usize) {
+    /// the rest. `reviewing` is the review of it going on, if there is one.
+    fn join(
+        &mut self,
+        me: &Connection,
+        player: Option<i64>,
+        rules: &str,
+        seen: usize,
+        reviewing: Option<Reviewing>,
+    ) {
         if rules != rules::VERSION {
             me.send(&ToBrowser::Reload);
             return;
@@ -418,6 +441,7 @@ impl Room {
             ratings: self.game.ratings,
             by_link: self.game.by_link,
             chat: self.chat_seen_by(side),
+            reviewing,
         });
         // The others are told; this tab has it in the game it was just sent.
         if back {
@@ -617,6 +641,56 @@ impl Room {
         })?;
         keep_time(app, game).await;
         Ok(game)
+    }
+
+    /// Goes over the game, once it's over, in a review for `player`, whose tab is `me`. A private
+    /// one is their own, made the first time. A public one is the review of the game going on, if
+    /// there is one; or else their own, which takes every tab at the game along.
+    async fn review(
+        &mut self,
+        app: &App,
+        me: &Connection,
+        player: Option<i64>,
+        private: bool,
+    ) -> Result<(), Refusal> {
+        let player = player.ok_or(Refusal::Nameless)?;
+        if self.going_on() {
+            return Err(Refusal::NotOver);
+        }
+        if !private && let Some(going) = app.reviews.going_on(self.game.id).await {
+            me.send(&ToBrowser::Review {
+                review: going.review,
+            });
+            return Ok(());
+        }
+        let review = self.own_review(&app.db, player, !private).await.map_err(|error| {
+            tracing::error!(game = self.game.id, %error, "couldn't start a review");
+            Refusal::NotSaved
+        })?;
+        if private {
+            me.send(&ToBrowser::Review { review });
+            return Ok(());
+        }
+        app.reviews.keep_open(&app.db, &review, ARRIVING).await;
+        self.broadcast(&ToBrowser::Review { review });
+        Ok(())
+    }
+
+    /// The key of `player`'s latest review of the game that's `public`, or not: a new one, on the
+    /// game's last move, if they have none.
+    async fn own_review(&self, db: &PgPool, player: i64, public: bool) -> Result<String, NotMade> {
+        if let Some(review) = reviews::latest_of(db, self.game.id, player, public).await? {
+            return Ok(review);
+        }
+        let new = NewReview {
+            game: self.game.id,
+            host: player,
+            title: &reviews::first_title(&self.game),
+            public,
+            tree: None,
+            at: &NodePath::along_main_line(self.game.moves.len()),
+        };
+        reviews::create(db, new).await
     }
 
     /// Declines the rematch `player`'s opponent asked for, or takes back their own asking.
@@ -1008,7 +1082,7 @@ mod tests {
         changed.moves[0].fingerprint = "0000000000000000".into();
         let mut room = Room::new(changed, Vec::new());
         let (tab, mut sent) = test_connection();
-        room.join(&tab, Some(WHITE), rules::VERSION, 0);
+        room.join(&tab, Some(WHITE), rules::VERSION, 0, None);
         let said: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
         assert_eq!(said["type"], "unreadable");
         assert_eq!(said["from"], 1);
@@ -1186,7 +1260,7 @@ mod tests {
     /// What a tab joining as `player` is sent of the chat, as each message's text.
     fn chat_on_joining(room: &mut Room, player: Option<i64>) -> Vec<String> {
         let (tab, mut sent) = test_connection();
-        room.join(&tab, player, rules::VERSION, 0);
+        room.join(&tab, player, rules::VERSION, 0, None);
         let game: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
         game["chat"]
             .as_array()
@@ -1224,7 +1298,7 @@ mod tests {
     fn a_tab_is_sent_only_the_moves_it_lacks_and_one_confused_starts_over() {
         let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let (tab, mut sent) = test_connection();
-        room.join(&tab, Some(BLACK), rules::VERSION, 1);
+        room.join(&tab, Some(BLACK), rules::VERSION, 1, None);
         let caught_up: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
         assert_eq!(
             (
@@ -1234,7 +1308,7 @@ mod tests {
             (Some(1), 1)
         );
         assert_eq!(caught_up["you"], "B");
-        room.join(&tab, Some(BLACK), rules::VERSION, 5);
+        room.join(&tab, Some(BLACK), rules::VERSION, 5, None);
         let confused: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
         assert_eq!(
             (
@@ -1243,7 +1317,7 @@ mod tests {
             ),
             (Some(0), 2)
         );
-        room.join(&tab, None, "other rules", 0);
+        room.join(&tab, None, "other rules", 0, None);
         let stale: Value = serde_json::from_str(&sent.try_recv().unwrap()).unwrap();
         assert_eq!(stale["type"], "reload");
     }
@@ -1254,9 +1328,9 @@ mod tests {
         let (black, _) = test_connection();
         let (white, _) = test_connection();
         let (watcher, _) = test_connection();
-        room.join(&black, Some(BLACK), rules::VERSION, 2);
-        room.join(&white, Some(WHITE), rules::VERSION, 2);
-        room.join(&watcher, None, rules::VERSION, 2);
+        room.join(&black, Some(BLACK), rules::VERSION, 2, None);
+        room.join(&white, Some(WHITE), rules::VERSION, 2, None);
+        room.join(&watcher, None, rules::VERSION, 2, None);
         room.leave(watcher.id, None, Instant::now());
         assert_eq!(room.until_claimable(Instant::now()), None, "both are here");
 
@@ -1273,7 +1347,7 @@ mod tests {
         assert_eq!(presence.black_away_ms, None);
         assert_eq!(presence.white_away_ms, Some(60_000));
 
-        room.join(&white, Some(WHITE), rules::VERSION, 2);
+        room.join(&white, Some(WHITE), rules::VERSION, 2, None);
         assert_eq!(room.claimable(Instant::now()), None, "White came back");
     }
 
@@ -1282,7 +1356,7 @@ mod tests {
         // White never came: the first-move deadline calls it off instead.
         let mut one_move = Room::new(game(&[CENTRE]), Vec::new());
         let (black, _) = test_connection();
-        one_move.join(&black, Some(BLACK), rules::VERSION, 1);
+        one_move.join(&black, Some(BLACK), rules::VERSION, 1, None);
         tokio::time::advance(2 * CLAIM_AFTER).await;
         assert_eq!(one_move.claimable(Instant::now()), None);
 
@@ -1324,8 +1398,8 @@ mod tests {
         let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let (black, mut told_black) = test_connection();
         let (white, mut told_white) = test_connection();
-        room.join(&black, Some(BLACK), rules::VERSION, 2);
-        room.join(&white, Some(WHITE), rules::VERSION, 2);
+        room.join(&black, Some(BLACK), rules::VERSION, 2, None);
+        room.join(&white, Some(WHITE), rules::VERSION, 2, None);
         let to_white: Vec<_> = heard(&mut told_white)
             .into_iter()
             .map(|m| m["type"].clone())
@@ -1344,8 +1418,8 @@ mod tests {
         let mut room = Room::new(game(&[CENTRE, CORNER]), Vec::new());
         let (black, mut told_black) = test_connection();
         let (white, _) = test_connection();
-        room.join(&black, Some(BLACK), rules::VERSION, 2);
-        room.join(&white, Some(WHITE), rules::VERSION, 2);
+        room.join(&black, Some(BLACK), rules::VERSION, 2, None);
+        room.join(&white, Some(WHITE), rules::VERSION, 2, None);
         room.leave(white.id, Some(WHITE), Instant::now());
         heard(&mut told_black);
         assert_eq!(

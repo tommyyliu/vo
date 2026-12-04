@@ -3,6 +3,9 @@
 	// start, and a small dot for a note. On a wide screen it runs down, the keys following it; on a
 	// phone it runs across. Every fifth move carries its number, and so does the one shown, which is
 	// ringed, and, running down, sits on a band across the tree. Pressing a node shows it.
+	//
+	// In a review, a move on this board alone is drawn dashed, and so is the way to it; and whoever
+	// leads is named beside their move.
 	import { smallRim } from '../board/looks';
 	import { siteLook } from '../board/siteLook.svelte';
 	import { layout, type TreeNode } from './tree.svelte';
@@ -12,11 +15,17 @@
 		current,
 		/** Whether the tree runs across, rather than down. */
 		across,
+		own = () => false,
+		leader = null,
 		onselect
 	}: {
 		root: TreeNode;
 		current: TreeNode;
 		across: boolean;
+		/** Whether a move is on this board alone. */
+		own?: (node: TreeNode) => boolean;
+		/** Where whoever leads a review is, and their name. */
+		leader?: { node: TreeNode; name: string } | null;
 		onselect: (node: TreeNode) => void;
 	} = $props();
 
@@ -34,11 +43,14 @@
 	/** Where the first lane starts, past the room for numbers. */
 	const lanes = $derived(across ? NUMBERS_ABOVE : NUMBERS);
 
+	/** Room beside the tree for the leader's name, when it's marked. */
+	const NAMED = 96;
+
 	const drawn = $derived.by(() => {
 		const { placed, rows, columns } = layout(root);
 		const where = new Map(placed.map((p) => [p.node, p]));
 		const along = NUMBERS / 2 + columns * ALONG;
-		const aside = lanes + rows * ASIDE;
+		const aside = lanes + rows * ASIDE + (leader ? (across ? NUMBERS_ABOVE + 4 : NAMED) : 0);
 		return { placed, where, width: across ? along : aside, height: across ? aside : along };
 	});
 
@@ -85,7 +97,7 @@
 		{/if}
 		{#each drawn.placed as { node, column, row } (node)}
 			{@const parent = node.parent && drawn.where.get(node.parent)}
-			{#if parent}<path class="link" d={link(column, row, parent.row)} />{/if}
+			{#if parent}<path class="link" class:own={own(node)} d={link(column, row, parent.row)} />{/if}
 		{/each}
 		{#each drawn.placed as { node, column, row, moveNumber } (node)}
 			{@const [cx, cy] = at(column, row)}
@@ -104,6 +116,8 @@
 					<circle class="start" {cx} {cy} r={DOT / 2} />
 				{:else if node.action.move.kind === 'pass'}
 					<circle class="pass" {cx} {cy} r={DOT - 1} />
+				{:else if own(node)}
+					<circle class="own" {cx} {cy} r={DOT} />
 				{:else}
 					{@const colors = look.current[node.action.move.color]}
 					<circle
@@ -119,6 +133,14 @@
 				{#if node.comment.trim()}<circle class="said" cx={cx + DOT} cy={cy - DOT} r="2.5" />{/if}
 			</g>
 		{/each}
+		{#if leader}
+			{@const led = drawn.where.get(leader.node)}
+			{#if led}
+				{@const [lx, ly] = at(led.column, led.row)}
+				<!-- Running down, beside the move; running across, under it. -->
+				<text class="leader" class:across x={across ? lx : lx + DOT + 8} y={across ? ly + DOT + 12 : ly}>{across ? '▴' : '◂'} {leader.name}</text>
+			{/if}
+		{/if}
 	</svg>
 </div>
 
@@ -191,5 +213,29 @@
 
 	.said {
 		fill: var(--ink);
+	}
+
+	/* A move on this board alone: an outline, dashed, and so is the way to it. */
+	.own {
+		fill: none;
+		stroke: var(--ink);
+		stroke-width: 1.5;
+		stroke-dasharray: 2.5 2;
+	}
+
+	.link.own {
+		stroke: var(--ink-quiet);
+		stroke-dasharray: 3 3;
+	}
+
+	.leader {
+		fill: var(--ink);
+		font-size: 11px;
+		font-weight: 600;
+		dominant-baseline: central;
+	}
+
+	.leader.across {
+		text-anchor: middle;
 	}
 </style>

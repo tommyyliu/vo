@@ -4,9 +4,16 @@
 	// LiveGame's (#lib/live/liveGame.svelte.ts); this page seats it at the table (#lib/Table.svelte),
 	// and turns presses into moves. A new game in the address, such as a rematch, gets a LiveGame of
 	// its own.
+	//
+	// Once it's over, the page is the game's record: its moves can be stepped through, by back and
+	// forward or the arrow keys, though no move can be tried on it. Review goes over it with others,
+	// in the review of it going on, or one of this player's own that takes everyone here along; the
+	// menu beside it has Private review, one of their own that nobody else can open.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import Menu from '#lib/Menu.svelte';
+	import StepButtons from '#lib/analysis/StepButtons.svelte';
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
@@ -31,10 +38,14 @@
 	let aiming = $state.raw<Aiming | null>(null);
 	/** This page's own clock, ticking while the game goes on. */
 	let now = $state(performance.now());
+	/** How many of a finished game's moves are shown, stepping through it: null for all of them. */
+	let stepped = $state<number | null>(null);
 	const look = siteLook();
 
 	const stopped = $derived(failed ?? game?.stopped ?? null);
-	const model = $derived(game?.board ? boardModel(game.board) : null);
+	/** The board shown: as it stands, or once the game is over, after the moves stepped to. */
+	const shown = $derived(game?.result && stepped !== null ? game.boardAfter(stepped) : (game?.board ?? null));
+	const model = $derived(shown ? boardModel(shown) : null);
 	const scene = $derived(model && boardScene(model));
 	const myMove = $derived(game?.myMove ?? false);
 	/** Whether passing now would end the game: asked of the rules once, for the several places that say so. */
@@ -51,9 +62,11 @@
 		// for a rematch or an undo asked for.
 		addEventListener('pointerdown', primeChime);
 		addEventListener('keydown', primeChime);
+		addEventListener('keydown', onkey);
 		return () => {
 			removeEventListener('pointerdown', primeChime);
 			removeEventListener('keydown', primeChime);
+			removeEventListener('keydown', onkey);
 		};
 	});
 
@@ -61,6 +74,7 @@
 	$effect(() => {
 		const id = gameId;
 		failed = null;
+		stepped = null;
 		// A game's id is a number; anything else is a mistyped link.
 		if (!/^\d+$/.test(id)) {
 			failed = { text: "There's no such game.", reload: false };
@@ -75,7 +89,8 @@
 				live = new LiveGame(Number(id), rules, {
 					rematchStarted: (rematch) => goto(`/game/${rematch}`),
 					rematchAsked: chime,
-					undoAsked: chime
+					undoAsked: chime,
+					reviewStarted: (review) => goto(`/review/${review}`)
 				});
 				game = live;
 				live.connect();
@@ -139,6 +154,46 @@
 	function resign(): void {
 		if (confirm('Resign this game?')) game?.resign();
 	}
+
+	/** Goes over the game in a review, as this browser's player, who's made a guest if it has none yet. */
+	async function review(options: { private: boolean }): Promise<void> {
+		if (!game) return;
+		if (!me.player) {
+			try {
+				await ensurePlayer();
+			} catch (e) {
+				game.tell(`Couldn't start a review: ${e instanceof Error ? e.message : e}.`);
+				return;
+			}
+			game.reconnect();
+		}
+		game.review(options);
+	}
+
+	/** Shows the finished game after `moves` of its moves, as far as there are: all of them at the end. */
+	function stepTo(moves: number): void {
+		if (!game?.result) return;
+		const played = game.played;
+		const kept = Math.max(0, Math.min(moves, played));
+		stepped = kept === played ? null : kept;
+	}
+
+	/** How many of a finished game's moves are shown. */
+	const showing = $derived(stepped ?? game?.played ?? 0);
+
+	function onkey(event: KeyboardEvent): void {
+		if (!game?.result || event.target instanceof HTMLInputElement) return;
+		const steps: Record<string, () => void> = {
+			ArrowLeft: () => stepTo(showing - 1),
+			ArrowRight: () => stepTo(showing + 1),
+			Home: () => stepTo(0),
+			End: () => stepTo(game?.played ?? 0)
+		};
+		const step = steps[event.key];
+		if (!step) return;
+		event.preventDefault();
+		step();
+	}
 </script>
 
 <svelte:head>
@@ -199,7 +254,15 @@
 			/>
 		{/snippet}
 		{#snippet far()}{@render seat(farSide)}{/snippet}
-		{#snippet news()}<GameNews game={live} {now} {passEnds} />{/snippet}
+		{#snippet news()}
+			{#if result}
+				<div class="record">
+					<StepButtons onstep={(forward) => stepTo(showing + (forward ? 1 : -1))} onheld={(forward) => stepTo(forward ? live.played : 0)} />
+					<p>{showing === 0 ? 'The start' : `Move ${showing}`} <span class="quiet">of {live.played}</span></p>
+				</div>
+			{/if}
+			<GameNews game={live} {now} {passEnds} />
+		{/snippet}
 		{#snippet talk()}
 			<GameChat
 				chat={live.chat}
@@ -217,13 +280,14 @@
 		{#snippet moves()}
 			{#if result}
 				{@const askedOfYou = !!players.you && rematch?.state === 'asked' && rematch.by !== players.you}
-				<a class="button" class:primary={!askedOfYou} href="/analysis?game={gameId}">Review</a>
+				<button class:primary={!askedOfYou} onclick={() => review({ private: false })}>Review</button>
 				{#if players.you}
 					{#if !rematch}<button onclick={() => game?.askRematch()}>Rematch</button>{/if}
 					{#if !live.byLink}
 						<a class="button" href="/?size={live.size}&search={live.ratings ? 'rated' : 'casual'}">Play again</a>
 					{/if}
 				{/if}
+				<div class="more"><Menu label="More" items={[{ label: 'Private review', onselect: () => review({ private: true }) }]} /></div>
 			{:else if players.you}
 				<!-- Always all three, so nothing moves as the moves go back and forth. -->
 				<button class:final={passEnds} disabled={!myMove} onclick={() => game?.pass()}>{passEnds ? 'Pass and end' : 'Pass'}</button>
@@ -235,8 +299,27 @@
 {/if}
 
 <style>
-	/* Resigning, set apart from the moves. */
-	.resign {
+	/* Resigning, set apart from the moves; and so is the menu, once the game is over. */
+	.resign,
+	.more {
 		margin-left: auto;
+	}
+
+	/* Back and forward through a finished game, and the move shown. */
+	.record {
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+	}
+
+	.record p {
+		margin: 0;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.quiet {
+		color: var(--ink-quiet);
+		font-weight: 400;
 	}
 </style>

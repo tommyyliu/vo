@@ -1,7 +1,7 @@
 // The analysis board: moves played on an empty board make a line and variations, the keys and the
 // tree move through them (back and forward on a phone), a note stays with its position, a move can
-// be deleted, by its button or the delete key, and a finished game opens as a review whose own moves stay put. A game still being
-// played can't be reviewed.
+// be deleted, by its button or the delete key, and a finished game opens with its own moves put. A
+// game still being played can't be opened. Reviews, gone over together, are ./reviews.mjs.
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -216,8 +216,9 @@ async function download(page) {
   await black.getByRole("button", { name: "Pass" }).click();
   await white.getByText("Your move").waitFor();
   await white.getByRole("button", { name: "Pass" }).click();
-  await black.getByRole("link", { name: "Review" }).click();
-  await black.waitForURL(`${SITE}/analysis?game=${game}`);
+  // Nothing links here any more, a finished game being gone over in a review, but the address still opens it.
+  await black.getByRole("button", { name: "Review", exact: true }).waitFor();
+  await black.goto(`${SITE}/analysis?game=${game}`);
   await black.getByText("Move 4").waitFor();
   check((await showing(black)) === "Move 4: White passed", "a review opens on the game's last move");
   check((await black.locator(".moves header").innerText()).includes("4 in the game"), "the moves say how many the game had");

@@ -1,5 +1,6 @@
-// What the Watch page shows: the games being played, each with its board as it stands, and the
-// games finished lately, each with its board as it ended. The list is asked for again every 15
+// What the Watch page shows: the games being played, each with its board as it stands, the reviews
+// going on, each with its board where its leader is, and the games finished lately, each with its
+// board as it ended. The list is asked for again every 15
 // seconds while the page is in view, and at once when it comes back into view. Each game's board
 // is drawn once the rules are here, and again when its position or last move changes.
 //
@@ -9,7 +10,7 @@
 
 import type { BoardScene } from "../board/scene";
 import { call } from "./api";
-import type { FinishedGame, WatchedGame, Watching } from "./wire";
+import type { FinishedGame, WatchedGame, WatchedReview, Watching } from "./wire";
 
 /** A game Watch draws a board for: one being played, or one finished lately. */
 export type ListedGame = WatchedGame | FinishedGame;
@@ -23,15 +24,21 @@ export interface WatchListOptions {
   inView?: () => boolean;
 }
 
+/** How the page draws each board, once it has the rules: a game's, and a review's, if it lists them. */
+export interface Drawing {
+  game(game: ListedGame): BoardScene;
+  review?(review: WatchedReview): BoardScene;
+}
+
 export class WatchList {
   watching = $state.raw<Watching | null>(null);
   failed = $state("");
-  /** Each game's board, keyed by the data used to draw it. */
-  #boards = $state.raw(new Map<number, { key: string; scene: BoardScene }>());
+  /** Each game's board and each review's, by "game <id>" or "review <key>", with the data it was drawn from. */
+  #boards = $state.raw(new Map<string, { drawnFrom: string; scene: BoardScene }>());
 
   readonly #ask: () => Promise<Watching>;
   readonly #inView: () => boolean;
-  #draw: ((game: ListedGame) => BoardScene) | null = null;
+  #draw: Drawing | null = null;
 
   constructor(options: WatchListOptions = {}) {
     this.#ask = options.ask ?? (() => call<Watching>("GET", "/watch"));
@@ -53,14 +60,19 @@ export class WatchList {
   }
 
   /** Draws the boards from now on, with the rules: until then the games are listed without them. */
-  drawWith(draw: (game: ListedGame) => BoardScene): void {
+  drawWith(draw: Drawing): void {
     this.#draw = draw;
     this.#drawBoards();
   }
 
   /** A game's board, once drawn. */
   board(game: number): BoardScene | undefined {
-    return this.#boards.get(game)?.scene;
+    return this.#boards.get(`game ${game}`)?.scene;
+  }
+
+  /** A review's board, where its leader is, once drawn. */
+  reviewBoard(review: string): BoardScene | undefined {
+    return this.#boards.get(`review ${review}`)?.scene;
   }
 
   async refresh(): Promise<void> {
@@ -73,15 +85,21 @@ export class WatchList {
     }
   }
 
-  /** Draws the boards whose position or last move changed. */
+  /** Draws the boards whose position or last move changed, or whose review's tree or leader moved. */
   #drawBoards(): void {
     const draw = this.#draw;
     if (!draw || !this.watching) return;
-    const next = new Map<number, { key: string; scene: BoardScene }>();
+    const next = new Map<string, { drawnFrom: string; scene: BoardScene }>();
+    const keep = (key: string, drawnFrom: string, drawn: () => BoardScene) => {
+      const kept = this.#boards.get(key);
+      next.set(key, kept?.drawnFrom === drawnFrom ? kept : { drawnFrom, scene: drawn() });
+    };
     for (const game of [...this.watching.live, ...this.watching.finished]) {
-      const kept = this.#boards.get(game.id);
-      const key = JSON.stringify([game.position, game.last]);
-      next.set(game.id, kept?.key === key ? kept : { key, scene: draw(game) });
+      keep(`game ${game.id}`, JSON.stringify([game.position, game.last]), () => draw.game(game));
+    }
+    const drawReview = draw.review;
+    for (const review of drawReview ? this.watching.reviewing : []) {
+      keep(`review ${review.review}`, JSON.stringify([review.tree, review.at]), () => drawReview!(review));
     }
     this.#boards = next;
   }
