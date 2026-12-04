@@ -93,9 +93,17 @@ export class ReviewRoom implements Sharing {
     return !!this.you && this.you.name === this.host?.name;
   }
 
-  /** Whether the host has the review open. */
-  get hostHere(): boolean {
-    return this.here.people.some((person) => person.name === this.host?.name);
+  /** Whether this page's player played the game, so may ask for a rematch from here. */
+  get played(): boolean {
+    const record = this.record;
+    return !!this.you && !!record && [record.black.name, record.white.name].includes(this.you.name);
+  }
+
+  /** Where someone else leads this board from, to mark on its tree: null while this page leads, or nobody does. */
+  get leaderMark(): { node: TreeNode; name: string } | null {
+    const name = this.here.leader;
+    if (!this.leaderAt || !name || this.leading || this.deleted) return null;
+    return { node: this.leaderAt, name };
   }
 
   /** Opens the review's socket. */

@@ -30,11 +30,7 @@
 
 	const stopped = $derived(failed ? { text: failed, reload: true } : (room?.stopped ?? null));
 	const board = $derived(room?.board ?? null);
-	const leader = $derived(
-		room?.leaderAt && room.here.leader && !room.leading && !room.deleted ? { node: room.leaderAt, name: room.here.leader } : null
-	);
-	/** Whether this page's player played the game, so may ask for a rematch from here. */
-	const played = $derived(!!room?.you && !!room.record && [room.record.black.name, room.record.white.name].includes(room.you.name));
+	const played = $derived(room?.played ?? false);
 
 	// A ReviewRoom for each review the address names, closed when it names another or the page goes.
 	$effect(() => {
@@ -97,7 +93,7 @@
 {:else}
 	{@const live = room}
 	{@const record = room.record}
-	<AnalysisView {board} {aiming} {leader} notice={live.notice}>
+	<AnalysisView {board} {aiming} leader={live.leaderMark} notice={live.notice}>
 		{#snippet bar()}<ReviewBar room={live} {record} {rematch} ondownload={() => download(board)} />{/snippet}
 		{#snippet status()}<ReviewStatus room={live} />{/snippet}
 		{#snippet after()}
