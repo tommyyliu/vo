@@ -22,7 +22,7 @@ async function answered(page, before) {
 {
   const play = await person("black");
   await sizeSlider(play).fill("13");
-  await play.getByRole("link", { name: "Easy" }).click();
+  await play.getByRole("link", { name: "Easy", exact: true }).click();
   await play.waitForURL(`${SITE}/play/bot?level=easy&size=13`);
   await play.locator(".board").waitFor();
   const current = await play.getByRole("navigation", { name: "Pages" }).locator("[aria-current=page]").innerText();
