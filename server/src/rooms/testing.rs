@@ -38,6 +38,7 @@ pub fn game(moves: &[Move]) -> Game {
         stopped: None,
         rated: false,
         ratings: None,
+        by_link: false,
     };
     let mut position = starting_position(&game);
     for &chosen in moves {

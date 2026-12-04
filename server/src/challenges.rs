@@ -278,6 +278,7 @@ async fn begin_game(
     let (black, white) = games::draw_sides(challenge.challenger, player).map_err(internal)?;
     // A link's game is casual: rated games are found online, against whoever's there.
     let rated = false;
+    let by_link = true;
     let game = games::create(
         &mut *tx,
         black,
@@ -285,6 +286,7 @@ async fn begin_game(
         challenge.size,
         Clock::STANDARD,
         rated,
+        by_link,
     )
     .await
     .map_err(internal)?;

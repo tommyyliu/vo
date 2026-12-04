@@ -309,7 +309,8 @@ async fn start_game(
         LobbyRefusal::NotSaved
     };
     let (black, white) = games::draw_sides(waiter, taker).map_err(|error| not_saved(&error))?;
-    let game = games::create(&app.db, black, white, size, Clock::STANDARD, rated)
+    let by_link = false;
+    let game = games::create(&app.db, black, white, size, Clock::STANDARD, rated, by_link)
         .await
         .map_err(|error| not_saved(&error))?;
     rooms::keep_time(app, game).await;

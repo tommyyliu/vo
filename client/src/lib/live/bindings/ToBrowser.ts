@@ -29,6 +29,10 @@ undo: UndoRequest | null,
  */
 ratings: GameRatings | null, 
 /**
+ * Whether it began from a link rather than a search, or is a rematch of one that did.
+ */
+byLink: boolean, 
+/**
  * What's been said in the game that this tab sees, in the order it was said.
  */
 chat: Array<Said>, } | { "type": "moved", number: number, move: Move, fingerprint: string, 

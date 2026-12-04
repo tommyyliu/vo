@@ -51,6 +51,7 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
     rematch: null,
     undo: null,
     ratings: null,
+    byLink: false,
     chat: [],
     ...more,
   };

@@ -91,7 +91,7 @@ async function steered(name, context) {
   proxy.refuseUntil = Date.now() + 25_000;
   await play(gil, 19);
   await gil.waitForURL(/\/game\/\d+$/);
-  await gil.getByText("Called off:").waitFor({ timeout: 30_000 });
+  await gil.getByText("didn't make a first move in time.").waitFor({ timeout: 30_000 });
   check(true, "the game is called off while its searcher is away");
   const told = await fay.getByText("Your game was called off").waitFor({ timeout: 15_000 }).then(() => true, () => false);
   check(

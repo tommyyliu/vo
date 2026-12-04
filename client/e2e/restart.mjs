@@ -8,6 +8,20 @@ import {
   DB, SITE, api, becomeGuest, bySide, check, clickBoard, done, host, lookFor, newPage, person, play, restartServer, stones,
 } from "./lib.mjs";
 
+/** The clocks the server sends `page` as it opens game `game`, as Black's and White's milliseconds: a finished game's page doesn't show them. */
+async function clocksSent(page, game) {
+  const sent = new Promise((resolve) =>
+    page.on("websocket", (socket) =>
+      socket.on("framereceived", ({ payload }) => {
+        const message = JSON.parse(payload);
+        if (message.type === "game") resolve(`${message.clocks.blackMs} ${message.clocks.whiteMs}`);
+      }),
+    ),
+  );
+  await page.goto(`${SITE}/game/${game}`);
+  return sent;
+}
+
 /** A game by link between two new guests, and their pages as Black's and White's. */
 async function linkGame() {
   const maker = await person("maker"), friend = await person("friend");
@@ -49,8 +63,8 @@ await quitter.getByText("Your move").waitFor();
 await quitter.waitForTimeout(2500);
 quitter.once("dialog", (dialog) => dialog.accept());
 await quitter.getByRole("button", { name: "Resign" }).click();
-await quitter.getByText("won by resignation").waitFor();
-const clocksBefore = (await quitter.locator(".clock").allInnerTexts()).join(" ");
+await quitter.getByText("Resigned", { exact: true }).waitFor();
+const clocksBefore = await clocksSent(quitter, resigned);
 // Its pages closed, so nothing opens the game again after the restart before Watch is asked for it.
 await quitter.close();
 await stayer.close();
@@ -86,10 +100,8 @@ const paired = await searcher.waitForURL(another.url(), { timeout: 5000 }).then(
 check(paired, "and it searched again: someone searching the same size is paired with it");
 
 const later = await newPage("later");
-await later.goto(`${SITE}/game/${resigned}`);
-await later.getByText("won by resignation").waitFor({ timeout: 10_000 });
-const clocksAfter = (await later.locator(".clock").allInnerTexts()).join(" ");
-check(clocksAfter === clocksBefore && clocksBefore !== "10:00 10:00", `a finished game's clocks are as they stopped, after a restart too (${clocksAfter})`);
+const clocksAfter = await clocksSent(later, resigned);
+check(clocksAfter === clocksBefore && clocksBefore !== "600000 600000", `a finished game's clocks are as they stopped, after a restart too (${clocksAfter})`);
 
 const reader = await newPage("reader");
 await reader.goto(`${SITE}/game/${changedGame}`);

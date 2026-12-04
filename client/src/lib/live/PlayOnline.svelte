@@ -26,6 +26,12 @@
 	/** Rated games are for accounts: a guest's are always casual. */
 	const rated = $derived(account && wantsRated);
 
+	// The choice follows a search however it began, such as one Play again started, so that once
+	// it's cancelled, searching again asks for the same.
+	$effect(() => {
+		if (lobby.yours && account) wantsRated = lobby.yours.rated;
+	});
+
 	let now = $state(Date.now());
 
 	onMount(() => {

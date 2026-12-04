@@ -280,6 +280,8 @@ pub struct Game {
     /// A rated game's ratings: before it, kept as it was made, and after too once it's rated.
     /// One aborted or interrupted keeps only its before.
     pub ratings: Option<GameRatings>,
+    /// Whether it began from a link rather than a search, or is a rematch of one that did.
+    pub by_link: bool,
 }
 
 /// The move that starts a game: the second, once each side has made a first move.
@@ -307,7 +309,8 @@ impl Game {
 }
 
 /// Makes a new game, with this size's komi. A rated one, which must be between two accounts, is
-/// made with both players' ratings before it.
+/// made with both players' ratings before it. `by_link` is whether it begins from a link rather
+/// than a search.
 pub async fn create(
     db: impl Acquire<'_, Database = Postgres>,
     black: i64,
@@ -315,11 +318,12 @@ pub async fn create(
     size: i32,
     clock: Clock,
     rated: bool,
+    by_link: bool,
 ) -> sqlx::Result<i64> {
     let mut tx = db.begin().await?;
     let game: i64 = sqlx::query_scalar(
-        "insert into game (black, white, size, komi, base_ms, increment_ms, rated)
-         values ($1, $2, $3, $4, $5, $6, $7)
+        "insert into game (black, white, size, komi, base_ms, increment_ms, rated, by_link)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
          returning id",
     )
     .bind(black)
@@ -329,6 +333,7 @@ pub async fn create(
     .bind(millis(clock.base))
     .bind(millis(clock.increment))
     .bind(rated)
+    .bind(by_link)
     .fetch_one(&mut *tx)
     .await?;
     if rated {
@@ -376,6 +381,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         started: bool,
         rated: bool,
         ratings: Option<sqlx::types::Json<GameRatings>>,
+        by_link: bool,
         black_id: i64,
         black_name: String,
         black_guest: bool,
@@ -386,7 +392,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     let row: Option<Row> = sqlx::query_as(
         "select game.size, game.komi, game.base_ms, game.increment_ms,
                 game.ended_by, game.winner, game.margin, game.black_left_ms, game.white_left_ms,
-                game.started is not null as started, game.rated, game.ratings,
+                game.started is not null as started, game.rated, game.ratings, game.by_link,
                 black.id as black_id, black.name as black_name, black.guest as black_guest,
                 white.id as white_id, white.name as white_name, white.guest as white_guest
          from game
@@ -452,6 +458,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
             }),
         rated: row.rated,
         ratings: row.ratings.map(|kept| kept.0),
+        by_link: row.by_link,
     }))
 }
 

@@ -1,11 +1,12 @@
 <script lang="ts">
-	// A game's news, as one page sees it, between the seats at the table (#lib/Table.svelte): how it
-	// ended and what's next, or how it goes on, and anything that waits on this page's player, such
-	// as a pass that would end it, an undo they're asked for, or a win they may claim.
+	// A game's news, as one page sees it, just above its moves at the table (#lib/Table.svelte): how
+	// it goes on, and anything that waits on this page's player, such as a pass that would end it, an
+	// undo or a rematch they're asked for, or a win they may claim. How it ended is the seats' to say;
+	// the news says only why, when the seats' word for it needs that.
 	import Decision from '#lib/Decision.svelte';
-	import { SIDE_NAME, ending, ratingMoved } from '#lib/words.ts';
+	import { SIDE_NAME } from '#lib/words.ts';
 	import type { LiveGame } from './liveGame.svelte';
-	import type { GameResult, Side } from './wire';
+	import type { Side } from './wire';
 
 	const SIDES: readonly Side[] = ['B', 'W'];
 	/** How long a player must be away before the page says they've left: a reload is no leaving. */
@@ -28,14 +29,6 @@
 		const name = players[side].name;
 		return players.you === side ? `${name} (you)` : name;
 	}
-
-	/** How the game ended, in words. `toMove` is the side whose turn it was. */
-	function resultText(ended: GameResult, toMove: Side): string {
-		const said = ending(ended, { B: who('B'), W: who('W') });
-		// The players are told who didn't move: the side whose turn it was.
-		if (ended.endedBy === 'aborted') return `${said}: ${who(toMove)} didn't make a first move in time.`;
-		return `${said}.`;
-	}
 </script>
 
 {#if game.players && game.position}
@@ -43,13 +36,13 @@
 	{@const { toMove, passes } = game.position}
 	{@const other = toMove === 'B' ? 'W' : 'B'}
 	{#if result}
-		{@const opponent = players.you && who(players.you === 'B' ? 'W' : 'B')}
-		<p><strong>{resultText(result, toMove)}</strong></p>
-		{#each SIDES as side (side)}
-			{@const rated = game.ratingOf(side)}
-			{@const moved = rated && ratingMoved(rated)}
-			{#if moved}<p class="quiet moved">{who(side)}: {moved}</p>{/if}
-		{/each}
+		{@const opponent = players.you && players[players.you === 'B' ? 'W' : 'B'].name}
+		<!-- A game is called off on the side whose turn it was, for making no first move. -->
+		{#if result.endedBy === 'aborted'}
+			<p class="quiet">{who(toMove)} didn't make a first move in time.</p>
+		{:else if result.endedBy === 'interrupted'}
+			<p class="quiet">Interrupted by a restart.</p>
+		{/if}
 		{#if rematch?.state === 'started'}
 			<p>
 				{players.you ? 'You played again.' : "They're playing again."}
@@ -64,8 +57,10 @@
 				</div>
 			</Decision>
 		{:else if rematch?.state === 'asked' && players.you}
-			<p>Waiting for {opponent} to answer.</p>
-			<div class="actions"><button onclick={() => game.noRematch()}>Cancel</button></div>
+			<p class="asked">
+				<span class="quiet">You asked {opponent} for a rematch.</span>
+				<button class="plain" onclick={() => game.noRematch()}>Cancel</button>
+			</p>
 		{/if}
 	{:else}
 		{#if passEnds}
@@ -120,5 +115,13 @@
 <style>
 	.quiet {
 		color: var(--ink-quiet);
+	}
+
+	/* Taking it back, at the end of the line that says it was asked. */
+	.asked {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
 	}
 </style>

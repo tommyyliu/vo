@@ -30,6 +30,37 @@ export function outcome(result: GameResult, side: Side): string {
 }
 
 /**
+ * How a game ended for one side, as its seat says it, short enough to stand where its clock was. The
+ * winner's carries the margin, "Won by 6.7%", or just "Won"; the loser's says how it ended for them,
+ * "Lost", "Resigned", "Out of time" or "Left"; with no winner, both say "A tie", "Called off" or
+ * "Interrupted".
+ */
+export function seatResult(result: GameResult, side: Side): string {
+  const { winner, endedBy, margin } = result;
+  if (winner === side) return endedBy === "passes" && margin !== null ? `Won by ${percent(margin)}` : "Won";
+  if (winner) {
+    switch (endedBy) {
+      case "resignation":
+        return "Resigned";
+      case "time":
+        return "Out of time";
+      case "abandonment":
+        return "Left";
+      default:
+        return "Lost";
+    }
+  }
+  switch (endedBy) {
+    case "interrupted":
+      return "Interrupted";
+    case "aborted":
+      return "Called off";
+    default:
+      return "A tie";
+  }
+}
+
+/**
  * How a game ended, for a page that shows who won another way: "By 6.7%", "Out of time", "A tie".
  * Out of time rather than on time, which on its own reads as punctual.
  */
@@ -64,10 +95,13 @@ export function rating({ rating, provisional }: Estimate): string {
 /** The clock every game online has, in words: Clock::STANDARD in server/src/games.rs. */
 export const STANDARD_CLOCK = "10 min + 10 s a move";
 
-/** Where a game left a side's rating, and how it moved: "1621, up 9". Null before it's rated. */
-export function ratingMoved({ before, after }: SideRating): string | null {
-  if (!after) return null;
+/**
+ * A side's rating at a game, as its seat shows it: where it started, and once the game is rated,
+ * where it left them and how it moved, "1621 +9".
+ */
+export function ratingAt({ before, after }: SideRating): string {
+  if (!after) return rating(before);
   const change = Math.round(after.rating) - Math.round(before.rating);
-  const moved = change > 0 ? `up ${change}` : change < 0 ? `down ${-change}` : "unchanged";
-  return `${rating(after)}, ${moved}`;
+  const moved = change > 0 ? `+${change}` : change < 0 ? `−${-change}` : "±0";
+  return `${rating(after)} ${moved}`;
 }

@@ -9,21 +9,25 @@ await clickBoard(black, 0.5, 0.5);
 await white.getByText("Your move").waitFor();
 white.once("dialog", (dialog) => dialog.accept());
 await white.getByRole("button", { name: "Resign" }).click();
-await black.getByText("won by resignation").waitFor();
+await black.getByText("Resigned", { exact: true }).waitFor();
 
 const watcher = await newPage("watcher");
 await watcher.goto(`${SITE}/game/${game}`);
-await watcher.getByText("won by resignation").waitFor();
+await watcher.getByText("Resigned", { exact: true }).waitFor();
 check((await watcher.getByRole("button", { name: "Rematch" }).count()) === 0, "a watcher can't ask for a rematch");
+check(
+  (await black.getByRole("link", { name: "Review" }).count()) === 1 && (await black.getByRole("link", { name: "Play again" }).count()) === 0,
+  "a game from a link offers Review, and no Play again: it would search for a stranger",
+);
 
 // ---- Declined ----
 await black.getByRole("button", { name: "Rematch" }).click();
-await black.getByText(`Waiting for ${whiteName} to answer.`).waitFor();
+await black.getByText(`You asked ${whiteName} for a rematch.`).waitFor();
 await white.getByText(`${blackName} asks for a rematch.`).waitFor();
 check(true, "asking for a rematch shows the other player Accept and Decline");
 await white.getByRole("button", { name: "Decline" }).click();
 await black.getByRole("button", { name: "Rematch" }).waitFor();
-check((await black.getByText("Waiting for").count()) === 0, "declined, the asker can ask again");
+check((await black.getByText("You asked").count()) === 0, "declined, the asker can ask again");
 
 // ---- Taken back ----
 await white.getByRole("button", { name: "Rematch" }).click();

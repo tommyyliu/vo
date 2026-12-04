@@ -106,6 +106,9 @@ pub enum ToBrowser {
         undo: Option<UndoRequest>,
         /// A rated game's ratings: each side's before it, and after once it's over.
         ratings: Option<GameRatings>,
+        /// Whether it began from a link rather than a search, or is a rematch of one that did.
+        #[serde(rename = "byLink")]
+        by_link: bool,
         /// What's been said in the game that this tab sees, in the order it was said.
         chat: Vec<Said>,
     },

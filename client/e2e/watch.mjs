@@ -42,7 +42,7 @@ check(true, "Watch opens the game to watch");
 // ---- Finished ----
 white.once("dialog", (dialog) => dialog.accept());
 await white.getByRole("button", { name: "Resign" }).click();
-await black.getByText("won by resignation").waitFor();
+await black.getByText("Resigned", { exact: true }).waitFor();
 // And games between the same two that were called off, interrupted by a restart, or resigned before a move.
 const quoted = (text) => `'${text.replaceAll("'", "''")}'`;
 execFileSync("psql", ["-d", DB, "-qc", `

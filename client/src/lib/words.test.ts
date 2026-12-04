@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { GameResult } from "./live/wire";
-import { endedHow, ending, outcome, percent, rating, ratingMoved } from "./words";
+import { endedHow, ending, outcome, percent, rating, ratingAt, seatResult } from "./words";
 
 const NAMES = { B: "Odd Otter", W: "Bold Bee" };
 const won = (endedBy: GameResult["endedBy"], margin: number | null = null): GameResult => ({ endedBy, winner: "B", margin });
@@ -42,6 +42,22 @@ describe("ending", () => {
   });
 });
 
+describe("seatResult", () => {
+  it("gives the winner the margin, and says how it ended for the loser", () => {
+    expect(seatResult(won("passes", 0.067), "B")).toBe("Won by 6.7%");
+    expect(seatResult(won("passes", 0.067), "W")).toBe("Lost");
+    expect(seatResult(won("resignation"), "B")).toBe("Won");
+    expect(seatResult(won("resignation"), "W")).toBe("Resigned");
+    expect(seatResult(won("time"), "W")).toBe("Out of time");
+    expect(seatResult(won("abandonment"), "W")).toBe("Left");
+  });
+
+  it("says the same for both sides when nobody won", () => {
+    expect(seatResult(unwon("aborted"), "B")).toBe("Called off");
+    expect(seatResult(unwon("interrupted"), "W")).toBe("Interrupted");
+  });
+});
+
 describe("outcome", () => {
   it("says it from one side", () => {
     expect(outcome(won("passes", 0.067), "B")).toBe("Won by 6.7%");
@@ -58,9 +74,9 @@ describe("ratings", () => {
   });
 
   it("say where a game left them, and how they moved", () => {
-    expect(ratingMoved({ before: settled(1612), after: settled(1621.2) })).toBe("1621, up 9");
-    expect(ratingMoved({ before: settled(1612), after: settled(1603) })).toBe("1603, down 9");
-    expect(ratingMoved({ before: settled(1612), after: settled(1612.3) })).toBe("1612, unchanged");
-    expect(ratingMoved({ before: settled(1612), after: null })).toBeNull();
+    expect(ratingAt({ before: settled(1612), after: settled(1621.2) })).toBe("1621 +9");
+    expect(ratingAt({ before: settled(1612), after: settled(1603) })).toBe("1603 −9");
+    expect(ratingAt({ before: settled(1612), after: settled(1612.3) })).toBe("1612 ±0");
+    expect(ratingAt({ before: settled(1612), after: null })).toBe("1612");
   });
 });

@@ -78,6 +78,8 @@ export class LiveGame {
   undo = $state.raw<UndoRequest | null>(null);
   /** A rated game's ratings: each side's before it, and after once it's over. Null for a casual game. */
   ratings = $state.raw<GameRatings | null>(null);
+  /** Whether the game began from a link rather than a search, or is a rematch of one that did. */
+  byLink = $state(false);
   /** What's been said in the game that this page sees, in the order it was said. */
   chat = $state.raw<readonly Said[]>([]);
   connected = $state(false);
@@ -297,6 +299,7 @@ export class LiveGame {
     this.rematch = game.rematch;
     this.undo = game.undo;
     this.ratings = game.ratings;
+    this.byLink = game.byLink;
     this.chat = game.chat;
     this.sent = null; // a move sent before a reconnection is among `game.moves` if it was played
     const fromScratch = game.first === 0;

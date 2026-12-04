@@ -98,9 +98,10 @@ async function linkGame() {
   // The second pass in a row ends the game, and its button says so.
   await white.getByRole("button", { name: "Pass and end" }).click();
   for (const [who, page] of [["Black", black], ["White", white], ["the watcher", carol]]) {
-    await page.getByText(/won by|A tie/).waitFor({ timeout: 3000 }).catch(() => {});
-    const line = (await text(page)).split("\n").find((l) => /won by|A tie/.test(l));
-    check(!!line, `two passes end the game, and ${who} sees the result: "${line}"`);
+    const shown = page.locator(".seat .result");
+    await shown.first().waitFor({ timeout: 3000 }).catch(() => {});
+    const results = (await shown.allInnerTexts()).sort().join(" | ");
+    check(/^(Lost \| Won by [\d.]+%|A tie \| A tie)$/.test(results), `two passes end the game, and ${who} sees the result on the seats: "${results}"`);
   }
   check((await black.getByRole("button", { name: "Pass" }).count()) === 0, "no Pass once the game is over");
 }
@@ -140,9 +141,9 @@ async function linkGame() {
   await white.getByText("Your move").waitFor();
   white.once("dialog", (dialog) => dialog.accept());
   await white.getByRole("button", { name: "Resign" }).click();
-  await black.getByText("won by resignation").waitFor();
-  const line = (await text(black)).split("\n").find((l) => l.includes("won by resignation"));
-  check(/^[A-Z][\w ]+ \(you\) won by resignation\./.test(line ?? ""), `resignation reaches the other player: "${line}"`);
+  await black.getByText("Resigned", { exact: true }).waitFor();
+  const results = (await black.locator(".seat .result").allInnerTexts()).join(" | ");
+  check(results === "Resigned | Won", `resignation reaches the other player, on both seats: "${results}"`);
   check((await refusals(black, game, [{ type: "resign" }])).join() === "gameOver", "nothing more is played once it's over");
 
   const nowhere = await newPage("anyone");
@@ -167,7 +168,7 @@ async function linkGame() {
   await clickBoard(both.white, 0.3, 0.3);
   await both.black.getByText("Your move").waitFor();
 
-  const calledOff = "Called off:";
+  const calledOff = "didn't make a first move in time.";
   for (const page of [idle.black, idle.white]) await page.getByText(calledOff).waitFor({ timeout: 30000 });
   const seconds = (Date.now() - idle.started) / 1000;
   const blacksLine = (await text(idle.black)).split("\n").find((l) => l.includes(calledOff));

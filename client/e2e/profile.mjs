@@ -46,7 +46,7 @@ await clickBoard(black, 0.5, 0.5);
 await white.getByText("Your move").waitFor();
 white.once("dialog", (dialog) => dialog.accept());
 await white.getByRole("button", { name: "Resign" }).click();
-await black.getByText("won by resignation").waitFor();
+await black.getByText("Resigned", { exact: true }).waitFor();
 check((await black.locator(".seat").getByRole("link", { name: whiteName }).count()) === 1, "once the game is over, its players' names link to their profiles");
 
 await black.getByRole("link", { name: blackName }).first().click();

@@ -30,8 +30,8 @@ await black.getByRole("button", { name: "Claim the win" }).waitFor({ timeout: 70
 const waited = (Date.now() - left) / 1000;
 check(waited >= 59 && waited <= 63, `after a minute, it can (${waited.toFixed(1)} s)`);
 await black.getByRole("button", { name: "Claim the win" }).click();
-await black.getByText("won by abandonment").waitFor();
-check(true, "claiming it wins the game by abandonment");
+await black.getByText("Left", { exact: true }).waitFor();
+check(true, "claiming it wins the game by abandonment, and the seat of the one who left says so");
 
 const profile = JSON.parse((await api(black, "GET", `/players/${encodeURIComponent(whiteName)}`)).text);
 const lost = profile.games.find((g) => g.id === game);

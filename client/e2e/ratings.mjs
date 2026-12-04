@@ -1,6 +1,7 @@
 // Ratings: a game found online between two accounts is rated, unless they ask for a casual one. A
 // guest's games, and a game by link, never are. A rated game shows each side's rating as it begins
-// and where it left them as it ends, and their profiles move with it.
+// and where it left them as it ends, and their profiles move with it. Play again, after it, looks
+// for another rated game at its size.
 // The ladder shows only settled ratings: 30 rated games, written into the database and rated
 // again from scratch by `vo-server rerate`, settle two players, the stronger first.
 
@@ -24,17 +25,25 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   await white.getByText("Your move").waitFor();
   white.once("dialog", (dialog) => dialog.accept());
   await white.getByRole("button", { name: "Resign" }).click();
-  await black.getByText(", up ").waitFor();
-  const winner = await said(black, ".moved >> nth=0");
-  const loser = await said(white, ".moved >> nth=1");
-  check(/^.+ \(you\): 1\d{3}\?, up \d+$/.test(winner), `where it left the winner: "${winner}"`);
-  check(/^.+ \(you\): 1\d{3}\?, down \d+$/.test(loser), `and the loser: "${loser}"`);
+  await black.getByText(/^1\d{3}\? \+\d+$/).waitFor();
+  const winner = await seatOf("Black", blackName), loser = await seatOf("White", whiteName);
+  check(new RegExp(`^${blackName} 1\\d{3}\\? \\+\\d+ `).test(winner), `the winner's seat says where it left them: "${winner}"`);
+  check(new RegExp(`^${whiteName} 1\\d{3}\\? −\\d+ `).test(loser), `and the loser's: "${loser}"`);
 
   const won = await profileOf(black, blackName);
   const at = (size) => won.ratings.find((r) => r.size === size).rating.rating;
   check(at(9) > 1500 && at(13) > 1500 && at(19) > 1500, "the winner's profile rises at every size");
   check(at(9) > at(13) && at(13) > at(19), "most at the size played, less the further from it");
   check(won.ratings.every((r) => r.rating.provisional), "still provisional after one game");
+
+  await black.getByRole("link", { name: "Play again" }).click();
+  await black.getByText("Looking for a size 9 game").waitFor();
+  check(new URL(black.url()).search === "", "Play again looks for another rated game at once, and the address says no more of it");
+  const played = white.url();
+  await white.getByRole("link", { name: "Play again" }).click();
+  await white.waitForURL((url) => /^\/game\/\d+$/.test(url.pathname) && url.href !== played);
+  const paired = await black.waitForURL(white.url(), { timeout: 5000 }).then(() => true, () => false);
+  check(paired, "so both pressing it start another game together");
 }
 
 // ---- A game with a guest ----
@@ -45,7 +54,7 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   await white.getByText("Your move").waitFor();
   white.once("dialog", (dialog) => dialog.accept());
   await white.getByRole("button", { name: "Resign" }).click();
-  await black.getByText("won by resignation").waitFor();
+  await black.getByText("Resigned", { exact: true }).waitFor();
   check((await black.locator(".moved").count()) === 0 && (await profileOf(black, blackName)).ratings.length === 0, "nor moves any, and a guest has none");
 }
 
@@ -90,6 +99,14 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   check(!(await said(two.page, ".table")).includes("1500"), "nor does a casual game found online");
   const rating19 = (await profileOf(two.page, two.account)).ratings.find((r) => r.size === 19).rating;
   check(rating19.rating === 1500 && rating19.provisional, "and neither moves a rating");
+
+  // Play again, after it, looks for a casual game too, and stays casual once cancelled.
+  two.page.once("dialog", (dialog) => dialog.accept());
+  await two.page.getByRole("button", { name: "Resign" }).click();
+  await two.page.getByRole("link", { name: "Play again" }).click();
+  await two.page.getByText("Looking for a casual size 19 game").waitFor();
+  await two.page.getByRole("button", { name: "Cancel" }).click();
+  check(await two.page.getByLabel("Casual", { exact: true }).isChecked(), "Play again after a casual game looks for another casual one, and Casual stays chosen");
 }
 
 // ---- The ladder ----

@@ -4,7 +4,9 @@
 	// then against the bot at a level, and with a friend sent a link or at this screen. Nobody chooses
 	// a side: it's drawn when the game starts. A game with a friend is casual; online, an account
 	// chooses a rated game or a casual one (see PlayOnline). The size starts at 9, unless the address
-	// asks for another (/?size=19), as the ladder's offer of a game at its size does.
+	// asks for another (/?size=19), as the ladder's offer of a game at its size does. Play again, at
+	// the end of a game found online, comes here searching for another like it at once
+	// (/?size=13&search=casual).
 	//
 	// A link's maker waits for their friend here, in place of the ways to play, the address saying
 	// which link (/?link=…) so a reload keeps waiting. A link found closed when it was opened brings
@@ -59,13 +61,19 @@
 	let noticeClosed = $state(false);
 	let error = $state('');
 
-	// The page is prerendered, so the address is read once it's open: the size it asks for, and a
-	// link to wait on.
+	// The page is prerendered, so the address is read once it's open: the size it asks for, a link to
+	// wait on, and a search to start. A search started, the address says no more of it, so a reload
+	// doesn't search again.
 	onMount(() => {
 		const address = new URLSearchParams(location.search);
 		size = sizeAsked(address, size);
 		const asked = address.get('link');
 		if (asked) resume(asked);
+		const search = address.get('search');
+		if (search === 'rated' || search === 'casual') {
+			lobby.playOnline(size, search === 'rated');
+			goto('/', { replace: true, shallow: true });
+		}
 		const stopRefreshing = games.start();
 		// The boards wait for the rules, which work out each one's land.
 		loadRules().then((rules) =>

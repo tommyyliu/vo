@@ -416,6 +416,7 @@ impl Room {
             rematch: self.rematch,
             undo: self.undo_request(),
             ratings: self.game.ratings,
+            by_link: self.game.by_link,
             chat: self.chat_seen_by(side),
         });
         // The others are told; this tab has it in the game it was just sent.
@@ -599,7 +600,7 @@ impl Room {
     /// Starts the rematch: the same players on the same board and clock, colours swapped.
     async fn start_rematch(&self, app: &App) -> Result<i64, Refusal> {
         let (black, white) = (self.game.white.id, self.game.black.id);
-        // A rematch is rated as its game was.
+        // A rematch is rated as its game was, and between the same people, found as it was.
         let game = games::create(
             &app.db,
             black,
@@ -607,6 +608,7 @@ impl Room {
             self.game.size,
             self.game.clock,
             self.game.rated,
+            self.game.by_link,
         )
         .await
         .map_err(|error| {

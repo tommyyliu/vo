@@ -21,7 +21,7 @@
 	import { ensurePlayer, me } from '#lib/live/me.svelte.ts';
 	import Seat from '#lib/Seat.svelte';
 	import Table from '#lib/Table.svelte';
-	import { rating } from '#lib/words.ts';
+	import { ratingAt, seatResult } from '#lib/words.ts';
 
 	const gameId = $derived(page.params.id ?? '');
 	let game = $state.raw<LiveGame | null>(null);
@@ -103,10 +103,10 @@
 		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 	}
 
-	/** `side`'s rating before the game, in a rated one. */
-	function ratingBefore(side: Color): string | null {
+	/** `side`'s rating, in a rated game: before it, and once it's rated, after it and how it moved. */
+	function ratingOf(side: Color): string | null {
 		const rated = game?.ratingOf(side);
-		return rated ? rating(rated.before) : null;
+		return rated ? ratingAt(rated) : null;
 	}
 
 	/**
@@ -165,8 +165,9 @@
 	{#snippet seat(side: Color)}
 		<Seat
 			{side}
-			seated={{ player: players[side], you: players.you === side, rating: ratingBefore(side), linked: !!result }}
+			seated={{ player: players[side], you: players.you === side, rating: ratingOf(side), linked: !!result }}
 			clock={clockOf(side)}
+			result={result && seatResult(result, side)}
 			share={analysis.score[side]}
 			aimed={aimDrawn?.board.analysis.score[side] ?? null}
 			toWin={result ? null : shareToWin(side, position.komi)}
@@ -210,12 +211,19 @@
 			/>
 		{/snippet}
 		{#snippet near()}{@render seat(nearSide)}{/snippet}
-		<!-- What this page's player can do, in one place: moves while the game goes on, and what's next once it's over. -->
+		<!-- What this page's player can do, in one place: moves while the game goes on, and what's next
+		     once it's over, Review first. A rematch asked of them takes the lead from it, in the news.
+		     Play again searches for another game like this one, unless this one came from a link. -->
 		{#snippet moves()}
 			{#if result}
-				{#if players.you && !rematch}<button class="primary" onclick={() => game?.askRematch()}>Rematch</button>{/if}
-				<a class="button" class:primary={!players.you || !!rematch} href="/analysis?game={gameId}">Review</a>
-				<a class="button" href="/">Play again</a>
+				{@const askedOfYou = !!players.you && rematch?.state === 'asked' && rematch.by !== players.you}
+				<a class="button" class:primary={!askedOfYou} href="/analysis?game={gameId}">Review</a>
+				{#if players.you}
+					{#if !rematch}<button onclick={() => game?.askRematch()}>Rematch</button>{/if}
+					{#if !live.byLink}
+						<a class="button" href="/?size={live.size}&search={live.ratings ? 'rated' : 'casual'}">Play again</a>
+					{/if}
+				{/if}
 			{:else if players.you}
 				<!-- Always all three, so nothing moves as the moves go back and forth. -->
 				<button class:final={passEnds} disabled={!myMove} onclick={() => game?.pass()}>{passEnds ? 'Pass and end' : 'Pass'}</button>
