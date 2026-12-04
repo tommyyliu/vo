@@ -1,10 +1,12 @@
 <script lang="ts">
 	// A button that opens a short menu of things to do, such as a review's Rename and Delete: a ⋯,
 	// unless it's given words of its own. Choosing one closes it, as do Escape, a press outside it,
-	// scrolling, and going to another page. Something that can't be undone is set apart in red. The
-	// menu is placed against the window, under its button's right edge, so a list that scrolls, as
-	// who's in a review does, can't cut it off.
+	// and going to another page. Something that can't be undone is set apart in red. The menu is
+	// placed against the window at its button's right edge, below it, or above it when there's no
+	// room below, and kept there as anything scrolls, so a list that scrolls, as who's in a review
+	// does, can't cut it off.
 	import { afterNavigate } from '$app/navigation';
+	import { tick } from 'svelte';
 
 	export interface MenuItem {
 		label: string;
@@ -31,23 +33,40 @@
 	let place = $state({ top: 0, right: 0 });
 	let menu: HTMLElement;
 	let button: HTMLButtonElement;
+	let list: HTMLElement;
+
+	/** Between the button and the menu, in CSS pixels. */
+	const GAP = 8;
 
 	afterNavigate(() => (open = false));
 
-	// Open, it closes on any scrolling, the page's or a list's, which would leave it behind its button.
+	// Open, it follows its button as the page, or a list, scrolls, and as the window changes size.
 	$effect(() => {
 		if (!open) return;
-		const close = () => (open = false);
-		addEventListener('scroll', close, { capture: true });
-		return () => removeEventListener('scroll', close, { capture: true });
+		addEventListener('scroll', placeIt, { capture: true });
+		addEventListener('resize', placeIt);
+		return () => {
+			removeEventListener('scroll', placeIt, { capture: true });
+			removeEventListener('resize', placeIt);
+		};
 	});
 
-	function toggle(): void {
-		if (!open) {
-			const at = button.getBoundingClientRect();
-			place = { top: at.bottom + 8, right: innerWidth - at.right };
-		}
+	/** Puts the menu at its button's right edge: below it, or above it if it would run past the window's bottom. */
+	function placeIt(): void {
+		const at = button.getBoundingClientRect();
+		const tall = list.offsetHeight;
+		const below = at.bottom + GAP;
+		const top = below + tall > innerHeight && at.top - GAP - tall >= 0 ? at.top - GAP - tall : below;
+		place = { top, right: innerWidth - at.right };
+	}
+
+	async function toggle(): Promise<void> {
 		open = !open;
+		// Placed once it's drawn, so its height is known.
+		if (open) {
+			await tick();
+			placeIt();
+		}
 	}
 
 	function pressed(event: PointerEvent): void {
@@ -79,7 +98,7 @@
 		aria-controls={menuId}
 		onclick={toggle}>{text}</button
 	>
-	<div class="items raised" id={menuId} role="menu" hidden={!open} style:top="{place.top}px" style:right="{place.right}px">
+	<div bind:this={list} class="items raised" id={menuId} role="menu" hidden={!open} style:top="{place.top}px" style:right="{place.right}px">
 		{#each items as item (item.label)}
 			<button class="plain" class:danger={item.danger} role="menuitem" onclick={() => choose(item)}>{item.label}</button>
 		{/each}
