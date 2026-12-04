@@ -5,23 +5,17 @@
 	// ringed, and, running down, sits on a band across the tree. Pressing a node shows it.
 	import { smallRim } from '../board/looks';
 	import { siteLook } from '../board/siteLook.svelte';
-	import { layout, type TreeNode } from './tree';
+	import { layout, type TreeNode } from './tree.svelte';
 
 	let {
 		root,
 		current,
-		/** Changes whenever a move goes into the tree or is deleted: the tree itself isn't watched. */
-		shape,
-		/** The moves something is said about. */
-		commented,
 		/** Whether the tree runs across, rather than down. */
 		across,
 		onselect
 	}: {
 		root: TreeNode;
 		current: TreeNode;
-		shape: number;
-		commented: ReadonlySet<TreeNode>;
 		across: boolean;
 		onselect: (node: TreeNode) => void;
 	} = $props();
@@ -41,7 +35,6 @@
 	const lanes = $derived(across ? NUMBERS_ABOVE : NUMBERS);
 
 	const drawn = $derived.by(() => {
-		void shape;
 		const { placed, rows, columns } = layout(root);
 		const where = new Map(placed.map((p) => [p.node, p]));
 		const along = NUMBERS / 2 + columns * ALONG;
@@ -123,7 +116,7 @@
 						stroke-width="1"
 					/>
 				{/if}
-				{#if commented.has(node)}<circle class="said" cx={cx + DOT} cy={cy - DOT} r="2.5" />{/if}
+				{#if node.comment.trim()}<circle class="said" cx={cx + DOT} cy={cy - DOT} r="2.5" />{/if}
 			</g>
 		{/each}
 	</svg>

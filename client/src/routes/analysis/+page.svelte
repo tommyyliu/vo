@@ -289,8 +289,6 @@
 				<TreeView
 					root={board.tree.root}
 					{current}
-					shape={board.shape}
-					commented={board.commented}
 					across={narrow.current}
 					onselect={(node) => board?.show(node)}
 				/>

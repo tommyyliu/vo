@@ -20,17 +20,26 @@ export type NodeAction =
   | { readonly kind: "setup"; readonly edit: SetupEdit }
   | { readonly kind: "note" };
 
-export type TreeNode = {
-  /** The board this node shows: the one before it, when it's a note. */
-  readonly state: Spot;
+/**
+ * A position in the tree. Its moves on and what's said of it are reactive state, so whatever reads
+ * them (the moves counted, the tree drawn, its marks) follows the tree as it changes, and only what
+ * reads them: a comment typed changes its own mark, not the tree's layout. What made the position,
+ * and its board, never change. Only the root has no parent, and no action.
+ */
+export class TreeNode {
   /** The ways on from here, the line this one goes on with first. */
-  readonly children: TreeNode[];
+  readonly children: TreeNode[] = $state([]);
   /** What was said about this position. */
-  comment: string;
-} & (
-  | { readonly parent: null; readonly action: null }
-  | { readonly parent: TreeNode; readonly action: NodeAction }
-);
+  comment = $state("");
+
+  constructor(
+    readonly parent: TreeNode | null,
+    /** What was done to the board before this node, to make this node's. */
+    readonly action: NodeAction | null,
+    /** The board this node shows: the one before it, when it's a note. */
+    readonly state: Spot,
+  ) {}
+}
 
 export class MoveTree {
   readonly root: TreeNode;
@@ -40,7 +49,7 @@ export class MoveTree {
     start: Spot,
     private readonly step: (spot: Spot, action: NodeAction) => Spot | null,
   ) {
-    this.root = { parent: null, action: null, state: start, children: [], comment: "" };
+    this.root = new TreeNode(null, null, start);
   }
 
   /**
@@ -64,7 +73,7 @@ export class MoveTree {
   append(from: TreeNode, action: NodeAction, made?: Spot): TreeNode | null {
     const state = made ?? this.step(from.state, action);
     if (state === null) return null;
-    const node: TreeNode = { parent: from, action, state, children: [], comment: "" };
+    const node = new TreeNode(from, action, state);
     from.children.push(node);
     return node;
   }

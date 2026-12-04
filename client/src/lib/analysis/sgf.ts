@@ -20,7 +20,7 @@ import { emptyPosition, type Color, type PlayedMove, type Point, type Position }
 import type { GameResult } from "../live/wire";
 import { SIDE_NAME } from "../words";
 import { applySetup, pointKey, type SetupEdit } from "../board/setup";
-import { moveNumber, type MoveTree, type NodeAction, type TreeNode } from "./tree";
+import { moveNumber, type MoveTree, type NodeAction, type TreeNode } from "./tree.svelte";
 
 /** A file that can't be read as a record, and why. */
 export class SgfError extends Error {}

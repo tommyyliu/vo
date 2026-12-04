@@ -5,7 +5,7 @@
 import { ending, SIDE_NAME } from "../words";
 import type { Origin } from "./analysisBoard.svelte";
 import { readResult, type GameInfo } from "./sgf";
-import { moveNumber, onMainLine, type TreeNode } from "./tree";
+import { moveNumber, onMainLine, type TreeNode } from "./tree.svelte";
 
 /**
  * A position as its heading names it: "Move 14", "Move 14, tried" off the main line, "After move

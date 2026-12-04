@@ -1,4 +1,4 @@
-// One analysis: a position worth going over, and every move tried from it, kept as a tree (./tree.ts).
+// One analysis: a position worth going over, and every move tried from it, kept as a tree (./tree.svelte.ts).
 // It's opened from a finished game, whose moves are its main line and can't be deleted; from an
 // SGF file; or on an empty board. Moves go into the tree from the move shown, each position can
 // be commented on, and the whole tree can be written out as SGF. Nothing is saved yet. Each node
@@ -8,12 +8,11 @@
 // files, asking, keys), so it can be tested without a page: the rules are passed in, and stood in
 // for in the tests. Opening something else makes a new AnalysisBoard.
 
-import { SvelteSet } from "svelte/reactivity";
 import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, type Rules, type Step } from "../board/rules";
 import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
 import { readRecord, replay, resultForRecord, SgfError, writeRecord, type GameInfo } from "./sgf";
-import { MoveTree, endOfLine, everyNode, moveNumber, sibling, type NodeAction, type Spot, type TreeNode } from "./tree";
+import { MoveTree, endOfLine, everyNode, moveNumber, sibling, type NodeAction, type Spot, type TreeNode } from "./tree.svelte";
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
 export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
@@ -29,10 +28,6 @@ export class AnalysisBoard {
   readonly tree: MoveTree;
   /** The node whose board is shown. */
   current: TreeNode;
-  /** Changes whenever a move goes into the tree or is deleted: the tree itself isn't watched. */
-  shape = $state(0);
-  /** The positions something is said about, for the tree to mark. */
-  readonly commented = new SvelteSet<TreeNode>();
   /** Whether moves or comments were added or deleted since it was opened. */
   changed = false;
   /** The game's own moves, which can't be deleted from its review: the start, for any other. */
@@ -58,7 +53,6 @@ export class AnalysisBoard {
     if (!rules.analyze(record.position).playable) throw new SgfError("Its starting position isn't playable");
     const board = new AnalysisBoard(rules, record.position, { kind: "file", name, info: record.info }, []);
     const problems = replay(board.tree, record);
-    for (const node of everyNode(board.tree.root)) if (node.comment.trim()) board.commented.add(node);
     board.current = endOfLine(board.tree.root);
     return { board, problems };
   }
@@ -81,19 +75,16 @@ export class AnalysisBoard {
 
   /** Whether nothing has been played from the start yet. */
   get untouched(): boolean {
-    void this.shape;
     return this.tree.root.children.length === 0;
   }
 
   /** How many moves the main line has: the game's, for a game's review. */
   get mainLineMoves(): number {
-    void this.shape;
     return moveNumber(endOfLine(this.tree.root));
   }
 
   /** How many lines leave another: every move tried but the first from each board. */
   get linesTried(): number {
-    void this.shape;
     let lines = 0;
     for (const node of everyNode(this.tree.root)) lines += Math.max(0, node.children.length - 1);
     return lines;
@@ -166,27 +157,21 @@ export class AnalysisBoard {
     const next = this.tree.play(this.current, move, made && spotAfter(made));
     if (!next) return false;
     this.current = next;
-    this.#changed();
+    this.changed = true;
     return true;
   }
 
   /** Deletes the move shown, and everything after it, from the tree, and shows the move before it. */
   deleteFromHere(): void {
     if (!this.canDelete) return;
-    for (const node of everyNode(this.current)) this.commented.delete(node);
     this.current = this.tree.remove(this.current);
-    this.#changed();
+    this.changed = true;
   }
 
   /** Says `text` of the position shown. */
   comment(text: string): void {
-    const node = this.current;
-    node.comment = text;
+    this.current.comment = text;
     this.changed = true;
-    // Adding what's there already, or deleting what isn't, changes nothing, so the tree is redrawn
-    // only when a mark comes or goes.
-    if (text.trim()) this.commented.add(node);
-    else this.commented.delete(node);
   }
 
   /** The whole tree as an SGF file: its name, and what it says, players and result included. */
@@ -200,11 +185,6 @@ export class AnalysisBoard {
           : {};
     const name = origin.kind === "game" ? `vo-game-${origin.id}.sgf` : origin.kind === "file" ? origin.name : "vo-analysis.sgf";
     return { name, text: writeRecord(this.tree.root, info, this.#rules.version) };
-  }
-
-  #changed(): void {
-    this.changed = true;
-    this.shape++;
   }
 }
 

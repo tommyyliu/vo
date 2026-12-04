@@ -7,7 +7,7 @@ import { standInRules } from "../board/standInRules";
 import type { GameRecord } from "../live/wire";
 import { AnalysisBoard } from "./analysisBoard.svelte";
 import { SgfError } from "./sgf";
-import { moveNumber } from "./tree";
+import { everyNode, moveNumber } from "./tree.svelte";
 
 const at = (x: number): Move => ({ kind: "place", x, y: 0.5 });
 const PASS: Move = { kind: "pass" };
@@ -15,6 +15,8 @@ const PASS: Move = { kind: "pass" };
 const ILLEGAL_X = 0.99;
 const ILLEGAL = at(ILLEGAL_X);
 const rules = standInRules(ILLEGAL_X);
+/** How many positions in the analysis have something said about them. */
+const commented = (board: AnalysisBoard) => [...everyNode(board.tree.root)].filter((node) => node.comment.trim()).length;
 /** A move node's action: `move`, played by `color`. */
 const moved = (color: Color, move: Move) => ({ kind: "move", move: { ...move, color } });
 
@@ -79,10 +81,9 @@ describe("AnalysisBoard", () => {
     const board = empty();
     expect(board.play(ILLEGAL)).toBe(false);
     expect(board.changed).toBe(false);
-    const shape = board.shape;
     expect(board.play(PASS)).toBe(true);
     expect(board.changed).toBe(true);
-    expect(board.shape).toBe(shape + 1);
+    expect(board.mainLineMoves).toBe(1);
   });
 
   it("deletes a move, with everything after it, but never the start", () => {
@@ -107,14 +108,12 @@ describe("AnalysisBoard", () => {
     expect(() => AnalysisBoard.ofGame(rules, "8", record([ILLEGAL]))).toThrow(/doesn't replay/);
   });
 
-  it("marks the positions something is said about, and only while something is", () => {
+  it("keeps what's said about a position", () => {
     const board = empty();
     board.play(at(0.1));
     board.comment("Black takes the middle.");
-    expect(board.commented.has(board.current)).toBe(true);
+    expect(board.current.comment).toBe("Black takes the middle.");
     expect(board.changed).toBe(true);
-    board.comment("  ");
-    expect(board.commented.has(board.current)).toBe(false);
   });
 
   it("keeps root and branch setups, the side to move, and the move number across a round trip", () => {
@@ -132,7 +131,7 @@ describe("AnalysisBoard", () => {
     expect(AnalysisBoard.ofFile(rules, "setup.sgf", saved).board.sgf().text).toBe(saved);
   });
 
-  it("forgets the comment markers of a removed branch", () => {
+  it("deletes what's said along with the moves", () => {
     const board = empty();
     board.play(at(0.1));
     board.comment("First");
@@ -140,7 +139,7 @@ describe("AnalysisBoard", () => {
     board.comment("Second");
     board.back();
     board.deleteFromHere();
-    expect(board.commented.size).toBe(0);
+    expect(commented(board)).toBe(0);
   });
 
   it("writes a game's review as SGF, with its players and result, under the game's name", () => {
@@ -151,12 +150,12 @@ describe("AnalysisBoard", () => {
     expect(empty().sgf().name).toBe("vo-analysis.sgf");
   });
 
-  it("opens a file at the end of its main line, its comments marked, and says what didn't open", () => {
+  it("opens a file at the end of its main line, with its comments, and says what didn't open", () => {
     const text = "(;GM[VO]RA[0.05]C[The start.];B[0.1,0.5]C[First.](;W[0.99,0.5])(;W[0.2,0.5]))";
     const { board, problems } = AnalysisBoard.ofFile(rules, "mine.sgf", text);
     expect(problems).toEqual(["Move 2 can't be played there: its line stops before it."]);
     expect(board.current.action).toEqual(moved("W", at(0.2)));
-    expect(board.commented.size).toBe(2);
+    expect(commented(board)).toBe(2);
     expect(board.canDelete, "a file's moves aren't a game's").toBe(true);
     expect(board.changed).toBe(false);
     expect(board.sgf().name).toBe("mine.sgf");

@@ -5,7 +5,7 @@ import { emptyPosition, type Color, type Move } from "../board/rules";
 import { standInRules } from "../board/standInRules";
 import { stepWith } from "./analysisBoard.svelte";
 import { SgfError, parse, readRecord, readResult, replay, resultForRecord, writeRecord } from "./sgf";
-import { endOfLine, moveNumber, MoveTree, type TreeNode } from "./tree";
+import { endOfLine, moveNumber, MoveTree, type TreeNode } from "./tree.svelte";
 import selfPlay from "./fixtures/vgo-self-play.sgf?raw";
 
 const at = (x: number, y = 0.5): Move => ({ kind: "place", x, y });

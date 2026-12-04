@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyPosition, type Color } from "../board/rules";
 import { aboutFile, counted, deleteQuestion, done, title } from "./words";
-import { MoveTree, type NodeAction, type TreeNode } from "./tree";
+import { MoveTree, type NodeAction, type TreeNode } from "./tree.svelte";
 
 const placed = (color: Color): NodeAction => ({ kind: "move", move: { kind: "place", x: 0.5, y: 0.5, color } });
 const passed = (color: Color): NodeAction => ({ kind: "move", move: { kind: "pass", color } });

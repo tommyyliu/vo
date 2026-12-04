@@ -1,11 +1,11 @@
 // The move tree, stepping as an analysis does (./analysisBoard.svelte.ts) with the rules stood in
-// for (../board/standInRules.ts), which refuse one point. See ./tree.ts.
+// for (../board/standInRules.ts), which refuse one point. See ./tree.svelte.ts.
 
 import { describe, expect, it } from "vitest";
 import { emptyPosition, type Color, type Move } from "../board/rules";
 import { standInRules } from "../board/standInRules";
 import { stepWith } from "./analysisBoard.svelte";
-import { MoveTree, endOfLine, layout, moveNumber, onMainLine, sibling, type TreeNode } from "./tree";
+import { MoveTree, endOfLine, layout, moveNumber, onMainLine, sibling, type TreeNode } from "./tree.svelte";
 
 const at = (x: number): Move => ({ kind: "place", x, y: 0.5 });
 const PASS: Move = { kind: "pass" };
