@@ -3,6 +3,8 @@
 	// start, and a small dot for a note. On a wide screen it runs down, the keys following it; on a
 	// phone it runs across. Every fifth move carries its number, and so does the one shown, which is
 	// ringed, and, running down, sits on a band across the tree. Pressing a node shows it.
+	import { smallRim } from '../board/looks';
+	import { siteLook } from '../board/siteLook.svelte';
 	import { layout, type TreeNode } from './tree';
 
 	let {
@@ -32,6 +34,8 @@
 	/** Room for the numbers: beside the tree running down, above it running across. */
 	const NUMBERS = 36;
 	const NUMBERS_ABOVE = 12;
+
+	const look = siteLook();
 
 	/** Where the first lane starts, past the room for numbers. */
 	const lanes = $derived(across ? NUMBERS_ABOVE : NUMBERS);
@@ -108,7 +112,16 @@
 				{:else if node.action.move.kind === 'pass'}
 					<circle class="pass" {cx} {cy} r={DOT - 1} />
 				{:else}
-					<circle class={node.action.move.color === 'B' ? 'black' : 'white'} {cx} {cy} r={DOT} />
+					{@const colors = look.current[node.action.move.color]}
+					<circle
+						class={node.action.move.color === 'B' ? 'black' : 'white'}
+						{cx}
+						{cy}
+						r={DOT}
+						fill={colors.stone}
+						stroke={smallRim(colors)}
+						stroke-width="1"
+					/>
 				{/if}
 				{#if commented.has(node)}<circle class="said" cx={cx + DOT} cy={cy - DOT} r="2.5" />{/if}
 			</g>
@@ -168,22 +181,10 @@
 		stroke-width: 2;
 	}
 
-	.black,
-	.white,
 	.start,
 	.pass {
 		stroke: var(--ink-quiet);
 		stroke-width: 1;
-	}
-
-	/* Ringed faintly in the dark, so a black move reads as a stone there, not a ring. */
-	.black {
-		fill: var(--black-stone);
-		stroke: light-dark(var(--ink-quiet), var(--line));
-	}
-
-	.white {
-		fill: var(--white-stone);
 	}
 
 	.start {

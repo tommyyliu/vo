@@ -20,6 +20,7 @@
 	// waits without looking switched off. A bot's seat says what it's doing instead.
 	import { percent, SIDE_NAME } from '#lib/words.ts';
 	import Name from '#lib/live/Name.svelte';
+	import Stone from '#lib/Stone.svelte';
 	import type { Side } from '#lib/live/wire.ts';
 
 	interface Props {
@@ -58,7 +59,7 @@
 
 <section class="seat" class:lit={turn === 'lit'} class:outlined={turn === 'outlined'} aria-label={seated ? `${SIDE_NAME[side]}: ${seated.player.name}` : name ? `${SIDE_NAME[side]}: ${name}` : SIDE_NAME[side]}>
 	<p class="who">
-		<span class="stone {side}" aria-hidden="true"></span>
+		<Stone {side} named={false} />
 		{#if seated}
 			<span class="name"><Name player={seated.player} link={seated.linked} /></span>
 			{#if seated.rating}<span class="quiet">{seated.rating}</span>{/if}
@@ -123,22 +124,6 @@
 		letter-spacing: -0.01em;
 	}
 
-	.stone {
-		width: 1.1rem;
-		height: 1.1rem;
-		flex: none;
-		border: 1px solid var(--ink-quiet);
-		border-radius: 50%;
-	}
-
-	.stone.B {
-		background: var(--black-stone);
-	}
-
-	.stone.W {
-		background: var(--white-stone);
-	}
-
 	.quiet {
 		color: var(--ink-quiet);
 	}
@@ -197,7 +182,7 @@
 	}
 
 	/* A stone the colour of the ink would vanish into it: ringed in the page's colour, it stays a disc. */
-	.lit .stone {
+	.lit :global(.stone) {
 		box-shadow: 0 0 0 2px var(--page);
 	}
 

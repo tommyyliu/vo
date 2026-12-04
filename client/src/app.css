@@ -20,9 +20,6 @@
 	--on-primary: light-dark(#f5f5f2, #1c1c1f);
 	--field: light-dark(#ffffff, #17171a);
 	--alert: light-dark(#a3460d, #ec9f58);
-	/* The two sides' stones, as the board draws them. */
-	--black-stone: light-dark(#1f232a, #0b0d11);
-	--white-stone: light-dark(#fffdf8, #f6f2e9);
 
 	/* Type. Space Grotesk for titles and big numbers, Figtree for everything else. */
 	--display: 'Space Grotesk Variable', system-ui, sans-serif;

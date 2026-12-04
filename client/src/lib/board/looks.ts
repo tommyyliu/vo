@@ -7,6 +7,11 @@ export interface SideColors {
   /** The stone itself. */
   readonly stone: string;
   readonly rim: string;
+  /**
+   * The rim of a stone drawn small, beside a name or in a game's tree, where a bright rim is most of
+   * what shows and the stone reads as a ring: `rim` unless the look says otherwise (smallRim()).
+   */
+  readonly smallRim?: string;
   /** Land a stone could still take. */
   readonly open: string;
   /** Land no stone can take. */
@@ -42,6 +47,11 @@ export interface Look {
 
 export function side(look: Look, c: Color): SideColors {
   return c === "B" ? look.B : look.W;
+}
+
+/** The rim of a side's stone drawn small. */
+export function smallRim(colors: SideColors): string {
+  return colors.smallRim ?? colors.rim;
 }
 
 /**
@@ -89,7 +99,8 @@ export const night: Look = {
   rimWidth: 1.5,
   aim: { ghost: 0.6, ink: "#f6f2e9" },
   muted: "#8b93a3",
-  B: { stone: "#0b0d11", rim: "rgba(255,255,255,.5)", open: "#607eaf", settled: "#2f4368", mark: "#f6f2e9" },
+  // Small, a black stone is ringed only faintly, in the colour of the site's dark lines.
+  B: { stone: "#0b0d11", rim: "rgba(255,255,255,.5)", smallRim: "#38383e", open: "#607eaf", settled: "#2f4368", mark: "#f6f2e9" },
   W: { stone: "#f6f2e9", rim: "rgba(0,0,0,.5)", open: "#c2a26e", settled: "#745c3b", mark: "#0d1016" },
 };
 
