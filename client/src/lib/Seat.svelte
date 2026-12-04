@@ -14,10 +14,11 @@
 </script>
 
 <script lang="ts">
-	// One side at a game, as the page seats it: its stone and player, its clock, its share of the
-	// board and the share it needs to win. Whose move it is shows on the seat: filled with ink for a
-	// player at this screen, and saying so; outlined for anyone else, so a page stays calm while it
-	// waits without looking switched off. A bot's seat says what it's doing instead.
+	// One side at a game, as the page seats it: a quiet bar on that side of the board (lib/Table.svelte)
+	// with its stone and player, then its share of the board and the share it needs to win, and its
+	// clock at the end. Whose move it is shows on the seat: filled with ink for a player at this
+	// screen, and saying so; outlined for anyone else, so a page stays calm while it waits without
+	// looking switched off. A bot's seat says what it's doing instead.
 	import { percent, SIDE_NAME } from '#lib/words.ts';
 	import Name from '#lib/live/Name.svelte';
 	import Stone from '#lib/Stone.svelte';
@@ -68,29 +69,26 @@
 			<span class="name">{name ?? SIDE_NAME[side]}</span>
 		{/if}
 	</p>
-	<div class="row">
-		{#if clock !== null}<span class="clock">{clock}</span>{/if}
-		<p class="share">
-			<span class="held"
-				>{percent(share)}{#if aimed !== null && aimed !== share}&nbsp;→ <strong>{percent(aimed)}</strong>{/if}</span
-			>
-			{#if toWin !== null}<span class="quiet">needs {percent(toWin)}</span>{/if}
-		</p>
-	</div>
 	{#if call !== null || doing !== null}<p class="call" aria-live="polite">{turn === 'lit' ? (call ?? '') : (doing ?? '')}</p>{/if}
+	<p class="share">
+		<span class="held"
+			>{percent(share)}{#if aimed !== null && aimed !== share}&nbsp;→ <strong>{percent(aimed)}</strong>{/if}</span
+		>
+		{#if toWin !== null}<span>needs {percent(toWin)}</span>{/if}
+	</p>
+	{#if clock !== null}<span class="clock">{clock}</span>{/if}
 </section>
 
 <style>
-	/* A card, filled or outlined only on its side's move. It reaches out past the column by as much as
-	   it's padded, so its words line up with the column's: by less than the page's own margin
-	   (app.css, .site), so a column at the screen's edge keeps its cards off it. */
+	/* A bar, filled or outlined only on its side's move, always as tall as lib/Table.svelte takes off
+	   the board's height for it. */
 	.seat {
-		--bleed: var(--space-2);
-		display: grid;
-		gap: var(--space-1);
-		margin-inline: calc(-1 * var(--bleed));
-		padding: var(--space-3) var(--bleed);
-		border-radius: 0.9rem;
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		min-height: 3.5rem;
+		padding: 0.35rem 0.9rem;
+		border-radius: 0.8rem;
 		transition:
 			background 150ms ease,
 			color 150ms ease,
@@ -110,7 +108,10 @@
 		margin: 0;
 	}
 
+	/* The player takes the bar's room, so what follows sits at its end. */
 	.who {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -136,48 +137,37 @@
 		font-weight: 600;
 	}
 
-	.row {
-		display: flex;
-		align-items: flex-end;
-		justify-content: space-between;
-		gap: var(--space-3);
+	.call {
+		font-size: 0.85rem;
+		font-weight: 600;
 	}
 
-	.clock {
-		font-family: var(--display);
-		font-size: clamp(2.5rem, 2rem + 1.5vw, 3.5rem);
-		font-variant-numeric: tabular-nums;
-		font-weight: 700;
-		line-height: 1;
-		letter-spacing: -0.03em;
-	}
-
-	/* Beside a clock, under it; alone, where the clock would be. */
+	/* Beside the clock, quieter than it: the share now, and under it the share to win. */
 	.share {
 		display: grid;
 		justify-items: end;
-		padding-bottom: 0.2rem;
-		font-variant-numeric: tabular-nums;
+		color: var(--ink-quiet);
 		font-size: 0.95rem;
-	}
-
-	.share:only-child {
-		justify-items: start;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.3;
 	}
 
 	.held {
 		font-weight: 600;
 	}
 
-	/* Room for the call always, so the seat keeps its height as the moves go back and forth. */
-	.call {
-		min-height: 1.4em;
-		font-size: 0.85rem;
-		font-weight: 600;
+	.clock {
+		font-family: var(--display);
+		font-size: 2.25rem;
+		font-variant-numeric: tabular-nums;
+		font-weight: 700;
+		line-height: 1;
+		letter-spacing: -0.02em;
 	}
 
 	/* On the ink, the quiet words take the page's colour instead. */
-	.lit .quiet {
+	.lit .quiet,
+	.lit .share {
 		color: inherit;
 	}
 
