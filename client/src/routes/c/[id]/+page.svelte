@@ -91,8 +91,8 @@
 			<div class="newcomer">
 				<SampleGlance px={96} />
 				<p>
-					<strong>New to Voronoi Go?</strong> It's Go on a smooth board: a stone goes anywhere it fits, and
-					your land is the part of the board nearer your stones than theirs.
+					<strong>New to Voronoi Go?</strong> Go without the grid. Every stone claims the ground nearest it;
+					control more of the board than your opponent to win.
 				</p>
 			</div>
 		{/if}

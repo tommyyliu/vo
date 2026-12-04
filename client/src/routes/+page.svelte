@@ -166,8 +166,8 @@
 			<aside class="new-here">
 				<div class="sample"><SampleGlance px={300} /></div>
 				<p>
-					<strong>New here?</strong> Voronoi Go is Go on a smooth board: a stone goes anywhere it fits, and your
-					land is the part of the board nearer your stones than theirs.
+					<strong>New here?</strong> Go without the grid. Every stone claims the ground nearest it; control more of
+					the board than your opponent to win.
 				</p>
 			</aside>
 		{/if}
