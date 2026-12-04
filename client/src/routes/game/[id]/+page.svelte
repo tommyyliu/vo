@@ -45,6 +45,8 @@
 	const stopped = $derived(failed ?? game?.stopped ?? null);
 	/** The board shown: as it stands, or once the game is over, after the moves stepped to. */
 	const shown = $derived(game?.result && stepped !== null ? game.boardAfter(stepped) : (game?.board ?? null));
+	/** How many of a finished game's moves are shown. */
+	const showing = $derived(stepped ?? game?.played ?? 0);
 	const model = $derived(shown ? boardModel(shown) : null);
 	const scene = $derived(model && boardScene(model));
 	const myMove = $derived(game?.myMove ?? false);
@@ -177,9 +179,6 @@
 		const kept = Math.max(0, Math.min(moves, played));
 		stepped = kept === played ? null : kept;
 	}
-
-	/** How many of a finished game's moves are shown. */
-	const showing = $derived(stepped ?? game?.played ?? 0);
 
 	function onkey(event: KeyboardEvent): void {
 		if (!game?.result || event.target instanceof HTMLInputElement) return;

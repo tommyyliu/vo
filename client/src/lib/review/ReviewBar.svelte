@@ -47,18 +47,18 @@
 </script>
 
 <div class="bar">
-	<div class="about">
-		<a class="button back" href="/game/{room.game}">← The game</a>
-		<div class="what">
-			<h1>{room.title}</h1>
-			<p class="players">
-				{#each ['B', 'W'] as const as side, i (side)}
+	<a class="button back" href="/game/{room.game}">← The game</a>
+	<div class="what">
+		<h1>{room.title}</h1>
+		<p class="players">
+			{#each ['B', 'W'] as const as side, i (side)}
+				<span class="player">
 					{#if i}<span class="quiet">vs</span>{/if}
-					<span class="player"><Stone {side} /><Name player={side === 'B' ? record.black : record.white} link /></span>
-				{/each}
-				<span class="quiet">· Size {record.size} · {ending(record.result, { B: record.black.name, W: record.white.name })}</span>
-			</p>
-		</div>
+					<Stone {side} /><Name player={side === 'B' ? record.black : record.white} link />
+				</span>
+			{/each}
+			<span class="quiet">· Size {record.size} · {ending(record.result, { B: record.black.name, W: record.white.name })}</span>
+		</p>
 	</div>
 	<div class="ways">
 		{#if !room.public}<span class="tag">Private</span>{/if}
@@ -68,14 +68,24 @@
 </div>
 
 <style>
+	/* The way back, what's gone over, then the ways on; on a phone, the way back and the ways on
+	   share a row above the rest. */
 	.bar {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		grid-template-areas: 'back what ways';
 		align-items: center;
-		justify-content: space-between;
 		gap: var(--space-2) var(--space-4);
 		padding-bottom: var(--space-3);
 		border-bottom: 1px solid var(--line);
+	}
+
+	@media (width < 50rem) {
+		.bar {
+			grid-template-columns: auto auto;
+			grid-template-areas: 'back ways' 'what what';
+			justify-content: space-between;
+		}
 	}
 
 	p {
@@ -86,15 +96,17 @@
 		color: var(--ink-quiet);
 	}
 
-	.about,
 	.ways {
+		grid-area: ways;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
+		justify-content: flex-end;
 		gap: var(--space-3);
 	}
 
 	.what {
+		grid-area: what;
 		display: grid;
 		gap: 0.1rem;
 		min-width: 0;
@@ -108,6 +120,8 @@
 	}
 
 	.back {
+		grid-area: back;
+		justify-self: start;
 		min-height: 2.25rem;
 		padding-inline: 1rem;
 		font-size: 0.875rem;

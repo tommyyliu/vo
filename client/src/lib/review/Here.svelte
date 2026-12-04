@@ -3,6 +3,7 @@
 	// filling the card's width so a crowd fits before it scrolls. To the host, and to whoever leads, a
 	// name offers Hand the lead; to the host, Remove from the review too. Anyone else's name is a
 	// link to their profile. On a phone it folds to a line, how many and who leads, which opens it.
+	import { goto } from '$app/navigation';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Menu, { type MenuItem } from '../Menu.svelte';
 	import type { PlayerName } from '../live/wire';
@@ -16,13 +17,14 @@
 	const people = $derived(room.here.people);
 	const leader = $derived(room.here.leader);
 
-	/** What this page's player can do about someone here. */
+	/** What this page's player can do about someone here: see their profile, at least. */
 	function choices(person: PlayerName): MenuItem[] {
 		const items: MenuItem[] = [];
 		const yours = person.name === room.you?.name;
 		if ((room.hosting || room.leading) && person.name !== leader) {
 			items.push({ label: 'Hand the lead', onselect: () => room.handLead(person.name) });
 		}
+		items.push({ label: 'Profile', onselect: () => goto(profile(person)) });
 		if (room.hosting && !yours) {
 			items.push({
 				label: 'Remove from the review',
@@ -41,7 +43,7 @@
 <section class="boxed here" aria-labelledby="here">
 	<header>
 		<h3 id="here">Here</h3>
-		<span class="quiet">{people.length}{#if narrow.current && leader} · {leader} leads{/if}</span>
+		<span class="quiet">{people.length}{#if narrow.current && leader}&nbsp;· {leader} leads{/if}</span>
 		{#if narrow.current}
 			<button class="plain fold" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>{unfolded ? 'Fewer' : 'All'}</button>
 		{/if}
@@ -51,8 +53,9 @@
 			{#each people as person (person.name)}
 				{@const items = choices(person)}
 				<li>
-					{#if items.length}
-						<Menu label="{person.name}: what to do" text={person.name} items={[...items, { label: 'Profile', onselect: () => (location.href = profile(person)) }]} />
+					<!-- With nothing to do but see their profile, the name is the link to it. -->
+					{#if items.length > 1}
+						<Menu label="{person.name}: what to do" text={person.name} {items} />
 					{:else}
 						<a href={profile(person)}>{person.name}</a>
 					{/if}

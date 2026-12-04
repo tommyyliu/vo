@@ -11,8 +11,8 @@ const heading = (page) => page.locator("main .panel h2").innerText();
 /** Waits until a page's heading names `title`. */
 const headingSoon = (page, title) => page.locator("main .panel h2", { hasText: new RegExp(`^${title}$`) }).waitFor();
 /** The status line under the move: who's followed, or who leads. */
-const status = (page) => page.locator(".status[role=status]").innerText();
-const statusSoon = (page, words) => page.locator(".status[role=status]", { hasText: words }).waitFor();
+const status = (page) => page.locator(".status").innerText();
+const statusSoon = (page, words) => page.locator(".status", { hasText: words }).waitFor();
 const dots = (page) => page.locator(".tree .move").count();
 /** Plays a stone at a point of the board, given as a share of its width and height, and waits for it in the tree. */
 async function place(page, x, y) {

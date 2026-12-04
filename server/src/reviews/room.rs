@@ -142,8 +142,8 @@ impl ReviewRooms {
         }
     }
 
-    /// The rooms of `game`'s reviews, or of every game's, and what each review is, copied out so
-    /// no room is waited on under the map's lock.
+    /// The rooms of `game`'s reviews, or of every game's, copied out so no room is waited on under
+    /// the map's lock.
     fn rooms_of(&self, game: Option<i64>) -> Vec<Arc<Mutex<Room>>> {
         let rooms = self.0.lock().expect("no panic while holding it");
         rooms
@@ -155,7 +155,7 @@ impl ReviewRooms {
 
     /// The public review of `game` going on now, if there is one: the one with the most people in
     /// it, or one opened for the people on their way to it.
-    pub async fn going_on(&self, game: i64) -> Option<Reviewing> {
+    pub async fn reviewing(&self, game: i64) -> Option<Reviewing> {
         let mut going: Option<Reviewing> = None;
         for room in self.rooms_of(Some(game)) {
             let room = room.lock().await;

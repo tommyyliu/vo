@@ -4,8 +4,9 @@
 	// phone it runs across. Every fifth move carries its number, and so does the one shown, which is
 	// ringed, and, running down, sits on a band across the tree. Pressing a node shows it.
 	//
-	// In a review, a move on this board alone is drawn dashed, and so is the way to it; and whoever
-	// leads is named beside their move.
+	// In a review, a move on this board alone is drawn dashed, and so is the way to it. Whoever leads
+	// is marked at their move: running down, named past the tree's last lane, clear of every move;
+	// running across, by a mark under it alone, the page naming them.
 	import { smallRim } from '../board/looks';
 	import { siteLook } from '../board/siteLook.svelte';
 	import { layout, type TreeNode } from './tree.svelte';
@@ -43,15 +44,17 @@
 	/** Where the first lane starts, past the room for numbers. */
 	const lanes = $derived(across ? NUMBERS_ABOVE : NUMBERS);
 
-	/** Room beside the tree for the leader's name, when it's marked. */
-	const NAMED = 96;
+	/** Room past the tree's last lane for the leader's name, running down. */
+	const NAMED = 130;
 
 	const drawn = $derived.by(() => {
 		const { placed, rows, columns } = layout(root);
 		const where = new Map(placed.map((p) => [p.node, p]));
 		const along = NUMBERS / 2 + columns * ALONG;
-		const aside = lanes + rows * ASIDE + (leader ? (across ? NUMBERS_ABOVE + 4 : NAMED) : 0);
-		return { placed, where, width: across ? along : aside, height: across ? aside : along };
+		/** Where the last lane ends. */
+		const edge = lanes + rows * ASIDE;
+		const aside = edge + (leader && !across ? NAMED : 0);
+		return { placed, where, edge, width: across ? along : aside, height: across ? aside : along };
 	});
 
 	/** Where a node goes, from its depth in the tree and its line's lane, as x and y. */
@@ -137,8 +140,11 @@
 			{@const led = drawn.where.get(leader.node)}
 			{#if led}
 				{@const [lx, ly] = at(led.column, led.row)}
-				<!-- Running down, beside the move; running across, under it. -->
-				<text class="leader" class:across x={across ? lx : lx + DOT + 8} y={across ? ly + DOT + 12 : ly}>{across ? '▴' : '◂'} {leader.name}</text>
+				{#if across}
+					<text class="leader across" x={lx} y={ly + DOT + 8} aria-label="{leader.name} is here">▴</text>
+				{:else}
+					<text class="leader" x={drawn.edge} y={ly}>◂ {leader.name}</text>
+				{/if}
 			{/if}
 		{/if}
 	</svg>

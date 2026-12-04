@@ -13,7 +13,7 @@
 
 <div class="status" role="status">
 	{#if room.deleted}
-		<p>This review was deleted. What's on your board stays here, unsaved.</p>
+		<p>This review was deleted.</p>
 	{:else if room.leading}
 		<p><strong>You lead</strong></p>
 	{:else if leader}

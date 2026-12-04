@@ -132,10 +132,13 @@ export class AnalysisBoard {
     return moveNumber(endOfLine(this.tree.root));
   }
 
-  /** How many lines leave another: every move tried but the first from each board. */
+  /** How many lines leave another: every move tried but the first from each board, leaving out this board's own. */
   get linesTried(): number {
     let lines = 0;
-    for (const node of everyNode(this.tree.root)) lines += Math.max(0, node.children.length - 1);
+    for (const node of everyNode(this.tree.root)) {
+      const shared = node.children.filter((child) => !this.own.has(child)).length;
+      lines += Math.max(0, shared - 1);
+    }
     return lines;
   }
 

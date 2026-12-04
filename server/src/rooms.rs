@@ -366,10 +366,13 @@ impl Room {
         let db = &app.db;
         let done = match message {
             FromBrowser::Join { rules, seen } => {
+                // Once it's over, a review of it with people in it is news: one only kept open for
+                // the people on their way to it isn't, yet.
                 let reviewing = if self.going_on() {
                     None
                 } else {
-                    app.reviews.going_on(self.game.id).await
+                    let going = app.reviews.reviewing(self.game.id).await;
+                    going.filter(|going| going.here > 0)
                 };
                 self.join(me, player, &rules, seen, reviewing);
                 Ok(())
@@ -657,7 +660,7 @@ impl Room {
         if self.going_on() {
             return Err(Refusal::NotOver);
         }
-        if !private && let Some(going) = app.reviews.going_on(self.game.id).await {
+        if !private && let Some(going) = app.reviews.reviewing(self.game.id).await {
             me.send(&ToBrowser::Review {
                 review: going.review,
             });

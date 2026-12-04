@@ -41,24 +41,16 @@ function pageOf(you: typeof MAPLE) {
     },
   });
   room.connect();
-  handlers!.onopen?.();
   const hear = (message: ToReview) => handlers!.onmessage(message);
-  hear({
-    type: "review",
-    title: "maple vs Combos",
-    host: MAPLE,
-    public: true,
-    game: 7,
-    record: RECORD,
-    tree: null,
-    at: [0, 0, 0, 0],
-    here: here("maple"),
-    you,
-    chat: [],
-  });
+  /** The socket opening, and the server sending the review as it has it. */
+  const join = (tree: string | null = null, at = [0, 0, 0, 0]) => {
+    handlers!.onopen?.();
+    hear({ type: "review", title: "maple vs Combos", host: MAPLE, public: true, game: 7, record: RECORD, tree, at, here: here("maple"), you, chat: [] });
+  };
+  join();
   /** What the page last sent of a kind. */
   const last = <T extends FromReview["type"]>(type: T) => sent.findLast((message) => message.type === type) as Extract<FromReview, { type: T }>;
-  return { room, board: room.board!, sent, hear, last, opened };
+  return { room, board: room.board!, sent, hear, join, last, opened };
 }
 
 /** The leader's page and a follower's, the server passing on whatever the leader sends. */
@@ -154,6 +146,23 @@ describe("ReviewRoom", () => {
     expect(combos.board.linesTried + combos.board.mainLineMoves).toBe(4);
     expect(moveNumber(combos.board.current)).toBe(2);
     expect(combos.room.notice).toEqual({ text: REFUSED.notLeading });
+  });
+
+  it("keeps what the leader did while the connection was down, and sends it once it's back", () => {
+    const maple = pageOf(MAPLE);
+    maple.board.play(at(0.9));
+    maple.sent.length = 0;
+    maple.join();
+    expect(moveNumber(maple.board.current)).toBe(5);
+    expect(maple.last("change")).toEqual({ type: "change", tree: maple.board.reviewRecord(), at: [0, 0, 0, 0, 0] });
+  });
+
+  it("takes the review as the server has it on reconnecting, if someone else leads", () => {
+    const { combos } = twoPages();
+    combos.board.play(at(0.7));
+    combos.join(null, [0, 0]);
+    expect(combos.board.own.size).toBe(1);
+    expect(combos.sent.some((message) => message.type === "change")).toBe(false);
   });
 
   it("says where in the tree a remark was made, and goes there", () => {

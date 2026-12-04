@@ -174,7 +174,7 @@
 			Black {percent(analysis.score.B)}&nbsp;· White {percent(analysis.score.W)} + {percent(position.komi)} komi.
 		</p>
 
-		{#if status}<div class="status">{@render status()}</div>{/if}
+		{@render status?.()}
 
 		<section class="moves boxed" aria-labelledby="moves">
 			<header>

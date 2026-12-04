@@ -242,8 +242,14 @@ export class ReviewRoom implements Sharing {
     }
   }
 
-  /** Takes in the review as it stands: on first connecting, and again on reconnecting. */
+  /**
+   * Takes in the review as it stands: on first connecting, and again on reconnecting. A leader who
+   * still leads keeps their own board, and sends it: what they did while the connection was down
+   * never reached the room.
+   */
   #start(review: ReviewMessage): void {
+    const first = !this.board;
+    const stillLeads = !first && this.leading && review.here.leader === review.you?.name;
     this.title = review.title;
     this.host = review.host;
     this.public = review.public;
@@ -251,7 +257,6 @@ export class ReviewRoom implements Sharing {
     this.record = review.record;
     this.you = review.you;
     this.chat = review.chat;
-    const first = !this.board;
     if (first) {
       try {
         const board = AnalysisBoard.ofReview(this.#rules, this.#key, review.game, review.record, review.tree);
@@ -260,11 +265,12 @@ export class ReviewRoom implements Sharing {
       } catch (e) {
         return this.#stop(e instanceof SgfError ? `This review can't be read: ${e.message}.` : String(e), false);
       }
-    } else if (!this.#take(review.tree)) {
+    } else if (!stillLeads && !this.#take(review.tree)) {
       return;
     }
     this.#heard(review.here, true);
-    this.#leaderWent(review.at);
+    if (stillLeads) this.#sendTree();
+    else this.#leaderWent(review.at);
     // A review opens where its leader last was, whoever opens it.
     if (first && this.leaderAt) this.board!.follow(this.leaderAt);
   }
