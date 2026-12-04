@@ -310,13 +310,13 @@ pub enum FromReview {
     MakePublic,
     /// The host deletes the review, and its chat.
     Delete,
-    /// Starts a review of the tab's player's own from what's on its board: `tree`, at `at`. This
-    /// review's chat links to it, at `from`, the node on this review's tree it starts from, which
-    /// is `moves` moves in.
+    /// Asks whoever leads, and the host, to be handed the lead, to show something.
+    AskToShow,
+    /// Starts a review of the tab's player's own from this one as it stands: `tree`, at `at`, the
+    /// leader's node, which is `moves` moves in. This review's chat links to it there.
     NewReview {
         tree: String,
         at: NodePath,
-        from: NodePath,
         moves: usize,
     },
 }
@@ -360,6 +360,8 @@ pub enum ToReview {
     Opened { review: String },
     /// The host deleted the review: what's on the tab's board stays, unsaved.
     Deleted,
+    /// To whoever leads, and the host: someone here asks to be handed the lead, to show something.
+    Asked { name: String },
     /// The host removed this tab's player from the review.
     Removed,
     /// What this tab sent was not done.

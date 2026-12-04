@@ -88,40 +88,40 @@ describe("ReviewRoom", () => {
     maple.board.toStart();
     passOn();
     expect(combos.board.current).toBe(combos.board.tree.root);
-    expect(combos.room.following).toBe(true);
   });
 
-  it("steps a follower away at any press of theirs, their moves their own, until Back to the leader", () => {
-    const { maple, combos, passOn } = twoPages();
+  it("keeps a follower's board with the leader's: a press of its own does nothing", () => {
+    const { combos } = twoPages();
     combos.board.back();
-    expect(combos.room.following).toBe(false);
-    combos.board.play(at(0.7));
-    expect(combos.board.own.has(combos.board.current)).toBe(true);
+    expect(moveNumber(combos.board.current)).toBe(4);
+    expect(combos.board.play(at(0.7))).toBe(false);
+    combos.board.comment("Mine");
+    expect(combos.board.current.comment).toBe("");
+    expect(combos.board.canDelete).toBe(false);
     expect(combos.sent.some((message) => message.type === "change" || message.type === "show")).toBe(false);
-
-    // The leader's tree comes in around the follower's own move.
-    maple.board.play(at(0.8));
-    passOn();
-    expect(combos.board.own.size).toBe(1);
-    expect(combos.board.current.action).toEqual({ kind: "move", move: { ...at(0.7), color: "W" } });
-
-    combos.room.backToLeader();
-    expect(combos.board.own.size).toBe(0);
-    expect(combos.board.current.action).toEqual({ kind: "move", move: { ...at(0.8), color: "B" } });
-    expect(combos.room.following).toBe(true);
   });
 
-  it("makes a follower's own moves the review's when they're handed the lead", () => {
+  it("asks to show something, and is heard by whoever leads, who hands the lead on", () => {
     const { maple, combos } = twoPages();
-    combos.board.play(at(0.7));
+    combos.room.askToShow();
+    expect(combos.last("askToShow")).toEqual({ type: "askToShow" });
+    expect(combos.room.asked).toBe(true);
+    maple.hear({ type: "asked", name: "Combos" });
+    expect(maple.room.asking).toEqual(["Combos"]);
     maple.room.handLead("Combos");
     expect(maple.last("handLead")).toEqual({ type: "handLead", to: "Combos" });
+    expect(maple.room.asking).toEqual([]);
     combos.hear({ type: "here", here: here("Combos") });
-    expect(combos.room.leading).toBe(true);
-    expect(combos.board.own.size).toBe(0);
-    const change = combos.last("change");
-    expect(change.at).toEqual([0, 0, 0, 0, 0]);
-    expect(change.tree).toContain("B[0.7,0.5]");
+    expect(combos.room.leading && !combos.room.asked).toBe(true);
+    combos.board.play(at(0.7));
+    expect(combos.last("change").at).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it("lets go of an asking once its asker leads, or has gone", () => {
+    const maple = pageOf(MAPLE);
+    maple.hear({ type: "asked", name: "Combos" });
+    maple.hear({ type: "here", here: { people: [MAPLE], leader: "maple" } });
+    expect(maple.room.asking).toEqual([]);
   });
 
   it("sends a note once the typing pauses, or with the next change", () => {
@@ -159,40 +159,38 @@ describe("ReviewRoom", () => {
 
   it("takes the review as the server has it on reconnecting, if someone else leads", () => {
     const { combos } = twoPages();
-    combos.board.play(at(0.7));
     combos.join(null, [0, 0]);
-    expect(combos.board.own.size).toBe(1);
+    expect(moveNumber(combos.board.current)).toBe(2);
     expect(combos.sent.some((message) => message.type === "change")).toBe(false);
   });
 
-  it("says where in the tree a remark was made, and goes there", () => {
-    const { combos } = twoPages();
-    combos.board.walk(-1);
-    combos.board.play(at(0.7));
+  it("says where in the tree a remark was made, and takes everyone there, if it leads", () => {
+    const { maple, combos } = twoPages();
     combos.room.say("What about here?");
-    expect(combos.last("say")).toEqual({ type: "say", text: "What about here?", at: [0, 0, 0], moves: 3 });
-    combos.room.goTo({ by: MAPLE, at: [0], moves: 1, what: { kind: "said", text: "gg" } });
-    expect(moveNumber(combos.board.current)).toBe(1);
+    expect(combos.last("say")).toEqual({ type: "say", text: "What about here?", at: [0, 0, 0, 0], moves: 4 });
+    const remark = { by: MAPLE, at: [0], moves: 1, what: { kind: "said" as const, text: "gg" } };
+    combos.room.goTo(remark);
+    expect(moveNumber(combos.board.current)).toBe(4);
+    maple.room.goTo(remark);
+    expect(moveNumber(maple.board.current)).toBe(1);
+    expect(maple.last("show")).toEqual({ type: "show", at: [0] });
   });
 
-  it("starts a review of one's own from a board, its own moves and all", () => {
+  it("starts a review of one's own from this one as it stands", () => {
     const { combos } = twoPages();
-    combos.board.walk(-1);
-    combos.board.play(at(0.7));
     combos.room.newReviewFromHere();
     const asked = combos.last("newReview");
-    expect([asked.at, asked.from, asked.moves]).toEqual([[0, 0, 0, 1], [0, 0, 0], 3]);
-    expect(asked.tree).toContain("W[0.7,0.5]");
+    expect([asked.at, asked.moves]).toEqual([[0, 0, 0, 0], 4]);
+    expect(asked.tree).toContain("W[0.4,0.5]");
     combos.hear({ type: "opened", review: "a1b2" });
     expect(combos.opened).toEqual(["a1b2"]);
   });
 
-  it("keeps the board, its own now, when the review is deleted", () => {
+  it("frees the board, its own now, when the review is deleted", () => {
     const { combos } = twoPages();
-    combos.board.play(at(0.7));
     combos.hear({ type: "deleted" });
     expect(combos.room.deleted).toBe(true);
-    expect(combos.board.own.size).toBe(0);
-    expect(combos.board.canDelete).toBe(true);
+    expect(combos.board.following).toBe(false);
+    expect(combos.board.play(at(0.7))).toBe(true);
   });
 });

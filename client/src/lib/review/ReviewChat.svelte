@@ -1,7 +1,8 @@
 <script lang="ts">
 	// A review's chat: its game's chat carried on, then what's said in the review, each line after
-	// the move its sender was on. Pressing that move goes there, as any press does. A line can also
-	// be a link: someone started a review of their own from here.
+	// the move the review was on. Whoever leads can press that move to take everyone there; to anyone
+	// else it's only a number. A line can also be a link: someone started a review of their own from
+	// here.
 	import Chat from '../live/Chat.svelte';
 	import Name from '../live/Name.svelte';
 	import type { ReviewRoom } from './reviewRoom.svelte';
@@ -13,7 +14,11 @@
 	<h3 id="review-chat">Chat</h3>
 	<Chat lines={room.chat} named={!!room.you} connected={room.connected} onsay={(text) => room.say(text)} {onjoin}>
 		{#snippet line(remark)}
-			<button class="at link" title="Go to move {remark.moves}" onclick={() => room.goTo(remark)}>{remark.moves}</button>
+			{#if room.leading}
+				<button class="at link" title="Go to move {remark.moves}" onclick={() => room.goTo(remark)}>{remark.moves}</button>
+			{:else}
+				<span class="at">{remark.moves}</span>
+			{/if}
 			<strong><Name player={remark.by} /></strong>
 			{#if remark.what.kind === 'said'}
 				{remark.what.text}

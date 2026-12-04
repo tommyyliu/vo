@@ -4,4 +4,4 @@ import type { NodePath } from "./NodePath";
 /**
  * From a tab on a review's page, over `/ws/review/<key>`. See `reviews::room`.
  */
-export type FromReview = { "type": "join", rules: string, } | { "type": "change", tree: string, at: NodePath, } | { "type": "show", at: NodePath, } | { "type": "say", text: string, at: NodePath, moves: number, } | { "type": "handLead", to: string, } | { "type": "takeLead" } | { "type": "remove", name: string, } | { "type": "rename", title: string, } | { "type": "makePublic" } | { "type": "delete" } | { "type": "newReview", tree: string, at: NodePath, from: NodePath, moves: number, };
+export type FromReview = { "type": "join", rules: string, } | { "type": "change", tree: string, at: NodePath, } | { "type": "show", at: NodePath, } | { "type": "say", text: string, at: NodePath, moves: number, } | { "type": "handLead", to: string, } | { "type": "takeLead" } | { "type": "remove", name: string, } | { "type": "rename", title: string, } | { "type": "makePublic" } | { "type": "delete" } | { "type": "askToShow" } | { "type": "newReview", tree: string, at: NodePath, moves: number, };

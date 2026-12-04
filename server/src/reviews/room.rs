@@ -289,12 +289,10 @@ impl Room {
             FromReview::Rename { title } => self.rename(db, id, &title).await,
             FromReview::MakePublic => self.make_public(db, id).await,
             FromReview::Delete => self.delete(db, id).await,
-            FromReview::NewReview {
-                tree,
-                at,
-                from,
-                moves,
-            } => self.new_review(db, me, id, tree, at, from, moves).await,
+            FromReview::AskToShow => self.ask_to_show(me, player),
+            FromReview::NewReview { tree, at, moves } => {
+                self.new_review(db, me, id, tree, at, moves).await
+            }
         };
         if let Err(reason) = done {
             me.send(&ToReview::Refused { reason });
@@ -501,9 +499,22 @@ impl Room {
         Ok(())
     }
 
-    /// Starts a review of `player`'s own from what's on their board, and links to it here, at
-    /// `from`, `moves` moves in. Their tab is sent it, to go to.
-    #[allow(clippy::too_many_arguments)]
+    /// Asks, for `player`, whoever leads and the host to hand them the lead. Whoever leads already
+    /// has it, and isn't heard.
+    fn ask_to_show(&self, me: &Connection, player: Option<&Player>) -> Done {
+        let player = player.ok_or(ReviewRefusal::Nameless)?;
+        if self.company.leads(Some(player.id)) {
+            return Ok(());
+        }
+        let asked = ToReview::Asked {
+            name: player.shown().name,
+        };
+        self.company.send_to_leader_and_host(&sockets::to_json(&asked), me.id);
+        Ok(())
+    }
+
+    /// Starts a review of `player`'s own from this one as it stands, at `at`, `moves` moves in, and
+    /// links to it here, there. Their tab is sent it, to go to.
     async fn new_review(
         &mut self,
         db: &PgPool,
@@ -511,7 +522,6 @@ impl Room {
         player: Option<i64>,
         tree: String,
         at: NodePath,
-        from: NodePath,
         moves: usize,
     ) -> Done {
         let player = player.ok_or(ReviewRefusal::Nameless)?;
@@ -532,7 +542,7 @@ impl Room {
         me.send(&ToReview::Opened {
             review: review.clone(),
         });
-        self.remark(db, player, &from, moves, &Remarked::Opened { review })
+        self.remark(db, player, &at, moves, &Remarked::Opened { review })
             .await
     }
 

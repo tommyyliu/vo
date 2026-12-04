@@ -3,17 +3,16 @@
 //
 // One person leads. Their board is the review's: each change to its tree goes to the server as the
 // whole tree, as SGF, and each step as where they are in it, and everyone else's page takes these
-// in. A page that doesn't lead follows: its board goes wherever the leader goes. Any press of its
-// own steps away, and it stops following, until Back to them; a move tried meanwhile is its own,
-// on its board alone (AnalysisBoard's `own`), and goes when it follows again. Handed the lead, a
-// page's own moves become the review's, and everyone follows it there.
+// in. Everyone else follows: their board goes wherever the leader goes, and nowhere else, so the
+// whole room looks at one board. To show something, they ask to be handed the lead; to go off on
+// their own, they start a review of their own from this one.
 //
 // Kept apart from the review's page, which only shows it, so it can be tested without a page: the
 // socket and the rules are passed in, and stood in for in the tests.
 
 import { AnalysisBoard, type AnalysisRules, type Sharing } from "../analysis/analysisBoard.svelte";
 import { SgfError } from "../analysis/sgf";
-import { moveNumber, type TreeNode } from "../analysis/tree.svelte";
+import { moveNumber, nodeAt, pathTo } from "../analysis/tree.svelte";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "../live/socket";
 import type { FromReview, GameRecord, Here, NodePath, PlayerName, Remark, ReviewRefusal, ToReview } from "../live/wire";
 
@@ -54,12 +53,12 @@ export class ReviewRoom implements Sharing {
   /** Who this page is, or null for nobody: it can follow, but not talk or lead. */
   you = $state.raw<PlayerName | null>(null);
   chat = $state.raw<readonly Remark[]>([]);
-  /** The review's tree on this page, and what's on this board alone. Null until the review arrives. */
+  /** The review's tree on this page. Null until the review arrives. */
   board = $state.raw<AnalysisBoard | null>(null);
-  /** Whether this board goes where the leader goes. */
-  following = $state(true);
-  /** Where the leader is, on this page's tree. */
-  leaderAt = $state.raw<TreeNode | null>(null);
+  /** Who's asked to be handed the lead, to show something: heard by whoever leads, and the host. */
+  asking = $state.raw<readonly string[]>([]);
+  /** Whether this page's player has asked to be handed the lead, since the lead last changed. */
+  asked = $state(false);
   connected = $state(false);
   /** Why the page can't go on, when it can't: shown in place of the review. */
   stopped = $state.raw<{ text: string; reload: boolean } | null>(null);
@@ -72,8 +71,6 @@ export class ReviewRoom implements Sharing {
   readonly #rules: AnalysisRules;
   readonly #options: ReviewRoomOptions;
   #socket: LiveSocket<FromReview> | null = null;
-  /** Where the leader is, as the room says it: `leaderAt` is the node it leads to on this page's tree. */
-  #leaderPath: NodePath = [];
   /** A change to a note, waiting for the typing to pause before it goes. */
   #noteWaiting: ReturnType<typeof setTimeout> | undefined;
 
@@ -97,13 +94,6 @@ export class ReviewRoom implements Sharing {
   get played(): boolean {
     const record = this.record;
     return !!this.you && !!record && [record.black.name, record.white.name].includes(this.you.name);
-  }
-
-  /** Where someone else leads this board from, to mark on its tree: null while this page leads, or nobody does. */
-  get leaderMark(): { node: TreeNode; name: string } | null {
-    const name = this.here.leader;
-    if (!this.leaderAt || !name || this.leading || this.deleted) return null;
-    return { node: this.leaderAt, name };
   }
 
   /** Opens the review's socket. */
@@ -131,15 +121,13 @@ export class ReviewRoom implements Sharing {
     this.connect();
   }
 
-  // ---- What the board tells the room (Sharing) ----
+  // ---- What the board tells the room, while it leads (Sharing) ----
 
   moved(): void {
-    if (this.leading) this.#send({ type: "show", at: this.#leaderHere() });
-    else this.following = false;
+    this.#send({ type: "show", at: this.#here() });
   }
 
   edited(note: boolean): void {
-    if (!this.leading) return;
     clearTimeout(this.#noteWaiting);
     if (note) this.#noteWaiting = setTimeout(() => this.#sendNote(), NOTE_PAUSE_MS);
     else this.#sendTree();
@@ -147,28 +135,33 @@ export class ReviewRoom implements Sharing {
 
   // ---- What this page's player does ----
 
-  /** Follows the leader again, wherever they are, and drops the moves tried on this board alone. */
-  backToLeader(): void {
-    if (!this.board) return;
-    this.board.dropOwn();
-    this.following = true;
-    if (this.leaderAt) this.board.follow(this.leaderAt);
-  }
-
-  /** Says something in the review's chat, at the node shown, or the review's node it was tried from. */
+  /** Says something in the review's chat, at the node shown, which is the leader's. */
   say(text: string): void {
-    const from = this.#sharedHere();
-    if (!from || !this.board) return;
-    this.#send({ type: "say", text, at: this.board.sharedPath(from), moves: moveNumber(from) });
+    const board = this.board;
+    if (board) this.#send({ type: "say", text, at: this.#here(), moves: moveNumber(board.current) });
   }
 
-  /** Goes to where a remark was made, if the tree still has it: a step, like any press. */
+  /** Takes everyone to where a remark was made, if the tree still has it: the leader's to do. */
   goTo(remark: Remark): void {
-    this.board?.show(this.board.sharedAt(remark.at));
+    const board = this.board;
+    if (board && this.leading) board.show(nodeAt(board.tree.root, remark.at));
   }
 
+  /** Asks whoever leads, and the host, to be handed the lead, to show something. */
+  askToShow(): void {
+    this.asked = true;
+    this.#send({ type: "askToShow" });
+  }
+
+  /** Hands the lead to someone here, by name, and lets go of their asking. */
   handLead(to: string): void {
+    this.asking = this.asking.filter((name) => name !== to);
     this.#send({ type: "handLead", to });
+  }
+
+  /** Lets go of someone's asking to show something, without handing them the lead. */
+  notNow(name: string): void {
+    this.asking = this.asking.filter((asker) => asker !== name);
   }
 
   takeLead(): void {
@@ -191,18 +184,11 @@ export class ReviewRoom implements Sharing {
     this.#send({ type: "delete" });
   }
 
-  /** Starts a review of this player's own from this board, its own moves and all, and goes to it. */
+  /** Starts a review of this player's own from this one as it stands, at the leader's node, and goes to it. */
   newReviewFromHere(): void {
     const board = this.board;
     if (!board) return;
-    const from = board.sharedFrom(board.current);
-    this.#send({
-      type: "newReview",
-      tree: board.reviewRecord(true),
-      at: board.wholePath(board.current),
-      from: board.sharedPath(from),
-      moves: moveNumber(from),
-    });
+    this.#send({ type: "newReview", tree: board.reviewRecord(), at: this.#here(), moves: moveNumber(board.current) });
   }
 
   // ---- What the server says ----
@@ -219,6 +205,9 @@ export class ReviewRoom implements Sharing {
         return this.#leaderWent(message.at);
       case "here":
         return this.#heard(message.here);
+      case "asked":
+        this.asking = [...this.asking.filter((name) => name !== message.name), message.name];
+        return;
       case "said":
         this.chat = [...this.chat, message.remark];
         return;
@@ -231,9 +220,8 @@ export class ReviewRoom implements Sharing {
       case "opened":
         return this.#options.opened(message.review);
       case "deleted":
-        // What's on the board stays, all of it this page's own now.
+        // What's on the board stays, and it's this page's own now.
         this.deleted = true;
-        this.board?.shareOwn();
         this.board?.share(null);
         this.#socket?.close();
         return;
@@ -276,14 +264,13 @@ export class ReviewRoom implements Sharing {
     } else if (!stillLeads && !this.#take(review.tree)) {
       return;
     }
-    this.#heard(review.here, true);
-    if (stillLeads) this.#sendTree();
-    else this.#leaderWent(review.at);
+    this.#heard(review.here);
     // A review opens where its leader last was, whoever opens it.
-    if (first && this.leaderAt) this.board!.follow(this.leaderAt);
+    if (stillLeads) this.#sendTree();
+    else this.#leaderWent(review.at, first);
   }
 
-  /** Takes in the review's tree, around this board's own moves. False if it can't be read, which stops the page. */
+  /** Takes in the review's tree. False if it can't be read, which stops the page. */
   #take(tree: string | null): boolean {
     try {
       this.board?.takeShared(tree);
@@ -295,28 +282,20 @@ export class ReviewRoom implements Sharing {
     }
   }
 
-  /** The leader is at `at` now: a following board goes there too. */
-  #leaderWent(at: NodePath): void {
+  /** The leader is at `at` now: this board goes there too, unless it leads, or `always`, as it opens. */
+  #leaderWent(at: NodePath, always = false): void {
     const board = this.board;
-    if (!board) return;
-    this.#leaderPath = at;
+    if (!board || (this.leading && !always)) return;
     // A path the tree doesn't have, as can't happen from a leader's own page, leaves them at the start.
-    this.leaderAt = board.sharedAt(at) ?? board.tree.root;
-    if (this.following && !this.leading) board.follow(this.leaderAt);
+    board.follow(nodeAt(board.tree.root, at) ?? board.tree.root);
   }
 
-  /** Takes in who's here and who leads. Handed the lead, this page's own moves are the review's, and everyone comes here. */
-  #heard(here: Here, starting = false): void {
-    const led = this.leading;
+  /** Takes in who's here and who leads, and lets go of the asking of anyone gone, or leading now. */
+  #heard(here: Here): void {
+    if (here.leader !== this.here.leader) this.asked = false;
     this.here = here;
-    if (this.leading && !led && !starting) {
-      this.board?.shareOwn();
-      this.following = true;
-      this.#sendTree();
-    } else if (!this.leading && led) {
-      this.following = true;
-      if (this.leaderAt) this.board?.follow(this.leaderAt);
-    }
+    const present = new Set(here.people.map((person) => person.name));
+    this.asking = this.asking.filter((name) => present.has(name) && name !== here.leader);
   }
 
   /** Sends the whole tree, and where this board is in it, as the leader's: any note waiting goes with it. */
@@ -325,7 +304,7 @@ export class ReviewRoom implements Sharing {
     if (!board || !this.leading) return;
     clearTimeout(this.#noteWaiting);
     this.#noteWaiting = undefined;
-    this.#send({ type: "change", tree: board.reviewRecord(), at: this.#leaderHere() });
+    this.#send({ type: "change", tree: board.reviewRecord(), at: this.#here() });
   }
 
   /** Sends a note that's waiting, if there is one. */
@@ -334,17 +313,9 @@ export class ReviewRoom implements Sharing {
     this.#sendTree();
   }
 
-  /** Where this board is, for the leader, whose board has nothing of its own: the leader is here. */
-  #leaderHere(): NodePath {
-    const board = this.board!;
-    this.leaderAt = board.current;
-    this.#leaderPath = board.sharedPath(board.current);
-    return this.#leaderPath;
-  }
-
-  /** The review's node shown, or the one this board's own moves were tried from. */
-  #sharedHere(): TreeNode | null {
-    return this.board ? this.board.sharedFrom(this.board.current) : null;
+  /** Where this board is: the leader's node, whether it's this page that leads or follows. */
+  #here(): NodePath {
+    return pathTo(this.board!.current);
   }
 
   #send(message: FromReview): void {

@@ -93,7 +93,7 @@
 {:else}
 	{@const live = room}
 	{@const record = room.record}
-	<AnalysisView {board} {aiming} leader={live.leaderMark} notice={live.notice}>
+	<AnalysisView {board} {aiming} notice={live.notice}>
 		{#snippet bar()}<ReviewBar room={live} {record} {rematch} ondownload={() => download(board)} />{/snippet}
 		{#snippet status()}<ReviewStatus room={live} />{/snippet}
 		{#snippet after()}

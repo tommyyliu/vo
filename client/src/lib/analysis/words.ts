@@ -8,14 +8,14 @@ import { readResult, type GameInfo } from "./sgf";
 import { moveNumber, onMainLine, type TreeNode } from "./tree.svelte";
 
 /**
- * A position as its heading names it: "Move 14", "Move 14, tried" off the main line, "Move 14,
- * yours" when it's on this board alone, "After move 14" for a setup or a note, "The start".
+ * A position as its heading names it: "Move 14", "Move 14, tried" off the main line, "After move
+ * 14" for a setup or a note, "The start".
  */
-export function title(node: TreeNode, own = false): string {
+export function title(node: TreeNode): string {
   const { action } = node;
   if (!action) return "The start";
   const number = moveNumber(node);
-  const tried = own ? ", yours" : onMainLine(node) ? "" : ", tried";
+  const tried = onMainLine(node) ? "" : ", tried";
   if (action.kind === "move") return `Move ${number}${tried}`;
   return `${number ? `After move ${number}` : "The start"}${tried}`;
 }

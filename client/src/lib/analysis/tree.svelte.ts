@@ -123,26 +123,21 @@ export function onMainLine(node: TreeNode): boolean {
   return true;
 }
 
-/** Which children of a node count, for a path: every one, unless a board keeps some of its own. */
-export type Counted = (node: TreeNode) => boolean;
-
-const everyChild: Counted = () => true;
-
 /**
  * The way to `node` from the start of its tree: the child taken at each step, 0 for the line, 1 for
- * the first variation, and so on, among the children `counts` counts. `node` must be one it counts.
+ * the first variation, and so on.
  */
-export function pathTo(node: TreeNode, counts: Counted = everyChild): number[] {
+export function pathTo(node: TreeNode): number[] {
   const path: number[] = [];
-  for (let at = node; at.parent; at = at.parent) path.push(at.parent.children.filter(counts).indexOf(at));
+  for (let at = node; at.parent; at = at.parent) path.push(at.parent.children.indexOf(at));
   return path.reverse();
 }
 
-/** The node `path` leads to from `root`, among the children `counts` counts, or null if there's none. */
-export function nodeAt(root: TreeNode, path: readonly number[], counts: Counted = everyChild): TreeNode | null {
+/** The node `path` leads to from `root`, or null if there's none. */
+export function nodeAt(root: TreeNode, path: readonly number[]): TreeNode | null {
   let at = root;
   for (const step of path) {
-    const next = at.children.filter(counts)[step];
+    const next = at.children[step];
     if (!next) return null;
     at = next;
   }

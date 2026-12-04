@@ -5,9 +5,9 @@
 // out as SGF. Each node keeps its position, and a position is analysed only when it's shown.
 //
 // A review's board is shared with everyone in its room (../review/reviewRoom.svelte.ts), which
-// hears of every step and change through `Sharing`. While someone else leads, what this board does
-// is its own: a move tried here is kept apart (`own`), on this board alone, and the leader's tree
-// comes in around it (`takeShared`).
+// hears of every step and change through `Sharing`. While someone else leads, this board follows
+// them: it goes where they go (`follow`), takes in their tree (`takeShared`), and does nothing at
+// a press of its own.
 //
 // Kept apart from the analysis page, which shows it and does what needs a browser (fetching,
 // files, asking, keys), so it can be tested without a page: the rules are passed in, and stood in
@@ -16,22 +16,9 @@
 import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, type Rules, type Step } from "../board/rules";
 import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
-import { SvelteSet } from "svelte/reactivity";
 import { reconcile } from "./reconcile";
 import { gameLine, readRecord, replay, resultForRecord, SgfError, writeRecord, type GameInfo } from "./sgf";
-import {
-  MoveTree,
-  endOfLine,
-  everyNode,
-  inTree,
-  moveNumber,
-  nodeAt,
-  pathTo,
-  sibling,
-  type NodeAction,
-  type Spot,
-  type TreeNode,
-} from "./tree.svelte";
+import { MoveTree, endOfLine, everyNode, inTree, moveNumber, sibling, type NodeAction, type Spot, type TreeNode } from "./tree.svelte";
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
 export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
@@ -50,7 +37,7 @@ export type Origin =
 export interface Sharing {
   /** Whether this board leads, so what's done on it is the review's. */
   readonly leading: boolean;
-  /** A press on this page showed another node: a move played that was there already, or a step. */
+  /** This board, which leads, showed another node: a move played that was there already, or a step. */
   moved(): void;
   /** The review's tree changed on this board, which leads: `note` when only what's said of a node did. */
   edited(note: boolean): void;
@@ -63,8 +50,6 @@ export class AnalysisBoard {
   current: TreeNode;
   /** Whether moves or comments were added or deleted since it was opened. */
   changed = false;
-  /** The moves on this board alone, tried while someone else leads its review. */
-  readonly own = new SvelteSet<TreeNode>();
   /** The game's own moves, which can't be deleted from its review: the start, for any other. */
   readonly #played: ReadonlySet<TreeNode>;
   readonly #rules: AnalysisRules;
@@ -132,13 +117,10 @@ export class AnalysisBoard {
     return moveNumber(endOfLine(this.tree.root));
   }
 
-  /** How many lines leave another: every move tried but the first from each board, leaving out this board's own. */
+  /** How many lines leave another: every move tried but the first from each board. */
   get linesTried(): number {
     let lines = 0;
-    for (const node of everyNode(this.tree.root)) {
-      const shared = node.children.filter((child) => !this.own.has(child)).length;
-      lines += Math.max(0, shared - 1);
-    }
+    for (const node of everyNode(this.tree.root)) lines += Math.max(0, node.children.length - 1);
     return lines;
   }
 
@@ -152,22 +134,14 @@ export class AnalysisBoard {
     return boardOf(this.#rules, node.state.position, node.state.last);
   }
 
-  /**
-   * Whether the move shown can be deleted: it isn't the start, or one of the game's own moves, and
-   * in a review someone else leads, it's one of this board's own.
-   */
+  /** Whether this board follows someone else's, in a review: it shows only what they do, and a press does nothing. */
+  get following(): boolean {
+    return !!this.#sharing && !this.#sharing.leading;
+  }
+
+  /** Whether the move shown can be deleted: it isn't the start, or one of the game's own moves, and this board isn't following. */
   get canDelete(): boolean {
-    return !this.#played.has(this.current) && (this.#mayEdit || this.own.has(this.current));
-  }
-
-  /** Whether what's said of a position can be written here: in a review, only by whoever leads. */
-  get canNote(): boolean {
-    return this.#mayEdit;
-  }
-
-  /** Whether what's done to the tree here is the tree's: on a board of its own, or one that leads its review. */
-  get #mayEdit(): boolean {
-    return this.#sharing?.leading ?? true;
+    return !this.following && !this.#played.has(this.current);
   }
 
   /** How many positions come after the one shown, in every line from it: what deleting it takes too. */
@@ -175,9 +149,9 @@ export class AnalysisBoard {
     return [...everyNode(this.current)].length - 1;
   }
 
-  /** Shows a node's board, if there is such a node, as a press on this page. */
+  /** Shows a node's board, if there is such a node, as a press on this page: none, while it follows. */
   show(node: TreeNode | null | undefined): void {
-    if (!node) return;
+    if (!node || this.following) return;
     this.current = node;
     this.#sharing?.moved();
   }
@@ -220,7 +194,7 @@ export class AnalysisBoard {
    * the rules have played it already. False if it can't be played.
    */
   play(move: Move, made?: Step): boolean {
-    if (this.over) return false;
+    if (this.over || this.following) return false;
     const tried = this.current.children.length;
     const next = this.tree.play(this.current, move, made && spotAfter(made));
     if (!next) return false;
@@ -229,29 +203,23 @@ export class AnalysisBoard {
       this.show(next);
       return true;
     }
-    if (!this.#mayEdit || this.own.has(this.current)) this.own.add(next);
     this.current = next;
     this.changed = true;
-    if (this.own.has(next)) this.#sharing?.moved();
-    else this.#sharing?.edited(false);
+    this.#sharing?.edited(false);
     return true;
   }
 
   /** Deletes the move shown, and everything after it, from the tree, and shows the move before it. */
   deleteFromHere(): void {
     if (!this.canDelete) return;
-    const deleted = this.current;
-    const wasOwn = this.own.has(deleted);
-    for (const node of everyNode(deleted)) this.own.delete(node);
-    this.current = this.tree.remove(deleted);
+    this.current = this.tree.remove(this.current);
     this.changed = true;
-    if (wasOwn) this.#sharing?.moved();
-    else this.#sharing?.edited(false);
+    this.#sharing?.edited(false);
   }
 
   /** Says `text` of the position shown. */
   comment(text: string): void {
-    if (!this.canNote) return;
+    if (this.following) return;
     this.current.comment = text;
     this.changed = true;
     this.#sharing?.edited(true);
@@ -264,66 +232,27 @@ export class AnalysisBoard {
     this.#sharing = sharing;
   }
 
-  /** Shows a node without telling the review: for the review itself, taking the board to its leader. */
+  /** Shows a node, following the leader: for the review itself, which doesn't hear of it. */
   follow(node: TreeNode): void {
     this.current = node;
   }
 
-  /** Whether a node is the review's: not one of this board's own. */
-  readonly isShared = (node: TreeNode): boolean => !this.own.has(node);
-
-  /** The last node before `node` that's the review's, or `node` itself if it is. */
-  sharedFrom(node: TreeNode): TreeNode {
-    let at = node;
-    while (this.own.has(at) && at.parent) at = at.parent;
-    return at;
-  }
-
-  /** The review's way to a node of its own, as the review's room says it: see `pathTo`. */
-  sharedPath(node: TreeNode): number[] {
-    return pathTo(this.sharedFrom(node), this.isShared);
-  }
-
-  /** The way to a node on this whole board, its own moves counted as the review's: for a review started from it. */
-  wholePath(node: TreeNode): number[] {
-    return pathTo(node);
-  }
-
-  /** The review's node at the end of `path`, or null if its tree has none there. */
-  sharedAt(path: readonly number[]): TreeNode | null {
-    return nodeAt(this.tree.root, path, this.isShared);
-  }
-
   /**
-   * Takes in the review's tree, as SGF, or null for the game's own moves, around this board's own
-   * moves. If the node shown has gone, the nearest node before it still there is shown, and any of
-   * this board's own moves that went with it are no longer its own.
+   * Takes in the review's tree, as SGF, or null for the game's own moves. If the node shown has
+   * gone, the nearest node before it still there is shown.
    */
   takeShared(tree: string | null): void {
     if (this.origin.kind !== "review") throw new Error("only a review's board is shared");
     const record = tree === null ? gameLine(this.origin.record) : readRecord(tree);
-    reconcile(this.tree, record, (node) => this.own.has(node));
-    for (const node of this.own) if (!inTree(this.tree.root, node)) this.own.delete(node);
+    reconcile(this.tree, record);
     let shown = this.current;
     while (!inTree(this.tree.root, shown) && shown.parent) shown = shown.parent;
     this.current = shown;
   }
 
-  /** Takes this board's own moves out of the tree, and shows the review's node they were tried from. */
-  dropOwn(): void {
-    this.current = this.sharedFrom(this.current);
-    for (const node of this.own) if (!this.own.has(node.parent!)) this.tree.remove(node);
-    this.own.clear();
-  }
-
-  /** Makes this board's own moves the review's: they're what someone handed the lead brings to it. */
-  shareOwn(): void {
-    this.own.clear();
-  }
-
-  /** The review's tree as SGF: all of it, without this board's own moves, or with them when `withOwn`. */
-  reviewRecord(withOwn = false): string {
-    return writeRecord(this.tree.root, this.#info(), this.#rules.version, withOwn ? undefined : this.isShared);
+  /** The review's tree as SGF, as the room keeps it. */
+  reviewRecord(): string {
+    return writeRecord(this.tree.root, this.#info(), this.#rules.version);
   }
 
   /** The whole tree as an SGF file: its name, and what it says, players and result included. */

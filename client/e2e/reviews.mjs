@@ -1,8 +1,9 @@
 // Reviews: a finished game's page is its record, stepped through. Review takes everyone at the game
-// into a review led by whoever pressed it: the others follow the leader's board, step away from it
-// with moves of their own, and come back. The lead can be handed on and taken back; someone can be
-// removed. Anyone can start a review of their own from their board. A review is kept: reopened, it's
-// where it was left. A private review is the presser's alone. Watch and profiles list reviews.
+// into a review led by whoever pressed it: the others follow the leader's board, and only that. To
+// show something, they ask to be handed the lead; the host can take it back; someone can be
+// removed. Anyone can start a review of their own from the review as it stands. A review is kept:
+// reopened, it's where it was left. A private review is the presser's alone. Watch and profiles
+// list reviews.
 
 import { SITE, check, clickBoard, done, guestGame, newPage, pathOf } from "./lib.mjs";
 
@@ -58,7 +59,7 @@ await white.waitForURL(`${SITE}${review}`);
 await watcher.waitForURL(`${SITE}${review}`);
 check(true, "Review takes both players and a watcher to the same review");
 await statusSoon(black, "You lead");
-await statusSoon(white, `Following ${blackName}`);
+await statusSoon(white, `${blackName} leads`);
 check((await heading(white)) === "Move 3", "which opens at the game's last move");
 const here = (page) => page.locator(".here li").allInnerTexts();
 await white.waitForFunction(() => document.querySelectorAll(".here li").length === 2);
@@ -69,26 +70,18 @@ check(
 );
 check((await watcher.getByRole("button", { name: "Join the chat as a guest" }).count()) === 1, "a watcher with no name follows, and is offered the chat as a guest");
 
-// ---- Following, stepping away, and coming back ----
+// ---- Following, and only following ----
 await black.keyboard.press("ArrowUp");
 await headingSoon(white, "Move 2");
 check(true, "a follower goes wherever the leader steps");
 await place(black, 0.2, 0.8);
 await headingSoon(white, "Move 3, tried");
 check((await dots(white)) === 5, "and gets whatever the leader tries");
-
 await white.keyboard.press("ArrowUp");
-await statusSoon(white, `Back to ${blackName}`);
-check((await white.getByRole("button", { name: "New review from here" }).count()) === 1, "stepping away offers the way back, and a review of one's own");
-await place(white, 0.8, 0.8);
-check((await heading(white)) === "Move 3, yours", "a move tried away from the leader is the follower's own");
-check((await white.locator(".tree circle.own").count()) === 1, "drawn dashed in the tree");
-await black.keyboard.press("ArrowDown");
-await headingSoon(black, "Move 3, tried");
-check((await dots(black)) === 5, "and not on the leader's board");
-await white.getByRole("button", { name: `Back to ${blackName}` }).click();
-await statusSoon(white, `Following ${blackName}`);
-check((await heading(white)) === "Move 3, tried" && (await white.locator(".tree circle.own").count()) === 0, "back with the leader, the follower's own move is gone");
+await clickBoard(white, 0.8, 0.8);
+await white.locator(".tree .move").first().click();
+check((await heading(white)) === "Move 3, tried" && (await dots(white)) === 5, "a follower's own presses, keys and board alike, do nothing");
+check((await white.getByRole("button", { name: "Pass" }).count()) === 0 && (await white.locator("textarea").count()) === 0, "and it has no Pass, Delete or note to write");
 
 // ---- The chat: the game's, carried on, and what's said at a move ----
 await white.getByRole("textbox", { name: "Message" }).fill("What about here?");
@@ -96,11 +89,12 @@ await white.getByRole("button", { name: "Send" }).click();
 const said = black.locator(".boxed li", { hasText: "What about here?" });
 await said.waitFor();
 check((await said.innerText()).startsWith("3"), `what's said is marked with the move it was said at: "${await said.innerText()}"`);
+check((await white.locator(".boxed li", { hasText: "What about here?" }).getByRole("button").count()) === 0, "which only the leader can press");
 await black.keyboard.press("Home");
 await headingSoon(white, "The start");
 await said.getByRole("button").click();
-await headingSoon(black, "Move 3, tried");
-check(true, "and pressing it goes there");
+await headingSoon(white, "Move 3, tried");
+check(true, "and pressing it takes everyone there");
 
 // ---- The game says it's being reviewed ----
 const late = await newPage("late");
@@ -113,21 +107,26 @@ check(true, "and Review there joins that review");
 await white.waitForFunction(() => document.querySelectorAll(".here li").length === 3);
 check(true, "where they're here too");
 
-// ---- The lead, handed on and taken back ----
-/** Opens what can be done about someone in the review, from their name. */
-const about = (page, name) => page.getByRole("button", { name: `${name}: what to do` }).click();
-await about(black, whiteName);
-await black.getByRole("menuitem", { name: "Hand the lead" }).click();
+// ---- The lead, asked for, handed on and taken back ----
+await white.getByRole("button", { name: "Ask to show something" }).click();
+await statusSoon(white, "Asked");
+const asking = black.locator(".status .asking", { hasText: `${whiteName} wants to show something.` });
+await asking.waitFor();
+check((await late.getByText("wants to show something").count()) === 0, "asking to show something reaches whoever leads, and nobody else");
+await asking.getByRole("button", { name: "Hand the lead" }).click();
 await statusSoon(white, "You lead");
-await statusSoon(black, `Following ${whiteName}`);
-check(true, "the host hands the lead on");
+await statusSoon(black, `${whiteName} leads`);
+check(true, "who hands the lead on");
 await white.keyboard.press("ArrowUp");
 await headingSoon(black, "Move 2");
 check(true, "and follows the new leader");
 await black.getByRole("button", { name: "Take the lead" }).click();
 await statusSoon(black, "You lead");
-await statusSoon(white, `Following ${blackName}`);
-check(true, "and takes it back");
+await statusSoon(white, `${blackName} leads`);
+check(true, "the host takes it back");
+
+/** Opens what can be done about someone in the review, from their name. */
+const about = (page, name) => page.getByRole("button", { name: `${name}: what to do` }).click();
 
 // ---- Removed, for good ----
 const lateName = (await late.locator(".here li").allInnerTexts()).find((line) => ![blackName, whiteName].some((name) => line.startsWith(name)))?.split("\n")[0];
@@ -149,14 +148,12 @@ await white.locator("h1", { hasText: "The opening, gone over" }).waitFor();
 check(true, "the host renames the review, for everyone in it");
 check((await white.getByRole("button", { name: "Review", exact: true }).count()) === 1 && (await white.getByRole("menuitem", { name: "Rename" }).count()) === 0, "which nobody else can");
 
-// ---- A review of one's own, from one's board ----
-await white.keyboard.press("ArrowUp");
-await place(white, 0.8, 0.2);
+// ---- A review of one's own, from this one ----
 await white.getByRole("button", { name: "New review from here" }).click();
 await white.waitForURL((url) => url.pathname.startsWith("/review/") && url.pathname !== review);
 await statusSoon(white, "You lead");
 check((await white.locator("h1").innerText()) === "The opening, gone over", "a new review from here is the follower's own, under the same title");
-check((await heading(white)) === "Move 2, tried" && (await dots(white)) === 6, `with their board as it was, their own move the review's: ${await heading(white)}, ${await dots(white)} nodes`);
+check((await heading(white)) === "Move 2" && (await dots(white)) === 5, `with the review as it stood, where its leader was: ${await heading(white)}, ${await dots(white)} nodes`);
 const opened = black.locator(".boxed li", { hasText: "a new review from here" });
 await opened.waitFor();
 check((await opened.getByRole("link").getAttribute("href")) === pathOf(white), "the review it came from says so in its chat, with the way to it");
@@ -168,12 +165,12 @@ check(true, "when the host leads and leaves, nobody leads, and the review says s
 const back = await black.context().newPage();
 await back.goto(`${SITE}${review}`);
 await statusSoon(back, "You lead");
-await statusSoon(watcher, `Following ${blackName}`);
+await statusSoon(watcher, `${blackName} leads`);
 check(true, "the host coming back leads again");
 
 // ---- Kept ----
 await watcher.reload();
-await statusSoon(watcher, `Following ${blackName}`);
+await statusSoon(watcher, `${blackName} leads`);
 // The host was on move 2 when they took the lead back, and hasn't stepped since.
 check((await heading(watcher)) === "Move 2" && (await dots(watcher)) === 5, `reopened, a review is as it was left, where its leader was: ${await heading(watcher)}`);
 
@@ -210,7 +207,7 @@ check(true, "made public, it has Here and the chat");
 
 // ---- Deleted ----
 await watcher.goto(`${SITE}${review}`);
-await statusSoon(watcher, `Following ${blackName}`);
+await statusSoon(watcher, `${blackName} leads`);
 back.once("dialog", (dialog) => dialog.accept());
 await back.getByRole("button", { name: "Review", exact: true }).click();
 await back.getByRole("menuitem", { name: "Delete review" }).click();

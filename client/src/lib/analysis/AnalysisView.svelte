@@ -7,9 +7,8 @@
 	// Delete key too), and a note on the position. What the analysis is and does is AnalysisBoard's
 	// (./analysisBoard.svelte.ts); a page that shows one adds its bar, and anything else it has.
 	//
-	// In a review, a move tried while someone else leads is this board's own: drawn dashed in the
-	// tree, and named as yours. The leader's position is marked in the tree, and only they write
-	// notes; the others read them.
+	// In a review, a board that follows someone else's is only to look at: the board, the tree and
+	// the keys take no presses, and there's no Pass, Delete or note to write, only the note to read.
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -22,7 +21,6 @@
 	import { SIDE_NAME, ending, percent } from '../words';
 	import type { AnalysisBoard } from './analysisBoard.svelte';
 	import StepButtons from './StepButtons.svelte';
-	import type { TreeNode } from './tree.svelte';
 	import TreeView from './TreeView.svelte';
 	import { counted, deleteQuestion, done, title } from './words';
 
@@ -32,7 +30,6 @@
 		bar,
 		status,
 		after,
-		leader = null,
 		notice = null
 	}: {
 		board: AnalysisBoard;
@@ -43,8 +40,6 @@
 		status?: Snippet;
 		/** Last of all: who's here and the chat, or what came of opening a file. */
 		after?: Snippet;
-		/** Where whoever leads a review is, marked in the tree with their name. */
-		leader?: { node: TreeNode; name: string } | null;
 		/** Something to tell the player over the board, from the page. */
 		notice?: { text: string } | null;
 	} = $props();
@@ -63,9 +58,10 @@
 	const { position, analysis } = $derived(model);
 	const scene = $derived(boardScene(model));
 	const over = $derived(board.over);
+	/** Whether the board takes no presses: the game's over at the move shown, or it follows someone else's. */
+	const still = $derived(over || board.following);
 	const aimed = $derived(aiming.drawnOn(model) ?? null);
 	const aim = $derived(aimed?.drawing ?? null);
-	const own = $derived(board.own.has(current));
 	/** The latest thing to tell the player over the board: the page's, or why a press on it played nothing. */
 	let told = $state.raw<{ text: string } | null>(null);
 	$effect(() => {
@@ -79,11 +75,11 @@
 	});
 
 	function onaim(at: Point | null): void {
-		if (!over) aiming.aimAt(model, at);
+		if (!still) aiming.aimAt(model, at);
 	}
 
 	function onplay(at: Point): void {
-		if (over) return;
+		if (still) return;
 		aiming.play(
 			model,
 			at,
@@ -102,7 +98,7 @@
 
 	function onkey(event: KeyboardEvent): void {
 		// Keys typed into the comment, or the chat, are words, not moves.
-		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return;
+		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || board.following) return;
 		// They follow the tree as it runs down: up and down its moves, across its lines.
 		const steps: Record<string, () => void> = {
 			ArrowUp: () => board.back(),
@@ -138,9 +134,9 @@
 				look={look.current}
 				{aim}
 				notice={told}
-				turn={over ? null : position.toMove}
-				onaim={over ? undefined : onaim}
-				onplay={over ? undefined : onplay}
+				turn={still ? null : position.toMove}
+				onaim={still ? undefined : onaim}
+				onplay={still ? undefined : onplay}
 			/>
 		</div>
 		<Balance
@@ -154,13 +150,15 @@
 
 	<div class="panel">
 		<div class="heading">
-			<div class="steps">
-				<StepButtons
-					onstep={(forward) => (forward ? board.on() : board.back())}
-					onheld={(forward) => (forward ? board.toEnd() : board.toStart())}
-				/>
-			</div>
-			<h2>{title(current, own)}</h2>
+			{#if !board.following}
+				<div class="steps">
+					<StepButtons
+						onstep={(forward) => (forward ? board.on() : board.back())}
+						onheld={(forward) => (forward ? board.toEnd() : board.toStart())}
+					/>
+				</div>
+			{/if}
+			<h2>{title(current)}</h2>
 		</div>
 
 		<p class="words">
@@ -176,30 +174,30 @@
 
 		{@render status?.()}
 
-		<section class="moves boxed" aria-labelledby="moves">
+		<section class="moves boxed" class:following={board.following} aria-labelledby="moves">
 			<header>
 				<h3 id="moves">Moves</h3>
 				<span class="quiet">{counted(board)}</span>
 			</header>
-			{#if !keysUsed}
+			{#if !keysUsed && !board.following}
 				<p class="keys quiet">↑ ↓ moves · ← → lines · Home / End to the start / end · Delete from here</p>
 			{/if}
 			<TreeView
 				root={board.tree.root}
 				{current}
 				across={narrow.current}
-				own={(node) => board.own.has(node)}
-				{leader}
 				onselect={(node) => board.show(node)}
 			/>
 		</section>
 
-		<div class="actions">
-			<button onclick={() => board.play({ kind: 'pass' })} disabled={over}>Pass</button>
-			<button onclick={deleteFromHere} disabled={!board.canDelete}>Delete from here</button>
-		</div>
+		{#if !board.following}
+			<div class="actions">
+				<button onclick={() => board.play({ kind: 'pass' })} disabled={over}>Pass</button>
+				<button onclick={deleteFromHere} disabled={!board.canDelete}>Delete from here</button>
+			</div>
+		{/if}
 
-		{#if board.canNote}
+		{#if !board.following}
 			<label class="note">
 				A note on this position
 				<!-- A box of its own for each position, so the one shown always holds that position's words. -->
@@ -296,6 +294,11 @@
 
 	.moves :global(.tree) {
 		margin-top: var(--space-2);
+	}
+
+	/* A tree that follows someone else's takes no presses, so it doesn't look as if it does. */
+	.following :global(.move) {
+		cursor: default;
 	}
 
 	.note {

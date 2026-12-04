@@ -173,6 +173,18 @@ impl Company {
         }
     }
 
+    /// Sends a message, already written as JSON, to every tab of whoever leads and of the host,
+    /// but `except`.
+    pub fn send_to_leader_and_host(&self, json: &str, except: u64) {
+        let leader = self.leader.as_ref().map(|leader| leader.id);
+        for tab in &self.tabs {
+            let theirs = tab.person.is_some_and(|person| person == self.host || Some(person) == leader);
+            if theirs && tab.connection.id != except {
+                tab.connection.send_json(json.to_owned());
+            }
+        }
+    }
+
     fn named(&self, name: &str) -> Option<&Person> {
         self.people.iter().find(|person| person.shown.name == name)
     }
@@ -227,6 +239,21 @@ mod tests {
 
     fn leader(company: &Company) -> Option<String> {
         company.here().leader
+    }
+
+    #[test]
+    fn asking_to_show_reaches_whoever_leads_and_the_host_alone() {
+        let mut company = Company::new(MAPLE);
+        let [(maple, mut to_maple), (combos, mut to_combos), (kite, mut to_kite)] =
+            [(); 3].map(|()| test_connection());
+        company.join(&maple, Some(person(MAPLE)));
+        company.join(&combos, Some(person(COMBOS)));
+        company.join(&kite, Some(person(KITE)));
+        company.hand(Some(MAPLE), "Combos").unwrap();
+        company.send_to_leader_and_host("asked", kite.id);
+        assert_eq!(to_maple.try_recv().as_deref(), Ok("asked"));
+        assert_eq!(to_combos.try_recv().as_deref(), Ok("asked"));
+        assert!(to_kite.try_recv().is_err());
     }
 
     #[test]
