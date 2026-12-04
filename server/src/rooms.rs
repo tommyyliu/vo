@@ -7,8 +7,9 @@
 //! doesn't come. Any other game's room is made from the database the first time a tab opens it,
 //! by replaying its moves, each checked against the fingerprint saved with it. A game that the
 //! rules this server runs no longer replay as it was played can't be shown, and says so. A room
-//! stays until the server stops. The database holds everything a room knows, so nothing is lost
-//! when it goes.
+//! goes once its game is over and nothing holds it: no tab has it open, and its time is no longer
+//! kept. The database holds everything a room knows but a rematch's asking (below), so a tab that
+//! opens the game again gets a room made afresh, as it would after a restart.
 //!
 //! The room keeps the game's time. Each side has 20 seconds for its first move, or the game is
 //! called off; after both first moves, the side to move's clock runs. The server's time is the
@@ -26,7 +27,8 @@
 //! the database before any room opens (`games::interrupt_unfinished`).
 //!
 //! Once it's over, either player may ask for a rematch, and the other may agree: the same board,
-//! colours swapped. The asking lives in the room alone, since it only matters while both are here.
+//! colours swapped. The asking lives in the room alone, since it only matters while both are here,
+//! and goes with the room: if both come back to the game later, they may play it again.
 //!
 //! While it goes on, a player may ask to take back their last move, and the other may allow it
 //! (`undo`). Anyone with a name may talk in the game, players and watchers each among themselves
@@ -72,26 +74,66 @@ const RETRY_SAVE: Duration = Duration::from_secs(1);
 
 /// Every game with a room, by id.
 #[derive(Clone, Default)]
-pub struct Rooms(Arc<SyncMutex<HashMap<i64, Arc<Mutex<Room>>>>>);
+pub struct Rooms(Arc<SyncMutex<HashMap<i64, Held>>>);
+
+/// A room, and what holds it: the tabs that have it open, and the task keeping its game's time.
+/// They're counted under the lock that hands rooms out, so a room is never taken away from under
+/// a tab that has just been handed it.
+struct Held {
+    room: Arc<Mutex<Room>>,
+    holders: usize,
+    /// Whether the game is over, as any holder letting go has found it: one that found it going on
+    /// may have looked just before it ended.
+    over: bool,
+}
 
 impl Rooms {
-    /// The room for a game, made from the database if nobody has opened the game since the
-    /// server started. None when there's no such game.
+    /// Opens the room for a game, made from the database if nobody holds it, and holds it, until
+    /// `let_go`. None when there's no such game.
     async fn open(&self, db: &PgPool, id: i64) -> sqlx::Result<Option<Arc<Mutex<Room>>>> {
-        if let Some(room) = self.0.lock().expect("no panic while holding it").get(&id) {
-            return Ok(Some(room.clone()));
+        if let Some(room) = self.hold(id) {
+            return Ok(Some(room));
         }
         let Some(game) = games::load(db, id).await? else {
             return Ok(None);
         };
         let said = chat::load(db, &game).await?;
-        let room = Room::new(game, said);
-        // Another tab may have made the room while this one was loading; theirs wins.
+        Ok(Some(self.hold_new(id, Room::new(game, said))))
+    }
+
+    /// Holds the room for a game, if it has one.
+    fn hold(&self, id: i64) -> Option<Arc<Mutex<Room>>> {
         let mut rooms = self.0.lock().expect("no panic while holding it");
-        let room = rooms
-            .entry(id)
-            .or_insert_with(|| Arc::new(Mutex::new(room)));
-        Ok(Some(room.clone()))
+        let held = rooms.get_mut(&id)?;
+        held.holders += 1;
+        Some(held.room.clone())
+    }
+
+    /// Holds `room` as a game's room, or the room it has already: another tab may have made one
+    /// while this one was loading, and theirs wins.
+    fn hold_new(&self, id: i64, room: Room) -> Arc<Mutex<Room>> {
+        let mut rooms = self.0.lock().expect("no panic while holding it");
+        let held = rooms.entry(id).or_insert_with(|| Held {
+            room: Arc::new(Mutex::new(room)),
+            holders: 0,
+            over: false,
+        });
+        held.holders += 1;
+        held.room.clone()
+    }
+
+    /// Lets go of a game's room, whose game was `over`, or not, when the holder last looked. Once
+    /// the game is over and nothing holds its room, the room goes.
+    fn let_go(&self, id: i64, over: bool) {
+        let mut rooms = self.0.lock().expect("no panic while holding it");
+        let Some(held) = rooms.get_mut(&id) else {
+            return;
+        };
+        held.holders -= 1;
+        held.over |= over;
+        if held.holders == 0 && held.over {
+            rooms.remove(&id);
+        }
     }
 
     /// What Watch shows of a game that's over: its board as it ended. From its room when it has
@@ -103,7 +145,7 @@ impl Rooms {
             .lock()
             .expect("no panic while holding it")
             .get(&id)
-            .cloned();
+            .map(|held| held.room.clone());
         if let Some(room) = room {
             let room = room.lock().await;
             return Ok(Some(ended(&room.game, &room.position)));
@@ -124,7 +166,7 @@ impl Rooms {
             .lock()
             .expect("no panic while holding it")
             .values()
-            .cloned()
+            .map(|held| held.room.clone())
             .collect();
         let mut live = Vec::new();
         for room in rooms {
@@ -140,7 +182,7 @@ impl Rooms {
 /// off if a side doesn't make its first move in time (Black within `FIRST_MOVE` of the start,
 /// White within `FIRST_MOVE` of Black's first move), which frees a player whose opponent never
 /// arrives, and it's lost by whoever's clock runs out. A player left alone is told as soon as
-/// they may claim the win.
+/// they may claim the win. The room is held until the game ends.
 pub async fn keep_time(app: &App, game: i64) {
     let room = match app.rooms.open(&app.db, game).await {
         Ok(Some(room)) => room,
@@ -151,6 +193,7 @@ pub async fn keep_time(app: &App, game: i64) {
         }
     };
     let db = app.db.clone();
+    let rooms = app.rooms.clone();
     tokio::spawn(async move {
         loop {
             // Looked at and acted on under one lock, so a move can't slip in between.
@@ -158,8 +201,8 @@ pub async fn keep_time(app: &App, game: i64) {
                 let mut room = room.lock().await;
                 let now = Instant::now();
                 let wait = match room.next_wait(now) {
-                    Wait::Over => return,
-                    Wait::OutOfTime if room.out_of_time(&db, now).await => return,
+                    Wait::Over => break,
+                    Wait::OutOfTime if room.out_of_time(&db, now).await => break,
                     // Not saved: tried again shortly, so the game doesn't stay open at zero.
                     Wait::OutOfTime => RETRY_SAVE,
                     Wait::For(wait) => wait,
@@ -173,6 +216,7 @@ pub async fn keep_time(app: &App, game: i64) {
                 () = deadline_moved.notified() => {}
             }
         }
+        rooms.let_go(game, true);
     });
 }
 
@@ -212,7 +256,12 @@ async fn serve(app: App, game: i64, player: Option<i64>, mut socket: WebSocket) 
             room.lock().await.handle(&app, &me, player, message).await;
         }
     }
-    room.lock().await.leave(me.id, player, Instant::now());
+    let over = {
+        let mut room = room.lock().await;
+        room.leave(me.id, player, Instant::now());
+        !room.going_on()
+    };
+    app.rooms.let_go(game, over);
 }
 
 /// What keeping a game's time comes to at a moment: see `Room::next_wait`.
@@ -912,6 +961,7 @@ mod tests {
     //! A room's refereeing, checked without a database: games are built in memory, played
     //! through the rules, and time is tokio's paused clock.
 
+    use std::sync::Arc;
     use std::time::Duration;
 
     use serde_json::Value;
@@ -919,7 +969,7 @@ mod tests {
     use tokio::time::Instant;
 
     use super::testing::{BLACK, CENTRE, CORNER, WHITE, game, heard};
-    use super::{Asking, CLAIM_AFTER, FIRST_MOVE, Room, Wait, fingerprint};
+    use super::{Asking, CLAIM_AFTER, FIRST_MOVE, Room, Rooms, Wait, fingerprint};
     use crate::games::{Clock, EndedBy, GameResult, Move, SavedMove, Side, TimeLeft};
     use crate::sockets::test_connection;
     use crate::wire::{PlayerName, Refusal, Rematch, Said};
@@ -1349,5 +1399,61 @@ mod tests {
             margin: None,
         });
         assert!(room.watched().is_none(), "a game over isn't live");
+    }
+
+    /// Whether `rooms` has a room for the game `id`.
+    fn has_room(rooms: &Rooms, id: i64) -> bool {
+        rooms.0.lock().unwrap().contains_key(&id)
+    }
+
+    #[test]
+    fn a_room_goes_once_its_game_is_over_and_nothing_holds_it() {
+        let rooms = Rooms::default();
+        let clock = rooms.hold_new(7, Room::new(game(&[]), Vec::new()));
+        let tab = rooms.hold(7).expect("the room just made");
+        assert!(Arc::ptr_eq(&clock, &tab), "one room for the game");
+        rooms.let_go(7, false);
+        assert!(has_room(&rooms, 7), "a game going on keeps its room");
+        rooms.let_go(7, true);
+        assert!(
+            !has_room(&rooms, 7),
+            "over, with nothing holding it, it goes"
+        );
+        assert!(
+            rooms.hold(7).is_none(),
+            "and is made afresh when it's opened again"
+        );
+    }
+
+    #[test]
+    fn a_finished_games_room_stays_while_a_tab_has_it_open() {
+        let rooms = Rooms::default();
+        rooms.hold_new(7, Room::new(game(&[]), Vec::new()));
+        rooms.hold(7);
+        rooms.let_go(7, true);
+        assert!(has_room(&rooms, 7));
+        rooms.let_go(7, true);
+        assert!(!has_room(&rooms, 7));
+    }
+
+    #[test]
+    fn a_room_goes_when_the_last_holder_lets_go_though_it_looked_before_the_end() {
+        let rooms = Rooms::default();
+        rooms.hold_new(7, Room::new(game(&[]), Vec::new()));
+        rooms.hold(7);
+        // The game's time ran out, and its clock let go, just as a tab was leaving.
+        rooms.let_go(7, true);
+        rooms.let_go(7, false);
+        assert!(!has_room(&rooms, 7));
+    }
+
+    #[test]
+    fn a_room_made_twice_at_once_is_kept_once() {
+        let rooms = Rooms::default();
+        let first = rooms.hold_new(7, Room::new(game(&[]), Vec::new()));
+        let second = rooms.hold_new(7, Room::new(game(&[]), Vec::new()));
+        assert!(Arc::ptr_eq(&first, &second), "the one made first wins");
+        rooms.let_go(7, true);
+        assert!(has_room(&rooms, 7), "held by both");
     }
 }
