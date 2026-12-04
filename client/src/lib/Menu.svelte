@@ -1,7 +1,9 @@
 <script lang="ts">
 	// A button that opens a short menu of things to do, such as a review's Rename and Delete: a ⋯,
 	// unless it's given words of its own. Choosing one closes it, as do Escape, a press outside it,
-	// and going to another page. Something that can't be undone is set apart in red.
+	// scrolling, and going to another page. Something that can't be undone is set apart in red. The
+	// menu is placed against the window, under its button's right edge, so a list that scrolls, as
+	// who's in a review does, can't cut it off.
 	import { afterNavigate } from '$app/navigation';
 
 	export interface MenuItem {
@@ -25,10 +27,28 @@
 
 	const menuId = $props.id();
 	let open = $state(false);
+	/** Where the open menu sits in the window: its top, and how far its right edge is from the window's. */
+	let place = $state({ top: 0, right: 0 });
 	let menu: HTMLElement;
 	let button: HTMLButtonElement;
 
 	afterNavigate(() => (open = false));
+
+	// Open, it closes on any scrolling, the page's or a list's, which would leave it behind its button.
+	$effect(() => {
+		if (!open) return;
+		const close = () => (open = false);
+		addEventListener('scroll', close, { capture: true });
+		return () => removeEventListener('scroll', close, { capture: true });
+	});
+
+	function toggle(): void {
+		if (!open) {
+			const at = button.getBoundingClientRect();
+			place = { top: at.bottom + 8, right: innerWidth - at.right };
+		}
+		open = !open;
+	}
 
 	function pressed(event: PointerEvent): void {
 		if (open && !menu.contains(event.target as Node)) open = false;
@@ -57,9 +77,9 @@
 		aria-haspopup="menu"
 		aria-expanded={open}
 		aria-controls={menuId}
-		onclick={() => (open = !open)}>{text}</button
+		onclick={toggle}>{text}</button
 	>
-	<div class="items raised" id={menuId} role="menu" hidden={!open}>
+	<div class="items raised" id={menuId} role="menu" hidden={!open} style:top="{place.top}px" style:right="{place.right}px">
 		{#each items as item (item.label)}
 			<button class="plain" class:danger={item.danger} role="menuitem" onclick={() => choose(item)}>{item.label}</button>
 		{/each}
@@ -67,18 +87,12 @@
 </div>
 
 <style>
-	.menu {
-		position: relative;
-	}
-
 	.opener {
 		min-width: 2.75rem;
 	}
 
 	.items {
-		position: absolute;
-		top: calc(100% + var(--space-2));
-		right: 0;
+		position: fixed;
 		z-index: 10;
 		display: grid;
 		min-width: 11rem;
