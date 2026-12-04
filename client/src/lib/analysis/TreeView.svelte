@@ -8,7 +8,7 @@
 	let {
 		root,
 		current,
-		/** Changes whenever a move goes into the tree or is taken out: the tree itself isn't watched. */
+		/** Changes whenever a move goes into the tree or is deleted: the tree itself isn't watched. */
 		shape,
 		/** The moves something is said about. */
 		commented,
@@ -117,9 +117,11 @@
 </div>
 
 <style>
+	/* Scrolled, the move shown keeps a couple of moves in sight beyond it. */
 	.tree {
 		max-height: 22rem;
 		overflow: auto;
+		scroll-padding: 3rem;
 	}
 
 	.tree.across {
@@ -174,8 +176,10 @@
 		stroke-width: 1;
 	}
 
+	/* Ringed faintly in the dark, so a black move reads as a stone there, not a ring. */
 	.black {
 		fill: var(--black-stone);
+		stroke: light-dark(var(--ink-quiet), var(--line));
 	}
 
 	.white {

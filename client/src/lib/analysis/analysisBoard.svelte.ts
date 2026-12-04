@@ -1,5 +1,5 @@
 // One analysis: a position worth going over, and every move tried from it, kept as a tree (./tree.ts).
-// It's opened from a finished game, whose moves are its main line and can't be taken out; from an
+// It's opened from a finished game, whose moves are its main line and can't be deleted; from an
 // SGF file; or on an empty board. Moves go into the tree from the move shown, each position can
 // be commented on, and the whole tree can be written out as SGF. Nothing is saved yet. Each node
 // keeps its position, and a position is analysed only when it's shown.
@@ -29,13 +29,13 @@ export class AnalysisBoard {
   readonly tree: MoveTree;
   /** The node whose board is shown. */
   current: TreeNode;
-  /** Changes whenever a move goes into the tree or is taken out: the tree itself isn't watched. */
+  /** Changes whenever a move goes into the tree or is deleted: the tree itself isn't watched. */
   shape = $state(0);
   /** The positions something is said about, for the tree to mark. */
   readonly commented = new SvelteSet<TreeNode>();
-  /** Whether moves or comments were added or taken out since it was opened. */
+  /** Whether moves or comments were added or deleted since it was opened. */
   changed = false;
-  /** The game's own moves, which can't be taken out of its review: the start, for any other. */
+  /** The game's own moves, which can't be deleted from its review: the start, for any other. */
   readonly #played: ReadonlySet<TreeNode>;
   readonly #rules: AnalysisRules;
 
@@ -109,9 +109,14 @@ export class AnalysisBoard {
     return boardOf(this.#rules, node.state.position, node.state.last);
   }
 
-  /** Whether the move shown can be taken out: it isn't the start, or one of the game's own moves. */
-  get canTakeOut(): boolean {
+  /** Whether the move shown can be deleted: it isn't the start, or one of the game's own moves. */
+  get canDelete(): boolean {
     return !this.#played.has(this.current);
+  }
+
+  /** How many positions come after the one shown, in every line from it: what deleting it takes too. */
+  get after(): number {
+    return [...everyNode(this.current)].length - 1;
   }
 
   /** Shows a node's board, if there is such a node. */
@@ -165,9 +170,9 @@ export class AnalysisBoard {
     return true;
   }
 
-  /** Takes the move shown, and everything after it, out of the tree, and shows the move before it. */
-  takeOut(): void {
-    if (!this.canTakeOut) return;
+  /** Deletes the move shown, and everything after it, from the tree, and shows the move before it. */
+  deleteFromHere(): void {
+    if (!this.canDelete) return;
     for (const node of everyNode(this.current)) this.commented.delete(node);
     this.current = this.tree.remove(this.current);
     this.#changed();

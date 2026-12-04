@@ -1,6 +1,6 @@
 // The analysis board: moves played on an empty board make a line and variations, the keys and the
 // tree move through them (back and forward on a phone), a note stays with its position, a move can
-// be taken out, and a finished game opens as a review whose own moves stay put. A game still being
+// be deleted, by its button or the delete key, and a finished game opens as a review whose own moves stay put. A game still being
 // played can't be reviewed.
 
 import { readFile } from "node:fs/promises";
@@ -28,7 +28,7 @@ async function place(page, x, y) {
   await page.waitForFunction((n) => document.querySelectorAll(".tree .move").length === n, before + 1);
 }
 
-// ---- An empty board: a line, a variation, moving about, a comment, and taking a move out ----
+// ---- An empty board: a line, a variation, moving about, a comment, and deleting a move ----
 {
   const page = await newPage("analyst");
   await page.goto(`${SITE}/analysis?size=9`);
@@ -64,10 +64,25 @@ async function place(page, x, y) {
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowRight");
   check((await showing(page)) === "Move 2, tried: White played", "the right arrow goes to the variation");
-  await page.getByRole("button", { name: "Take out this move" }).click();
-  check((await dots(page)) === 4 && (await showing(page)) === "Move 1: Black played", "taking out a move goes back to the one before it");
+  await page.getByRole("button", { name: "Delete from here" }).click();
+  check((await dots(page)) === 4 && (await showing(page)) === "Move 1: Black played", "deleting a move goes back to the one before it");
   await page.getByRole("button", { name: "Pass" }).click();
   check((await showing(page)) === "Move 2, tried: White passed", "Pass plays a pass");
+  await page.keyboard.press("Backspace");
+  check((await showing(page)) === "Move 1: Black played", "the delete key deletes from here too");
+  // Move 1 has moves 2 and 3 after it: deleting it asks first, saying how many, and No keeps them.
+  let asked = "";
+  page.once("dialog", (dialog) => {
+    asked = dialog.message();
+    dialog.dismiss();
+  });
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(200);
+  check(
+    asked === "Delete this move and the 2 after it?" && (await showing(page)) === "Move 1: Black played",
+    `with more after it, it asks first ("${asked}")`,
+  );
+  await page.getByRole("button", { name: "Pass" }).click();
 
   // ---- SGF out, and back in ----
   const saved = await download(page);
@@ -84,7 +99,7 @@ async function place(page, x, y) {
   check((await showing(fresh)) === "Move 3: Black played", "shown at the end of its main line");
   await fresh.locator(".tree .move").nth(3).click();
   check((await fresh.locator("textarea").inputValue()) === "Black takes the middle.", "with its comments");
-  check(!(await fresh.getByRole("button", { name: "Take out this move" }).isDisabled()), "and every move can be taken out");
+  check(!(await fresh.getByRole("button", { name: "Delete from here" }).isDisabled()), "and every move can be deleted");
   check(new URL(fresh.url()).search === "", "the address no longer names a size");
 
   await fresh.locator("input[type=file]").setInputFiles({ name: "go.sgf", mimeType: "application/x-go-sgf", buffer: Buffer.from("(;GM[1]SZ[19];B[dd])") });
@@ -206,13 +221,13 @@ async function download(page) {
   await black.getByText("Move 4").waitFor();
   check((await showing(black)) === "Move 4: White passed", "a review opens on the game's last move");
   check((await black.locator(".moves header").innerText()).includes("4 in the game"), "the moves say how many the game had");
-  check(await black.getByRole("button", { name: "Take out this move" }).isDisabled(), "the game's own moves can't be taken out");
+  check(await black.getByRole("button", { name: "Delete from here" }).isDisabled(), "the game's own moves can't be deleted");
   await black.keyboard.press("ArrowUp");
   await black.keyboard.press("ArrowUp");
   await place(black, 0.7, 0.7);
   check((await showing(black)) === "Move 3, tried: Black played", "a move off the game is a line tried");
   check((await black.locator(".moves header").innerText()).includes("4 in the game · 1 line tried"), "and counted");
-  check(!(await black.getByRole("button", { name: "Take out this move" }).isDisabled()), "which can be taken out");
+  check(!(await black.getByRole("button", { name: "Delete from here" }).isDisabled()), "which can be deleted");
   const review = await download(black);
   const blackName = await black.locator(".players .player").first().locator("strong").innerText();
   check(

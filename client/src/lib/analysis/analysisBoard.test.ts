@@ -85,13 +85,14 @@ describe("AnalysisBoard", () => {
     expect(board.shape).toBe(shape + 1);
   });
 
-  it("takes a move out, with everything after it, but never the start", () => {
+  it("deletes a move, with everything after it, but never the start", () => {
     const board = empty();
-    expect(board.canTakeOut).toBe(false);
+    expect(board.canDelete).toBe(false);
     board.play(at(0.1));
     board.play(at(0.2));
     board.back();
-    board.takeOut();
+    expect(board.after, "the one move after it").toBe(1);
+    board.deleteFromHere();
     expect(board.current).toBe(board.tree.root);
     expect(board.untouched).toBe(true);
   });
@@ -99,10 +100,10 @@ describe("AnalysisBoard", () => {
   it("opens a finished game at its last move, whose own moves stay put", () => {
     const board = AnalysisBoard.ofGame(rules, "7", record([at(0.1), at(0.2)]));
     expect(board.current.action).toEqual(moved("W", at(0.2)));
-    expect(board.canTakeOut).toBe(false);
+    expect(board.canDelete).toBe(false);
     board.back();
     board.play(at(0.3));
-    expect(board.canTakeOut, "a variation off the game can go").toBe(true);
+    expect(board.canDelete, "a variation off the game can go").toBe(true);
     expect(() => AnalysisBoard.ofGame(rules, "8", record([ILLEGAL]))).toThrow(/doesn't replay/);
   });
 
@@ -138,7 +139,7 @@ describe("AnalysisBoard", () => {
     board.play(at(0.2));
     board.comment("Second");
     board.back();
-    board.takeOut();
+    board.deleteFromHere();
     expect(board.commented.size).toBe(0);
   });
 
@@ -156,7 +157,7 @@ describe("AnalysisBoard", () => {
     expect(problems).toEqual(["Move 2 can't be played there: its line stops before it."]);
     expect(board.current.action).toEqual(moved("W", at(0.2)));
     expect(board.commented.size).toBe(2);
-    expect(board.canTakeOut, "a file's moves aren't a game's").toBe(true);
+    expect(board.canDelete, "a file's moves aren't a game's").toBe(true);
     expect(board.changed).toBe(false);
     expect(board.sgf().name).toBe("mine.sgf");
     expect(() => AnalysisBoard.ofFile(rules, "go.sgf", "(;GM[1])")).toThrow(SgfError);

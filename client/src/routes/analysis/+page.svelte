@@ -11,12 +11,13 @@
 	// big type, in words and numbers, and the moves as a tree, the control: it runs down, and the
 	// keys follow it, named in a quiet line until they've been used once. On a phone, where there
 	// are no keys, it runs across, under back and forward; holding one goes to the start or the
-	// end. Then a note on the position, Pass, and Take out.
+	// end. Then Pass and Delete from here (the Delete key too), and a note on the position.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import SizeSlider from '#lib/SizeSlider.svelte';
 	import TreeView from '#lib/analysis/TreeView.svelte';
+	import Stone from '#lib/Stone.svelte';
 	import { AnalysisBoard } from '#lib/analysis/analysisBoard.svelte.ts';
 	import { SgfError, readResult, type GameInfo } from '#lib/analysis/sgf.ts';
 	import { moveNumber, onMainLine, type TreeNode } from '#lib/analysis/tree.ts';
@@ -172,11 +173,14 @@
 		);
 	}
 
-	/** Takes the move shown, and everything after it, out of the tree, after asking if there's more after it. */
-	function takeOut(): void {
-		if (!board?.canTakeOut) return;
-		if (board.current.children.length && !confirm('Take out this position and every position after it?')) return;
-		board.takeOut();
+	/** Deletes the move shown, and everything after it, from the tree, asking first if there's more after it. */
+	function deleteFromHere(): void {
+		if (!board?.canDelete) return;
+		const after = board.after;
+		// A setup or a note is a position rather than a move.
+		const what = board.current.action?.kind === 'move' ? 'move' : 'position';
+		if (after && !confirm(`Delete this ${what} and the ${after === 1 ? 'one' : after} after it?`)) return;
+		board.deleteFromHere();
 	}
 
 	function onkey(event: KeyboardEvent): void {
@@ -192,7 +196,10 @@
 			Home: () => board?.toStart(),
 			End: () => board?.toEnd(),
 			PageUp: () => board?.walk(-10),
-			PageDown: () => board?.walk(10)
+			PageDown: () => board?.walk(10),
+			// A Mac's delete key is Backspace.
+			Delete: deleteFromHere,
+			Backspace: deleteFromHere
 		};
 		const step = steps[event.key];
 		if (!step) return;
@@ -249,6 +256,8 @@
 	/** How many moves, and lines tried, in words. */
 	function counted(board: AnalysisBoard): string {
 		const moves = board.mainLineMoves;
+		// Nothing to count yet on an empty board.
+		if (board.untouched) return '';
 		const main = board.origin.kind === 'game' ? `${moves} in the game` : `${moves} on the main line`;
 		const lines = board.linesTried;
 		return lines ? `${main} · ${lines} ${lines === 1 ? 'line' : 'lines'} tried` : main;
@@ -297,12 +306,12 @@
 							{@const sideRating = record.ratings && (side === 'B' ? record.ratings.black : record.ratings.white)}
 							{#if i}<span class="quiet">vs</span>{/if}
 							<span class="player">
-								<span class="stone {side}" role="img" aria-label={SIDE_NAME[side]}></span>
+								<Stone {side} />
 								<strong><Name {player} link /></strong>
 								{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
 							</span>
 						{/each}
-						<span class="quiet">· Size {record.size} · {ending(record.result, { B: record.black.name, W: record.white.name })}</span>
+						<span class="quiet meta">Size {record.size} · {ending(record.result, { B: record.black.name, W: record.white.name })}</span>
 					</p>
 				{:else if origin.kind === 'file'}
 					{@const about = aboutFile(origin.info)}
@@ -363,7 +372,8 @@
 				{:else}
 					{SIDE_NAME[position.toMove]} to play.
 				{/if}
-				Black {percent(analysis.score.B)} · White {percent(analysis.score.W)} + {percent(position.komi)} komi.
+				<!-- The dot stays with the share before it when the line wraps. -->
+				Black {percent(analysis.score.B)}&nbsp;· White {percent(analysis.score.W)} + {percent(position.komi)} komi.
 			</p>
 
 			{#if origin.kind === 'empty' && board.untouched}
@@ -377,7 +387,9 @@
 					<h3 id="moves">Moves</h3>
 					<span class="quiet">{counted(board)}</span>
 				</header>
-				{#if !keysUsed}<p class="keys quiet">↑ ↓ moves · ← → lines · Home / End to the start / end</p>{/if}
+				{#if !keysUsed}
+					<p class="keys quiet">↑ ↓ moves · ← → lines · Home / End to the start / end · Delete from here</p>
+				{/if}
 				<TreeView
 					root={board.tree.root}
 					{current}
@@ -388,6 +400,11 @@
 				/>
 			</section>
 
+			<div class="actions">
+				<button onclick={() => board?.play({ kind: 'pass' })} disabled={over}>Pass</button>
+				<button onclick={deleteFromHere} disabled={!board.canDelete}>Delete from here</button>
+			</div>
+
 			<label class="note">
 				A note on this position
 				<!-- A box of its own for each position, so the one shown always holds that position's words. -->
@@ -396,13 +413,6 @@
 					></textarea>
 				{/key}
 			</label>
-
-			<div class="actions">
-				<button onclick={() => board?.play({ kind: 'pass' })} disabled={over}>Pass</button>
-				<button onclick={takeOut} disabled={!board.canTakeOut}
-					>{current.action && current.action.kind !== 'move' ? 'Take out this position' : 'Take out this move'}</button
-				>
-			</div>
 			{#if opening}<p role="status">{opening}</p>{/if}
 
 			<p class="files narrow">{@render files()}</p>
@@ -473,21 +483,10 @@
 		text-decoration: underline;
 	}
 
-	/* A side's stone, as a dot, ringed so a black one shows on a dark page. */
-	.stone {
-		flex: none;
-		width: 0.85rem;
-		height: 0.85rem;
-		border-radius: 50%;
-		box-shadow: inset 0 0 0 1.5px var(--ink-quiet);
-	}
-
-	.stone.B {
-		background: var(--black-stone);
-	}
-
-	.stone.W {
-		background: var(--white-stone);
+	/* The game's size and how it ended, after the players on a wide screen; on a phone, on a line
+	   of its own. */
+	.meta::before {
+		content: '· ' / '';
 	}
 
 	.files {
@@ -611,6 +610,14 @@
 	/* On a phone, the tree comes straight under the move, with no heading and no keys, and the words
 	   after it. */
 	@media (width < 50rem) {
+		.meta {
+			flex-basis: 100%;
+		}
+
+		.meta::before {
+			content: none;
+		}
+
 		.moves {
 			order: -1;
 			padding: var(--space-2) 0;

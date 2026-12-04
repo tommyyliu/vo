@@ -72,7 +72,7 @@ export class MoveTree {
   /** Takes `node` and everything after it out of the tree, and answers the node before it. */
   remove(node: TreeNode): TreeNode {
     const parent = node.parent;
-    if (!parent) throw new Error("the start of the board can't be taken out");
+    if (!parent) throw new Error("the start of the board can't be deleted");
     parent.children.splice(parent.children.indexOf(node), 1);
     return parent;
   }
