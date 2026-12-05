@@ -64,7 +64,7 @@ for (const width of [320, 375]) {
   const { me } = await becomeGuest(page);
   await page.reload();
   const menu = await yourMenu(page);
-  await menu.locator(".profile-link svg").first().click();
+  await menu.locator(".banner svg").first().click();
   await page.waitForURL(`${SITE}/player/${encodeURIComponent(me.name)}`);
   check(!(await isOpen(page)), "pressing your cells in the menu opens your profile, and closes the menu");
 }

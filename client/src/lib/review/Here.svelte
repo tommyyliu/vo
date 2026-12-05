@@ -1,11 +1,11 @@
 <script lang="ts">
 	// Who's in a review: their names on one line, a dot between, in the order they came, the host
 	// marked. Who leads is the status line's to say. Names past the line's end are counted, "6 more",
-	// which unfolds the line to them all, a crowd scrolling, and Fewer folds it again. To the host,
-	// and to whoever leads, a name offers Hand the lead; to the host, Remove from the review too.
-	// Anyone else's name is a link to their profile.
-	import { goto } from '$app/navigation';
+	// which unfolds the line to them all, a crowd scrolling, and Fewer folds it again. Every name
+	// opens the same menu: whose it is, their cells and name, a link to their profile; then, to the
+	// host and to whoever leads, Hand the lead, and to the host, Remove from the review.
 	import Menu, { type MenuItem } from '../Menu.svelte';
+	import PlayerBanner from '../live/PlayerBanner.svelte';
 	import type { PlayerName } from '../live/wire';
 	import type { ReviewRoom } from './reviewRoom.svelte';
 
@@ -34,14 +34,13 @@
 		if (!past) unfolded = false;
 	}
 
-	/** What this page's player can do about someone here: see their profile, at least. */
+	/** What this page's player can do about someone here, besides seeing their profile: maybe nothing. */
 	function choices(person: PlayerName): MenuItem[] {
 		const items: MenuItem[] = [];
 		const yours = person.name === room.you?.name;
 		if ((room.hosting || room.leading) && person.name !== leader) {
 			items.push({ label: 'Hand the lead', onselect: () => room.handLead(person.name) });
 		}
-		items.push({ label: 'Profile', onselect: () => goto(profile(person)) });
 		if (room.hosting && !yours) {
 			items.push({
 				label: 'Remove from the review',
@@ -54,20 +53,15 @@
 		return items;
 	}
 
-	const profile = (person: PlayerName) => `/player/${encodeURIComponent(person.name)}`;
 </script>
 
 <section class="here" aria-label="Here">
 	<ul bind:this={list} class:unfolded>
 		{#each people as person (person.name)}
-			{@const items = choices(person)}
 			<li>
-				<!-- With nothing to do but see their profile, the name is the link to it. -->
-				{#if items.length > 1}
-					<Menu label="{person.name}: what to do" text={person.name} {items} />
-				{:else}
-					<a href={profile(person)}>{person.name}</a>
-				{/if}
+				<Menu label="{person.name}: what to do" text={person.name} items={choices(person)} align="start">
+					{#snippet header()}<PlayerBanner player={person} size="2.5rem" role="menuitem" />{/snippet}
+				</Menu>
 				{#if person.name === room.host?.name}<span class="quiet">host</span>{/if}
 			</li>
 		{/each}
@@ -130,29 +124,19 @@
 		min-width: 0;
 	}
 
-	li > a,
+	/* A name, as plain as text, its menu's button though it is. */
 	li :global(.opener) {
 		min-width: 0;
 		max-width: 14rem;
+		min-height: 2rem;
+		padding: 0;
 		overflow: hidden;
+		background: none;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-weight: 600;
 	}
 
-	li :global(.opener) {
-		min-height: 2rem;
-		padding: 0;
-		background: none;
-	}
-
-	li > a {
-		line-height: 2rem;
-		color: inherit;
-		text-decoration: none;
-	}
-
-	li > a:hover,
 	li :global(.opener:hover) {
 		text-decoration: underline;
 	}

@@ -15,7 +15,7 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import Cells from './Cells.svelte';
-	import Name from './live/Name.svelte';
+	import PlayerBanner from './live/PlayerBanner.svelte';
 	import { logOut, me } from './live/me.svelte';
 	import { signInLink } from './live/signingIn';
 	import { SCHEME_CHOICES, scheme, type SchemeChoice } from './scheme.svelte';
@@ -102,11 +102,7 @@
 	<div class="panel raised" id={panelId} hidden={!open}>
 		{#if me.player}
 			<div class="who">
-				<!-- Your cells and name, one link to your profile. -->
-				<a class="profile-link" href="/player/{encodeURIComponent(me.player.name)}">
-					<Cells name={me.player.name} size="3rem" />
-					<span class="your-name"><Name player={me.player} /></span>
-				</a>
+				<PlayerBanner player={me.player} size="3rem" />
 				{#if account}<button class="small" onclick={leave}>Log out</button>{/if}
 			</div>
 		{/if}
@@ -204,27 +200,6 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
-	}
-
-	.profile-link {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		min-width: 0;
-		border-radius: var(--round);
-		color: inherit;
-		text-decoration: none;
-	}
-
-	.your-name {
-		min-width: 0;
-		overflow-wrap: anywhere;
-		font-size: 1.0625rem;
-		font-weight: 600;
-	}
-
-	.profile-link:hover .your-name {
-		text-decoration: underline;
 	}
 
 	button.small {

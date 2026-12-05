@@ -162,6 +162,26 @@ check(true, "the host takes it back");
 /** Opens what can be done about someone in the review, from their name. */
 const about = (page, name) => page.getByRole("button", { name: `${name}: what to do` }).click();
 
+// ---- A name's menu: whose it is, then what can be done ----
+await about(white, blackName);
+const banner = white.locator(".here .banner", { hasText: blackName });
+await banner.waitFor();
+check(
+  (await banner.getAttribute("href")) === `/player/${encodeURIComponent(blackName)}` && (await white.locator('.here [role="menu"]:visible button[role="menuitem"]').count()) === 0,
+  "a name opens on whose it is, a link to their profile, with nothing else to a follower",
+);
+await white.keyboard.press("Escape");
+await about(black, whiteName);
+check(
+  (await black.locator('.here [role="menu"]:visible [role="menuitem"]').allInnerTexts()).map((item) => item.trim().replaceAll("\n", " ")).join(" / ") === `${whiteName} / Hand the lead / Remove from the review`,
+  "and to the host, Hand the lead and Remove from the review after it",
+);
+await black.keyboard.press("Escape");
+await about(white, whiteName);
+await white.locator(".here .banner", { hasText: whiteName }).waitFor();
+check(true, "your own name opens on you, as anyone's does");
+await white.keyboard.press("Escape");
+
 // ---- Removed, for good ----
 const lateName = (await late.locator(".here li").allInnerTexts()).find((line) => ![blackName, whiteName].some((name) => line.startsWith(name)))?.split("\n")[0];
 black.once("dialog", (dialog) => dialog.accept());

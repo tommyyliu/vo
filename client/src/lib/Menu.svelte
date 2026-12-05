@@ -2,11 +2,12 @@
 	// A button that opens a short menu of things to do, such as a review's Rename and Delete: a ⋯,
 	// unless it's given words of its own. Choosing one closes it, as do Escape, a press outside it,
 	// and going to another page. Something that can't be undone is set apart in red. The menu is
-	// placed against the window at its button's right edge, below it, or above it when there's no
-	// room below, and kept there as anything scrolls, so a list that scrolls, as who's in a review
-	// does, can't cut it off.
+	// placed against the window at one of its button's edges, its right unless it's to line up with
+	// its left, below it, or above it when there's no room below, never past the window's sides, and
+	// kept there as anything scrolls, so a list that scrolls, as who's in a review does, can't cut it
+	// off. It can open on a header, above the things to do: whom they're about.
 	import { afterNavigate } from '$app/navigation';
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 
 	export interface MenuItem {
 		label: string;
@@ -18,24 +19,30 @@
 	let {
 		items,
 		label = 'More',
-		text = '⋯'
+		text = '⋯',
+		header,
+		align = 'end'
 	}: {
 		items: readonly MenuItem[];
 		/** What the button is called, to a screen reader. */
 		label?: string;
 		/** What the button says. */
 		text?: string;
+		/** First in the menu, above its items, set apart from them. */
+		header?: Snippet;
+		/** Which of its button's edges it lines up with: the right, `end`, or the left, `start`. */
+		align?: 'start' | 'end';
 	} = $props();
 
 	const menuId = $props.id();
 	let open = $state(false);
-	/** Where the open menu sits in the window: its top, and how far its right edge is from the window's. */
-	let place = $state({ top: 0, right: 0 });
+	/** Where the open menu sits in the window: its top and left. */
+	let place = $state({ top: 0, left: 0 });
 	let menu: HTMLElement;
 	let button: HTMLButtonElement;
 	let list: HTMLElement;
 
-	/** Between the button and the menu, in CSS pixels. */
+	/** Between the button and the menu, and the least between the menu and the window's sides, in CSS pixels. */
 	const GAP = 8;
 
 	afterNavigate(() => (open = false));
@@ -51,13 +58,14 @@
 		};
 	});
 
-	/** Puts the menu at its button's right edge: below it, or above it if it would run past the window's bottom. */
+	/** Puts the menu at its button's edge: below it, or above it if it would run past the window's bottom. */
 	function placeIt(): void {
 		const at = button.getBoundingClientRect();
-		const tall = list.offsetHeight;
+		const { offsetWidth: wide, offsetHeight: tall } = list;
 		const below = at.bottom + GAP;
 		const top = below + tall > innerHeight && at.top - GAP - tall >= 0 ? at.top - GAP - tall : below;
-		place = { top, right: innerWidth - at.right };
+		const left = align === 'start' ? at.left : at.right - wide;
+		place = { top, left: Math.max(GAP, Math.min(left, innerWidth - GAP - wide)) };
 	}
 
 	async function toggle(): Promise<void> {
@@ -98,7 +106,8 @@
 		aria-controls={menuId}
 		onclick={toggle}>{text}</button
 	>
-	<div bind:this={list} class="items raised" id={menuId} role="menu" hidden={!open} style:top="{place.top}px" style:right="{place.right}px">
+	<div bind:this={list} class="items raised" id={menuId} role="menu" hidden={!open} style:top="{place.top}px" style:left="{place.left}px">
+		{#if header}<div class="header" class:alone={items.length === 0}>{@render header()}</div>{/if}
 		{#each items as item (item.label)}
 			<button class="plain" class:danger={item.danger} role="menuitem" onclick={() => choose(item)}>{item.label}</button>
 		{/each}
@@ -136,5 +145,16 @@
 
 	.danger {
 		color: var(--alert);
+	}
+
+	.header {
+		padding: var(--space-2);
+		margin-bottom: var(--space-1);
+		border-bottom: 1px solid var(--line);
+	}
+
+	.header.alone {
+		margin-bottom: 0;
+		border-bottom: none;
 	}
 </style>
