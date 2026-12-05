@@ -2,7 +2,6 @@
 
 /**
  * A node in a review's tree, as the child taken at each step from the start: 0 for the line it
- * goes on with, 1 for the first variation, and so on. The game's move 3 is [0, 0, 0]. A
- * follower's own tries, on their board alone, aren't counted among a node's children.
+ * goes on with, 1 for the first variation, and so on. The game's move 3 is [0, 0, 0].
  */
 export type NodePath = Array<number>;

@@ -1,12 +1,21 @@
 <script lang="ts">
-	// Who leads a review, and what this page's player can do about it. "You lead" to whoever does.
-	// To anyone else, "maple leads", with Ask to show something, which asks to be handed the lead;
-	// Take the lead for the host; and New review from here, which takes the review as it stands into
-	// one of their own. With nobody leading, as when the host has gone, the room says so, and New
-	// review from here carries on. Whoever leads, and the host, see each asking, with Hand the lead.
+	// Who leads a review, and what this page's player can do about it, on one line that's there
+	// whoever leads, so nothing moves when the lead does. To whoever leads, "You lead", with the
+	// board's own Pass, Delete from here and Note beside it. To anyone else, "maple leads", with Ask
+	// to show something, which asks to be handed the lead, and Take the lead for the host. With nobody
+	// leading, as when the host has gone, the room says so. Whoever leads, and the host, see each
+	// asking under it, with Hand the lead.
+	import type { Snippet } from 'svelte';
 	import type { ReviewRoom } from './reviewRoom.svelte';
 
-	let { room }: { room: ReviewRoom } = $props();
+	let {
+		room,
+		actions
+	}: {
+		room: ReviewRoom;
+		/** The board's own Pass, Delete from here and Note, while this page leads. */
+		actions: Snippet | null;
+	} = $props();
 
 	const leader = $derived(room.here.leader);
 </script>
@@ -18,6 +27,7 @@
 		<div class="line">
 			{#if room.leading}
 				<p><strong>You lead</strong></p>
+				{@render actions?.()}
 			{:else if leader}
 				<p class="quiet">{leader} leads</p>
 				{#if room.you}
@@ -31,7 +41,6 @@
 			{:else}
 				<p class="quiet">{room.host?.name} has left.</p>
 			{/if}
-			{#if room.you && !room.leading}<button class="plain" onclick={() => room.newReviewFromHere()}>New review from here</button>{/if}
 		</div>
 		{#each room.asking as name (name)}
 			<div class="line asking">
@@ -47,14 +56,14 @@
 	.status {
 		display: grid;
 		gap: var(--space-2);
-		min-height: 2.75rem;
 	}
 
 	.line {
+		min-height: 2.25rem;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-2) var(--space-3);
+		gap: var(--space-2);
 	}
 
 	p {
@@ -64,6 +73,13 @@
 	.quiet {
 		color: var(--ink-quiet);
 		font-weight: 600;
+	}
+
+	/* Small enough to share a phone's line with who leads. */
+	.line button {
+		min-height: 2.25rem;
+		padding-inline: 0.9rem;
+		font-size: 0.875rem;
 	}
 
 	.asking p {

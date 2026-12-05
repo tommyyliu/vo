@@ -1,8 +1,9 @@
 //! Reviews being gone over. Every review someone has open has a room in memory: the review, its
 //! game's record, its chat, and every tab connected to it (`Company`). A room handles one message at
-//! a time, and saves what's changed before anyone hears of it. It's made from the database the
-//! first time a tab opens it, and goes once nothing holds it, so it holds nothing the database
-//! doesn't, but who's here and who leads.
+//! a time, and saves what's changed before anyone hears of it, but for where the leader steps:
+//! that's only read when the room's made again, so it's saved once, as the last tab leaves. A room
+//! is made from the database the first time a tab opens it, and goes once nothing holds it, so it
+//! holds nothing the database doesn't, but who's here and who leads.
 //!
 //! The tree is whoever leads's: their page sends all of it after each change, and where they are in
 //! it after each step, and the room keeps it and passes it on to everyone else, whose pages follow.
@@ -35,6 +36,10 @@ use crate::watch::WatchedReview;
 use crate::wire::{
     FromReview, NodePath, Refusal, Remark, Remarked, ReviewRefusal, Reviewing, ToReview,
 };
+
+/// The most a tab may send in one message: a tree, whose quotes and line breaks JSON escapes, so
+/// it may take up to twice its size, and what's sent with it.
+const LARGEST_MESSAGE: usize = 2 * LARGEST_TREE + sockets::SMALL_MESSAGES;
 
 /// How long someone who leads may be gone before the lead goes back to the host.
 const GRACE: Duration = Duration::from_secs(5);
@@ -70,7 +75,9 @@ impl ReviewRooms {
         };
         let chat = remarks::load(db, review.id, &game).await?;
         let removed = super::removed(db, review.id).await?;
-        Ok(Some(self.hold_new(Room::new(review, record, chat, removed))))
+        Ok(Some(
+            self.hold_new(Room::new(review, record, chat, removed)),
+        ))
     }
 
     /// Holds the room for a review, if it has one.
@@ -85,11 +92,13 @@ impl ReviewRooms {
     /// one while this one was loading, and theirs wins.
     fn hold_new(&self, room: Room) -> Arc<Mutex<Room>> {
         let mut rooms = self.0.lock().expect("no panic while holding it");
-        let held = rooms.entry(room.review.key.clone()).or_insert_with(|| Held {
-            game: room.review.game,
-            room: Arc::new(Mutex::new(room)),
-            holders: 0,
-        });
+        let held = rooms
+            .entry(room.review.key.clone())
+            .or_insert_with(|| Held {
+                game: room.review.game,
+                room: Arc::new(Mutex::new(room)),
+                holders: 0,
+            });
         held.holders += 1;
         held.room.clone()
     }
@@ -198,7 +207,7 @@ pub async fn socket(
         Ok(player) => player,
         Err(error) => return internal(error).into_response(),
     };
-    ws.on_upgrade(move |socket| serve(app, key, player, socket))
+    sockets::limited(ws, LARGEST_MESSAGE).on_upgrade(move |socket| serve(app, key, player, socket))
 }
 
 async fn serve(app: App, key: String, player: Option<Player>, mut socket: WebSocket) {
@@ -225,7 +234,7 @@ async fn serve(app: App, key: String, player: Option<Player>, mut socket: WebSoc
                 .await;
         }
     }
-    let leader_left = room.lock().await.leave(me.id);
+    let leader_left = room.lock().await.leave(&app.db, me.id).await;
     if let Some(leader) = leader_left {
         let wait = tokio::time::sleep(GRACE);
         app.reviews
@@ -246,6 +255,8 @@ pub struct Room {
     removed: HashSet<i64>,
     /// Whether the host has deleted it: nobody joins it again.
     deleted: bool,
+    /// Whether the leader has stepped since where they are was last saved.
+    stepped: bool,
 }
 
 /// What came of something a tab asked for: done, or why not.
@@ -260,6 +271,7 @@ impl Room {
             chat,
             removed,
             deleted: false,
+            stepped: false,
         }
     }
 
@@ -281,7 +293,7 @@ impl Room {
             // A tab that isn't here, as one removed or turned away isn't, does nothing.
             _ if !self.company.has_tab(me.id) => Ok(()),
             FromReview::Change { tree, at } => self.change(db, me, id, tree, at).await,
-            FromReview::Show { at } => self.show(db, me, id, at).await,
+            FromReview::Show { at } => self.show(me, id, at),
             FromReview::Say { text, at, moves } => self.say(db, id, &text, at, moves).await,
             FromReview::HandLead { to } => self.company.hand(id, &to).map(|()| self.tell_here()),
             FromReview::TakeLead => self.company.take(id).map(|()| self.tell_here()),
@@ -344,10 +356,30 @@ impl Room {
     }
 
     /// The tab `id` has gone. Whoever leads, if it was their last tab: they keep the lead for now.
-    fn leave(&mut self, id: u64) -> Option<i64> {
-        let left = self.company.leave(id)?;
+    /// The last tab gone, where the leader was is saved, for the review to open there next time:
+    /// the room's still held, so nobody can open it from the database meanwhile.
+    async fn leave(&mut self, db: &PgPool, id: u64) -> Option<i64> {
+        let left = self.company.leave(id);
+        if self.company.is_empty() {
+            self.save_where(db).await;
+        }
+        let left = left?;
         self.tell_here();
         self.company.leads(Some(left)).then_some(left)
+    }
+
+    /// Saves where the leader is, if they've stepped since it was. If that fails, the review only
+    /// opens where it last changed.
+    async fn save_where(&mut self, db: &PgPool) {
+        if !self.stepped || self.deleted {
+            return;
+        }
+        match super::save_at(db, self.review.id, &self.review.at).await {
+            Ok(()) => self.stepped = false,
+            Err(error) => {
+                tracing::warn!(review = self.review.key, %error, "couldn't save where a review is")
+            }
+        }
     }
 
     /// `player`, who led, left `GRACE` ago: if they're still gone, the lead goes back.
@@ -382,21 +414,19 @@ impl Room {
         self.company.send(&sockets::to_json(&changed), Some(me.id));
         self.review.tree = Some(tree);
         self.review.at = at;
+        self.stepped = false;
         Ok(())
     }
 
-    /// Passes on where the leader went, and keeps it: if that isn't saved, nothing's lost but
-    /// where a review opens next time.
-    async fn show(&mut self, db: &PgPool, me: &Connection, player: Option<i64>, at: NodePath) -> Done {
+    /// Passes on where the leader went, and keeps it here, to be saved as the room empties.
+    fn show(&mut self, me: &Connection, player: Option<i64>, at: NodePath) -> Done {
         if !self.company.leads(player) {
             return Err(ReviewRefusal::NotLeading);
         }
         let shown = sockets::to_json(&ToReview::Shown { at: at.clone() });
         self.company.send(&shown, Some(me.id));
-        if let Err(error) = super::save_at(db, self.review.id, &at).await {
-            tracing::warn!(review = self.review.key, %error, "couldn't save where a review is");
-        }
         self.review.at = at;
+        self.stepped = true;
         Ok(())
     }
 
@@ -495,7 +525,8 @@ impl Room {
             .await
             .map_err(|error| not_saved(&self.review, "deleting it", &error))?;
         self.deleted = true;
-        self.company.send(&sockets::to_json(&ToReview::Deleted), None);
+        self.company
+            .send(&sockets::to_json(&ToReview::Deleted), None);
         Ok(())
     }
 
@@ -509,7 +540,8 @@ impl Room {
         let asked = ToReview::Asked {
             name: player.shown().name,
         };
-        self.company.send_to_leader_and_host(&sockets::to_json(&asked), me.id);
+        self.company
+            .send_to_leader_and_host(&sockets::to_json(&asked), me.id);
         Ok(())
     }
 

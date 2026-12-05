@@ -7,8 +7,14 @@
 	// Delete key too), and a note on the position. What the analysis is and does is AnalysisBoard's
 	// (./analysisBoard.svelte.ts); a page that shows one adds its bar, and anything else it has.
 	//
-	// In a review, a board that follows someone else's is only to look at: the board, the tree and
-	// the keys take no presses, and there's no Pass, Delete or note to write, only the note to read.
+	// A review is a room: its page gives the panel who's here and the chat, its talk, and the panel is
+	// as tall as the board, the talk taking what's left of it. So there's less else: the move is named only to
+	// a screen reader, as the tree rings it and the board marks it, the shares are left to their bar,
+	// the tree runs across, a line or two high, with the keys following it that way too, Pass, Delete
+	// from here and Note go on the page's line of who leads, so the panel keeps its shape whoever
+	// does, and the note is written only once Note is pressed. A board
+	// that follows someone else's is only to look at: the board, the tree and the keys take no
+	// presses, and there's no Pass, Delete or note to write, only the note to read.
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -22,6 +28,7 @@
 	import type { AnalysisBoard } from './analysisBoard.svelte';
 	import StepButtons from './StepButtons.svelte';
 	import TreeView from './TreeView.svelte';
+	import type { TreeNode } from './tree.svelte';
 	import { counted, deleteQuestion, done, title } from './words';
 
 	let {
@@ -30,16 +37,25 @@
 		bar,
 		status,
 		after,
+		lead,
+		talk,
 		notice = null
 	}: {
 		board: AnalysisBoard;
 		aiming: Aiming;
 		/** What's being gone over, across the top. */
 		bar: Snippet;
-		/** Under the move's words: what else there is to say of it, such as who this board follows. */
+		/** Under the move's words: what else there is to say of it, such as the board's size, to change. */
 		status?: Snippet;
-		/** Last of all: who's here and the chat, or what came of opening a file. */
+		/**
+		 * Under the moves, in a review: who leads, given the board's own Pass, Delete from here and Note
+		 * to put on the same line, or null while it follows.
+		 */
+		lead?: Snippet<[Snippet | null]>;
+		/** Last of all: what came of opening a file. */
 		after?: Snippet;
+		/** Who's here and the chat, in a review, given what's left of the screen. */
+		talk?: Snippet;
 		/** Something to tell the player over the board, from the page. */
 		notice?: { text: string } | null;
 	} = $props();
@@ -52,6 +68,12 @@
 	const narrow = new MediaQuery('(width < 50rem)');
 	/** Whether the keys have been used here, once: until then a line names them. */
 	let keysUsed = $state(true);
+	/** A review's room, with talk: see above. */
+	const room = $derived(talk !== undefined);
+	/** Whether the tree runs across, so its moves go left and right, and its lines up and down. */
+	const across = $derived(narrow.current || room);
+	/** In a room, the position whose note is being written, from Note pressed there. */
+	let noting = $state.raw<TreeNode | null>(null);
 
 	const current = $derived(board.current);
 	const model = $derived(boardModel(board.boardAt(current)));
@@ -62,6 +84,8 @@
 	const still = $derived(over || board.following);
 	const aimed = $derived(aiming.drawnOn(model) ?? null);
 	const aim = $derived(aimed?.drawing ?? null);
+	/** Whether the note box shows: always, but in a room only once Note is pressed, or with a note to show. */
+	const noted = $derived(!room || noting === current || current.comment.trim() !== '');
 	/** The latest thing to tell the player over the board: the page's, or why a press on it played nothing. */
 	let told = $state.raw<{ text: string } | null>(null);
 	$effect(() => {
@@ -99,12 +123,15 @@
 	function onkey(event: KeyboardEvent): void {
 		// Keys typed into the comment, or the chat, are words, not moves.
 		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || board.following) return;
-		// They follow the tree as it runs down: up and down its moves, across its lines.
+		// They follow the tree as it runs: along its moves, and from line to line.
+		const [back, on, before, after] = across
+			? ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
+			: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 		const steps: Record<string, () => void> = {
-			ArrowUp: () => board.back(),
-			ArrowDown: () => board.on(),
-			ArrowLeft: () => board.beside(-1),
-			ArrowRight: () => board.beside(1),
+			[back]: () => board.back(),
+			[on]: () => board.on(),
+			[before]: () => board.beside(-1),
+			[after]: () => board.beside(1),
 			Home: () => board.toStart(),
 			End: () => board.toEnd(),
 			PageUp: () => board.walk(-10),
@@ -124,7 +151,7 @@
 	}
 </script>
 
-<div class="analysis">
+<div class="analysis" class:room>
 	<div class="context">{@render bar()}</div>
 
 	<div class="play">
@@ -149,19 +176,23 @@
 	</div>
 
 	<div class="panel">
-		<div class="heading">
-			{#if !board.following}
-				<div class="steps">
-					<StepButtons
-						onstep={(forward) => (forward ? board.on() : board.back())}
-						onheld={(forward) => (forward ? board.toEnd() : board.toStart())}
-					/>
-				</div>
-			{/if}
-			<h2>{title(current)}</h2>
-		</div>
+		{#if room}<h2 class="visually-hidden">{title(current)}</h2>{/if}
+		<!-- A room's heading only a screen reader's, a board that follows has nothing here. -->
+		{#if !room || !board.following}
+			<div class="heading">
+				{#if !board.following}
+					<div class="steps">
+						<StepButtons
+							onstep={(forward) => (forward ? board.on() : board.back())}
+							onheld={(forward) => (forward ? board.toEnd() : board.toStart())}
+						/>
+					</div>
+				{/if}
+				{#if !room}<h2>{title(current)}</h2>{/if}
+			</div>
+		{/if}
 
-		<p class="words">
+		{#if !room}<p class="words">
 			{done(current)}
 			{#if over}
 				{ending({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }, SIDE_NAME)}.
@@ -170,39 +201,52 @@
 			{/if}
 			<!-- The dot stays with the share before it when the line wraps. -->
 			Black {percent(analysis.score.B)}&nbsp;· White {percent(analysis.score.W)} + {percent(position.komi)} komi.
-		</p>
+		</p>{/if}
 
 		{@render status?.()}
 
-		<section class="moves boxed" class:following={board.following} aria-labelledby="moves">
-			<header>
-				<h3 id="moves">Moves</h3>
-				<span class="quiet">{counted(board)}</span>
-			</header>
-			{#if !keysUsed && !board.following}
-				<p class="keys quiet">↑ ↓ moves · ← → lines · Home / End to the start / end · Delete from here</p>
+		<section class="moves" class:boxed={!room} class:following={board.following} aria-label="Moves">
+			{#if !room}
+				<header>
+					<h3>Moves</h3>
+					<span class="quiet">{counted(board)}</span>
+				</header>
+				{#if !keysUsed && !board.following}
+					<p class="keys quiet">↑ ↓ moves · ← → lines · Home / End to the start / end · Delete from here</p>
+				{/if}
 			{/if}
-			<TreeView
-				root={board.tree.root}
-				{current}
-				across={narrow.current}
-				onselect={(node) => board.show(node)}
-			/>
+			<TreeView root={board.tree.root} {current} {across} onselect={(node) => board.show(node)} />
 		</section>
 
-		{#if !board.following}
-			<div class="actions">
-				<button onclick={() => board.play({ kind: 'pass' })} disabled={over}>Pass</button>
-				<button onclick={deleteFromHere} disabled={!board.canDelete}>Delete from here</button>
-			</div>
+		{#snippet actions()}
+			<button class:small={room} onclick={() => board.play({ kind: 'pass' })} disabled={over}>Pass</button>
+			<!-- Only the start, and the game's own moves, can't be deleted: the game's say why. -->
+			<button
+				class:small={room}
+				onclick={deleteFromHere}
+				disabled={!board.canDelete}
+				title={!board.canDelete && current.action ? 'Part of the game' : undefined}>Delete from here</button
+			>
+			{#if room && !noted}<button class="small" onclick={() => (noting = current)}>Note</button>{/if}
+		{/snippet}
+
+		{#if lead}
+			{@render lead(board.following ? null : actions)}
+		{:else if !board.following}
+			<div class="actions">{@render actions()}</div>
 		{/if}
 
-		{#if !board.following}
+		{#if !board.following && noted}
 			<label class="note">
-				A note on this position
+				<span class:quiet={room}>A note on this position</span>
 				<!-- A box of its own for each position, so the one shown always holds that position's words. -->
 				{#key current}
-					<textarea value={current.comment} oninput={(event) => board.comment(event.currentTarget.value)} rows="3"
+					<!-- svelte-ignore a11y_autofocus: pressed for, the box is what's wanted next. -->
+					<textarea
+						value={current.comment}
+						oninput={(event) => board.comment(event.currentTarget.value)}
+						rows={room ? 2 : 3}
+						autofocus={noting === current}
 					></textarea>
 				{/key}
 			</label>
@@ -214,6 +258,7 @@
 		{/if}
 
 		{#if after}{@render after()}{/if}
+		{#if talk}<div class="talk">{@render talk()}</div>{/if}
 	</div>
 </div>
 
@@ -269,6 +314,29 @@
 
 	.words {
 		color: var(--ink-quiet);
+	}
+
+	/* On the line of who leads, quiet beside it. */
+	.small {
+		min-height: 2rem;
+		padding-inline: var(--space-2);
+		background: none;
+		font-size: 0.875rem;
+	}
+
+	.room .note {
+		font-size: 0.875rem;
+	}
+
+	/* A line or two of lines tried, then it scrolls. */
+	.room .moves :global(.tree) {
+		max-height: 7rem;
+	}
+
+	.talk {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
 	}
 
 	.moves header {
@@ -377,6 +445,27 @@
 
 		.steps {
 			display: none;
+		}
+
+		/* A room's panel is as tall as the board beside it, which fits the screen, whatever it holds:
+		   sized as if empty, it's stretched to the board's row, and the talk takes what's left, so the
+		   chat's box is level with the board's foot. With little left, the panel scrolls instead. The
+		   room round its edges keeps a focus ring from being cut off where it scrolls. */
+		.room .panel {
+			contain: size;
+			margin: calc(-1 * var(--space-1));
+			padding: var(--space-1);
+			overflow-y: auto;
+		}
+
+		.room .talk {
+			flex: 1 1 0;
+			min-height: 14rem;
+		}
+
+		/* With back and forward gone for the keys, a room's heading holds nothing, and takes no room. */
+		.room .heading {
+			position: absolute;
 		}
 	}
 </style>

@@ -1,21 +1,38 @@
 <script lang="ts">
-	// Who's in a review: their names, in the order they came, the host and whoever leads marked,
-	// filling the card's width so a crowd fits before it scrolls. To the host, and to whoever leads, a
-	// name offers Hand the lead; to the host, Remove from the review too. Anyone else's name is a
-	// link to their profile. On a phone it folds to a line, how many and who leads, which opens it.
+	// Who's in a review: their names on one line, a dot between, in the order they came, the host
+	// marked. Who leads is the status line's to say. Names past the line's end are counted, "6 more",
+	// which unfolds the line to them all, a crowd scrolling, and Fewer folds it again. To the host,
+	// and to whoever leads, a name offers Hand the lead; to the host, Remove from the review too.
+	// Anyone else's name is a link to their profile.
 	import { goto } from '$app/navigation';
-	import { MediaQuery } from 'svelte/reactivity';
 	import Menu, { type MenuItem } from '../Menu.svelte';
 	import type { PlayerName } from '../live/wire';
 	import type { ReviewRoom } from './reviewRoom.svelte';
 
 	let { room }: { room: ReviewRoom } = $props();
 
-	const narrow = new MediaQuery('(width < 50rem)');
-	let unfolded = $state(false);
-
 	const people = $derived(room.here.people);
 	const leader = $derived(room.here.leader);
+
+	let list: HTMLUListElement;
+	/** How many names don't fit on the first line, folded away or not. */
+	let past = $state(0);
+	let unfolded = $state(false);
+
+	// Counted again whenever the names or the line's width change.
+	$effect(() => {
+		void people;
+		const counting = new ResizeObserver(count);
+		counting.observe(list);
+		return () => counting.disconnect();
+	});
+
+	function count(): void {
+		const names = [...list.children] as HTMLElement[];
+		const first = names[0]?.offsetTop ?? 0;
+		past = names.filter((name) => name.offsetTop > first).length;
+		if (!past) unfolded = false;
+	}
 
 	/** What this page's player can do about someone here: see their profile, at least. */
 	function choices(person: PlayerName): MenuItem[] {
@@ -40,77 +57,83 @@
 	const profile = (person: PlayerName) => `/player/${encodeURIComponent(person.name)}`;
 </script>
 
-<section class="boxed here" aria-labelledby="here">
-	<header>
-		<h3 id="here">Here</h3>
-		<span class="quiet">{people.length}{#if narrow.current && leader}&nbsp;· {leader} leads{/if}</span>
-		{#if narrow.current}
-			<button class="plain fold" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>{unfolded ? 'Fewer' : 'All'}</button>
-		{/if}
-	</header>
-	{#if !narrow.current || unfolded}
-		<ul>
-			{#each people as person (person.name)}
-				{@const items = choices(person)}
-				<li>
-					<!-- With nothing to do but see their profile, the name is the link to it. -->
-					{#if items.length > 1}
-						<Menu label="{person.name}: what to do" text={person.name} {items} />
-					{:else}
-						<a href={profile(person)}>{person.name}</a>
-					{/if}
-					{#if person.name === room.host?.name}<span class="quiet">host</span>{/if}
-					{#if person.name === leader}<span class="leads">leads</span>{/if}
-				</li>
-			{/each}
-		</ul>
+<section class="here" aria-label="Here">
+	<ul bind:this={list} class:unfolded>
+		{#each people as person (person.name)}
+			{@const items = choices(person)}
+			<li>
+				<!-- With nothing to do but see their profile, the name is the link to it. -->
+				{#if items.length > 1}
+					<Menu label="{person.name}: what to do" text={person.name} {items} />
+				{:else}
+					<a href={profile(person)}>{person.name}</a>
+				{/if}
+				{#if person.name === room.host?.name}<span class="quiet">host</span>{/if}
+			</li>
+		{/each}
+	</ul>
+	{#if past}
+		<button class="plain more" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>{unfolded ? 'Fewer' : `${past} more`}</button>
 	{/if}
 </section>
 
 <style>
-	header {
-		display: flex;
-		align-items: baseline;
-		gap: var(--space-2);
-	}
-
-	h3 {
-		margin: 0;
-		font: 700 1.25rem/1.2 var(--display);
-	}
-
 	.quiet {
 		color: var(--ink-quiet);
 		font-size: 0.875rem;
 	}
 
-	.fold {
-		margin-left: auto;
-		min-height: 2rem;
-		font-size: 0.875rem;
+	.here {
+		display: flex;
+		align-items: flex-start;
+		gap: var(--space-2);
 	}
 
+	/* One line, folded; unfolded, as many as a crowd needs, up to a few before it scrolls. */
 	ul {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-		gap: var(--space-1) var(--space-2);
-		max-height: 12rem;
-		margin: var(--space-2) 0 0;
+		display: flex;
+		flex: 1;
+		flex-wrap: wrap;
+		gap: 0 var(--space-2);
+		min-width: 0;
+		max-height: 2rem;
+		margin: 0;
 		padding: 0;
-		overflow-y: auto;
+		overflow: hidden;
 		list-style: none;
+	}
+
+	ul.unfolded {
+		max-height: 8rem;
+		overflow-y: auto;
+	}
+
+	/* As far from the name before it as from the next. */
+	li:not(:last-child)::after {
+		content: '·';
+		margin-left: var(--space-1);
+		color: var(--ink-quiet);
+	}
+
+	.more {
+		flex: none;
+		min-height: 2rem;
+		padding-inline: var(--space-2);
+		color: var(--ink-quiet);
+		font-size: 0.875rem;
 	}
 
 	li {
 		display: flex;
-		align-items: center;
-		gap: var(--space-2);
+		align-items: baseline;
+		gap: var(--space-1);
 		min-width: 0;
 	}
 
 	li > a,
 	li :global(.opener) {
 		min-width: 0;
+		max-width: 14rem;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -119,26 +142,18 @@
 
 	li :global(.opener) {
 		min-height: 2rem;
-		padding-inline: var(--space-2);
+		padding: 0;
 		background: none;
 	}
 
 	li > a {
-		padding-inline: var(--space-2);
+		line-height: 2rem;
 		color: inherit;
 		text-decoration: none;
 	}
 
-	li > a:hover {
+	li > a:hover,
+	li :global(.opener:hover) {
 		text-decoration: underline;
-	}
-
-	.leads {
-		padding: 0 0.5rem;
-		border-radius: var(--round);
-		background: var(--primary);
-		color: var(--on-primary);
-		font-size: 0.75rem;
-		font-weight: 600;
 	}
 </style>

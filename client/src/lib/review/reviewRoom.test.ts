@@ -74,6 +74,7 @@ describe("ReviewRoom", () => {
     const { room, board, sent } = pageOf(MAPLE);
     expect(sent[0]).toEqual({ type: "join", rules: "stand-in" });
     expect(room.leading && room.hosting).toBe(true);
+    expect(room.notice).toBe(null);
     expect(moveNumber(board.current)).toBe(4);
   });
 
@@ -111,8 +112,10 @@ describe("ReviewRoom", () => {
     maple.room.handLead("Combos");
     expect(maple.last("handLead")).toEqual({ type: "handLead", to: "Combos" });
     expect(maple.room.asking).toEqual([]);
+    expect(combos.room.notice).toBe(null);
     combos.hear({ type: "here", here: here("Combos") });
     expect(combos.room.leading && !combos.room.asked).toBe(true);
+    expect(combos.room.notice).toEqual({ text: "You lead" });
     combos.board.play(at(0.7));
     expect(combos.last("change").at).toEqual([0, 0, 0, 0, 0]);
   });

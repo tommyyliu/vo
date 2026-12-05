@@ -30,8 +30,9 @@ use crate::games::Game;
 use crate::random;
 use crate::wire::{NodePath, ReviewRefusal};
 
-/// The most a tree may hold, in bytes: far more than any game gone over needs.
-pub const LARGEST_TREE: usize = 1 << 20;
+/// The most a tree may hold, in bytes: 256 KiB, some 6,000 moves, ten times what even a long game
+/// gone over closely comes to. Whoever leads sends all of it to everyone after each change.
+pub const LARGEST_TREE: usize = 1 << 18;
 /// The longest a title may be, in characters.
 const LONGEST_TITLE: usize = 80;
 
@@ -39,7 +40,7 @@ const LONGEST_TITLE: usize = 80;
 #[derive(Clone)]
 pub struct Review {
     pub id: i64,
-    /// Its address: /analysis?review=<key>.
+    /// Its address: /review/<key>.
     pub key: String,
     pub game: i64,
     pub host: Player,
@@ -209,7 +210,7 @@ pub async fn save_tree(db: &PgPool, review: i64, tree: &str, at: &NodePath) -> s
     Ok(())
 }
 
-/// Keeps where a review's leader is.
+/// Keeps where a review's leader last was, as its room empties.
 pub async fn save_at(db: &PgPool, review: i64, at: &NodePath) -> sqlx::Result<()> {
     sqlx::query("update review set at = $2 where id = $1")
         .bind(review)
@@ -247,29 +248,28 @@ pub async fn delete(db: &PgPool, review: i64) -> sqlx::Result<()> {
 
 /// Who's been removed from a review.
 pub async fn removed(db: &PgPool, review: i64) -> sqlx::Result<HashSet<i64>> {
-    let players: Vec<i64> = sqlx::query_scalar("select player from review_removed where review = $1")
-        .bind(review)
-        .fetch_all(db)
-        .await?;
+    let players: Vec<i64> =
+        sqlx::query_scalar("select player from review_removed where review = $1")
+            .bind(review)
+            .fetch_all(db)
+            .await?;
     Ok(players.into_iter().collect())
 }
 
 /// Removes `player` from a review, for good.
 pub async fn remove(db: &PgPool, review: i64, player: i64) -> sqlx::Result<()> {
-    sqlx::query("insert into review_removed (review, player) values ($1, $2) on conflict do nothing")
-        .bind(review)
-        .bind(player)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "insert into review_removed (review, player) values ($1, $2) on conflict do nothing",
+    )
+    .bind(review)
+    .bind(player)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
 /// The reviews `host` started, the latest changed first: their private ones too when `private`.
-pub async fn hosted_by(
-    db: &PgPool,
-    host: i64,
-    private: bool,
-) -> sqlx::Result<Vec<ReviewSummary>> {
+pub async fn hosted_by(db: &PgPool, host: i64, private: bool) -> sqlx::Result<Vec<ReviewSummary>> {
     let rows: Vec<(String, String, i64, i32, bool, i64)> = sqlx::query_as(
         "select review.key, review.title, review.game, game.size, review.public,
                 (extract(epoch from review.changed) * 1000)::bigint
@@ -284,14 +284,16 @@ pub async fn hosted_by(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(review, title, game, size, public, changed)| ReviewSummary {
-            review,
-            title,
-            game,
-            size,
-            public,
-            changed,
-        })
+        .map(
+            |(review, title, game, size, public, changed)| ReviewSummary {
+                review,
+                title,
+                game,
+                size,
+                public,
+                changed,
+            },
+        )
         .collect())
 }
 
@@ -302,7 +304,10 @@ mod tests {
 
     #[test]
     fn a_title_says_something_and_not_too_much() {
-        assert_eq!(checked_title("  Corner fight at 19 "), Ok("Corner fight at 19"));
+        assert_eq!(
+            checked_title("  Corner fight at 19 "),
+            Ok("Corner fight at 19")
+        );
         assert_eq!(checked_title("  "), Err(ReviewRefusal::BadTitle));
         let longest = "é".repeat(LONGEST_TITLE);
         assert_eq!(checked_title(&longest), Ok(longest.as_str()));

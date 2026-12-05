@@ -49,7 +49,11 @@ impl Company {
     /// here, or the lead changes: the others are to be told.
     pub fn join(&mut self, connection: &Connection, person: Option<Person>) -> bool {
         let id = person.as_ref().map(|person| person.id);
-        if !self.tabs.iter().any(|tab| tab.connection.id == connection.id) {
+        if !self
+            .tabs
+            .iter()
+            .any(|tab| tab.connection.id == connection.id)
+        {
             self.tabs.push(Tab {
                 connection: connection.clone(),
                 person: id,
@@ -154,7 +158,11 @@ impl Company {
     /// Who's here and who leads, as tabs are told.
     pub fn here(&self) -> Here {
         Here {
-            people: self.people.iter().map(|person| person.shown.clone()).collect(),
+            people: self
+                .people
+                .iter()
+                .map(|person| person.shown.clone())
+                .collect(),
             leader: self.leader.as_ref().map(|leader| leader.shown.name.clone()),
         }
     }
@@ -162,6 +170,11 @@ impl Company {
     /// How many people are here.
     pub fn count(&self) -> usize {
         self.people.len()
+    }
+
+    /// Whether no tab is here, for anyone or nobody.
+    pub fn is_empty(&self) -> bool {
+        self.tabs.is_empty()
     }
 
     /// Sends a message, already written as JSON, to every tab here but `except`, if it's given.
@@ -178,7 +191,9 @@ impl Company {
     pub fn send_to_leader_and_host(&self, json: &str, except: u64) {
         let leader = self.leader.as_ref().map(|leader| leader.id);
         for tab in &self.tabs {
-            let theirs = tab.person.is_some_and(|person| person == self.host || Some(person) == leader);
+            let theirs = tab
+                .person
+                .is_some_and(|person| person == self.host || Some(person) == leader);
             if theirs && tab.connection.id != except {
                 tab.connection.send_json(json.to_owned());
             }
@@ -244,8 +259,11 @@ mod tests {
     #[test]
     fn asking_to_show_reaches_whoever_leads_and_the_host_alone() {
         let mut company = Company::new(MAPLE);
-        let [(maple, mut to_maple), (combos, mut to_combos), (kite, mut to_kite)] =
-            [(); 3].map(|()| test_connection());
+        let [
+            (maple, mut to_maple),
+            (combos, mut to_combos),
+            (kite, mut to_kite),
+        ] = [(); 3].map(|()| test_connection());
         company.join(&maple, Some(person(MAPLE)));
         company.join(&combos, Some(person(COMBOS)));
         company.join(&kite, Some(person(KITE)));
@@ -263,7 +281,10 @@ mod tests {
         assert_eq!(leader(&company), None, "nobody leads before the host comes");
         assert!(company.join(&tab(), Some(person(MAPLE))));
         assert_eq!(leader(&company).as_deref(), Some("maple"));
-        assert!(!company.join(&tab(), Some(person(MAPLE))), "a second tab brings nobody new");
+        assert!(
+            !company.join(&tab(), Some(person(MAPLE))),
+            "a second tab brings nobody new"
+        );
         assert!(!company.join(&tab(), None), "nor does a tab for nobody");
         let names: Vec<_> = company.here().people.into_iter().map(|p| p.name).collect();
         assert_eq!(names, ["Combos", "maple"]);
@@ -272,13 +293,27 @@ mod tests {
     #[test]
     fn the_host_or_whoever_leads_hands_the_lead_to_someone_here() {
         let mut company = room();
-        assert_eq!(company.hand(Some(KITE), "Combos"), Err(ReviewRefusal::NotLeading));
-        assert_eq!(company.hand(Some(MAPLE), "nobody"), Err(ReviewRefusal::NotHere));
+        assert_eq!(
+            company.hand(Some(KITE), "Combos"),
+            Err(ReviewRefusal::NotLeading)
+        );
+        assert_eq!(
+            company.hand(Some(MAPLE), "nobody"),
+            Err(ReviewRefusal::NotHere)
+        );
         assert_eq!(company.hand(Some(MAPLE), "Combos"), Ok(()));
         assert!(company.leads(Some(COMBOS)));
-        assert_eq!(company.hand(Some(COMBOS), "kite"), Ok(()), "whoever leads hands it on");
+        assert_eq!(
+            company.hand(Some(COMBOS), "kite"),
+            Ok(()),
+            "whoever leads hands it on"
+        );
         assert_eq!(company.take(Some(COMBOS)), Err(ReviewRefusal::NotHost));
-        assert_eq!(company.take(Some(MAPLE)), Ok(()), "and the host takes it back");
+        assert_eq!(
+            company.take(Some(MAPLE)),
+            Ok(()),
+            "and the host takes it back"
+        );
         assert!(company.leads(Some(MAPLE)));
     }
 
@@ -291,7 +326,11 @@ mod tests {
         company.hand(Some(MAPLE), "Combos").unwrap();
         assert_eq!(company.leave(combos.id), Some(COMBOS));
         assert!(company.leads(Some(COMBOS)), "not until they count as gone");
-        assert_eq!(leader(&company).as_deref(), Some("Combos"), "and they're named as leading till then");
+        assert_eq!(
+            leader(&company).as_deref(),
+            Some("Combos"),
+            "and they're named as leading till then"
+        );
         assert!(company.gone(COMBOS));
         assert!(company.leads(Some(MAPLE)));
     }
@@ -317,12 +356,19 @@ mod tests {
         company.join(&tab(), Some(person(KITE)));
         company.hand(Some(MAPLE), "Combos").unwrap();
         company.leave(maple.id);
-        assert!(!company.gone(MAPLE), "the host leaving changes nothing while Combos leads");
+        assert!(
+            !company.gone(MAPLE),
+            "the host leaving changes nothing while Combos leads"
+        );
         company.leave(combos.id);
         assert!(company.gone(COMBOS));
         assert_eq!(leader(&company), None);
         assert!(company.join(&tab(), Some(person(MAPLE))));
-        assert_eq!(leader(&company).as_deref(), Some("maple"), "the host coming back leads");
+        assert_eq!(
+            leader(&company).as_deref(),
+            Some("maple"),
+            "the host coming back leads"
+        );
     }
 
     #[test]
@@ -330,13 +376,25 @@ mod tests {
         let mut company = room();
         company.join(&tab(), Some(person(COMBOS)));
         company.hand(Some(MAPLE), "Combos").unwrap();
-        assert_eq!(company.removable(Some(KITE), "Combos"), Err(ReviewRefusal::NotHost));
-        assert_eq!(company.removable(Some(MAPLE), "maple"), Err(ReviewRefusal::Yourself));
-        assert_eq!(company.removable(Some(MAPLE), "nobody"), Err(ReviewRefusal::NotHere));
+        assert_eq!(
+            company.removable(Some(KITE), "Combos"),
+            Err(ReviewRefusal::NotHost)
+        );
+        assert_eq!(
+            company.removable(Some(MAPLE), "maple"),
+            Err(ReviewRefusal::Yourself)
+        );
+        assert_eq!(
+            company.removable(Some(MAPLE), "nobody"),
+            Err(ReviewRefusal::NotHere)
+        );
         assert_eq!(company.removable(Some(MAPLE), "Combos"), Ok(COMBOS));
         assert_eq!(company.remove(COMBOS).len(), 2);
         assert!(!company.is_here(COMBOS));
-        assert!(company.leads(Some(MAPLE)), "the lead they had goes back to the host");
+        assert!(
+            company.leads(Some(MAPLE)),
+            "the lead they had goes back to the host"
+        );
         assert_eq!(company.count(), 2);
     }
 }

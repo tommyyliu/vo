@@ -1,8 +1,10 @@
 <script lang="ts">
-	// The bar above a review: the way back to its game, its title, and who played the game, with
-	// their stones, its size and how it ended. On its right, a private review says so; the game's two
-	// players have Rematch, so going over the game doesn't cost them one; and the menu has Download
-	// SGF for anyone, and for the host Rename, Make public while it's private, and Delete.
+	// The bar above a review: the way back to its game, then who played the game, with their stones,
+	// its size and how it ended, under the review's title if it's been renamed; otherwise the players
+	// are its title, as they'd say the same. On its right, a private review says so; the game's two
+	// players have Rematch, so going over the game doesn't cost them one; and the menu has New review
+	// from here for anyone but whoever leads, Download SGF for anyone, and for the host Rename, Make
+	// public while it's private, and Delete.
 	import Menu, { type MenuItem } from '../Menu.svelte';
 	import Stone from '../Stone.svelte';
 	import Name from '../live/Name.svelte';
@@ -25,16 +27,24 @@
 		ondownload: () => void;
 	} = $props();
 
+	/** The title a review is given, and keeps until renamed: server/src/reviews.rs's title. */
+	const given = $derived(`${record.black.name} vs ${record.white.name}`);
+
 	const items = $derived.by((): MenuItem[] => {
+		const yours: MenuItem[] =
+			room.you && !room.leading && !room.deleted ? [{ label: 'New review from here', onselect: () => room.newReviewFromHere() }] : [];
 		const download = { label: 'Download SGF', onselect: ondownload };
-		if (!room.hosting || room.deleted) return [download];
+		if (!room.hosting || room.deleted) return [...yours, download];
 		return [
+			...yours,
 			{ label: 'Rename', onselect: rename },
 			...(room.public ? [] : [{ label: 'Make public', onselect: () => room.makePublic() }]),
 			download,
 			{ label: 'Delete review', danger: true, onselect: remove }
 		];
 	});
+
+	const about = $derived(`Size ${record.size} · ${ending(record.result, { B: record.black.name, W: record.white.name })}`);
 
 	function rename(): void {
 		const title = prompt('Rename this review', room.title);
@@ -46,19 +56,25 @@
 	}
 </script>
 
+{#snippet players()}
+	{#each ['B', 'W'] as const as side, i (side)}
+		<span class="player">
+			{#if i}<span class="quiet">vs</span>{/if}
+			<Stone {side} /><Name player={side === 'B' ? record.black : record.white} link />
+		</span>
+	{/each}
+{/snippet}
+
 <div class="bar">
 	<a class="button back" href="/game/{room.game}">← The game</a>
 	<div class="what">
-		<h1>{room.title}</h1>
-		<p class="players">
-			{#each ['B', 'W'] as const as side, i (side)}
-				<span class="player">
-					{#if i}<span class="quiet">vs</span>{/if}
-					<Stone {side} /><Name player={side === 'B' ? record.black : record.white} link />
-				</span>
-			{/each}
-			<span class="quiet">· Size {record.size} · {ending(record.result, { B: record.black.name, W: record.white.name })}</span>
-		</p>
+		{#if room.title === given}
+			<h1 class="players">{@render players()}</h1>
+			<p class="quiet">{about}</p>
+		{:else}
+			<h1>{room.title}</h1>
+			<p class="players">{@render players()}<span class="quiet">· {about}</span></p>
+		{/if}
 	</div>
 	<div class="ways">
 		{#if !room.public}<span class="tag">Private</span>{/if}
@@ -133,6 +149,10 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0 var(--space-2);
+	}
+
+	p,
+	p.players {
 		font-size: 0.875rem;
 	}
 

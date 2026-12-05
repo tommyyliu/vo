@@ -12,12 +12,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use ts_rs::TS;
 
-use crate::reviews::{self, ReviewSummary};
-use crate::{App, auth};
 use crate::errors::{ApiError, ApiResult, internal};
 use crate::games::{EndedBy, GameResult, Side};
 use crate::ratings::{Estimate, GameRatings, store};
+use crate::reviews::{self, ReviewSummary};
 use crate::wire::PlayerName;
+use crate::{App, auth};
 
 pub fn routes() -> Router<App> {
     Router::new().route("/players/{name}", get(profile))

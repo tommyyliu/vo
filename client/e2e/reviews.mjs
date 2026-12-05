@@ -5,7 +5,7 @@
 // reopened, it's where it was left. A private review is the presser's alone. Watch and profiles
 // list reviews.
 
-import { SITE, check, clickBoard, done, guestGame, newPage, pathOf } from "./lib.mjs";
+import { SITE, check, clickBoard, done, guestGame, newPage, pathOf, wait } from "./lib.mjs";
 
 /** The move a page's board shows, as its heading names it: "Move 3", "Move 4, tried", "Move 4, yours". */
 const heading = (page) => page.locator("main .panel h2").innerText();
@@ -14,6 +14,8 @@ const headingSoon = (page, title) => page.locator("main .panel h2", { hasText: n
 /** The status line under the move: who's followed, or who leads. */
 const status = (page) => page.locator(".status").innerText();
 const statusSoon = (page, words) => page.locator(".status", { hasText: words }).waitFor();
+/** Waits until a page leads: its board is the one that moves, so it has Pass. */
+const leadingSoon = (page) => page.getByRole("button", { name: "Pass" }).waitFor();
 const dots = (page) => page.locator(".tree .move").count();
 /** Plays a stone at a point of the board, given as a share of its width and height, and waits for it in the tree. */
 async function place(page, x, y) {
@@ -58,26 +60,30 @@ const review = pathOf(black);
 await white.waitForURL(`${SITE}${review}`);
 await watcher.waitForURL(`${SITE}${review}`);
 check(true, "Review takes both players and a watcher to the same review");
-await statusSoon(black, "You lead");
+await leadingSoon(black);
 await statusSoon(white, `${blackName} leads`);
 check((await heading(white)) === "Move 3", "which opens at the game's last move");
+check((await status(black)).startsWith("You lead") && (await black.locator(".notice").count()) === 0, "the host leads from the start, as the status says, with nothing told over the board");
+const deleting = black.getByRole("button", { name: "Delete from here" });
+check((await deleting.isDisabled()) && (await deleting.getAttribute("title")) === "Part of the game", "whose moves can't be deleted, which says why");
 const here = (page) => page.locator(".here li").allInnerTexts();
 await white.waitForFunction(() => document.querySelectorAll(".here li").length === 2);
 const people = (await here(white)).map((line) => line.replaceAll("\n", " "));
 check(
-  people.includes(`${blackName} host leads`) && people.includes(whiteName),
-  `both players are here, the host leading: ${people.join(" / ")}`,
+  people.includes(`${blackName} host`) && people.includes(whiteName),
+  `both players are here, the host marked: ${people.join(" / ")}`,
 );
 check((await watcher.getByRole("button", { name: "Join the chat as a guest" }).count()) === 1, "a watcher with no name follows, and is offered the chat as a guest");
 
 // ---- Following, and only following ----
-await black.keyboard.press("ArrowUp");
+// A review's tree runs across, so its keys do: left and right along the moves.
+await black.keyboard.press("ArrowLeft");
 await headingSoon(white, "Move 2");
 check(true, "a follower goes wherever the leader steps");
 await place(black, 0.2, 0.8);
 await headingSoon(white, "Move 3, tried");
 check((await dots(white)) === 5, "and gets whatever the leader tries");
-await white.keyboard.press("ArrowUp");
+await white.keyboard.press("ArrowLeft");
 await clickBoard(white, 0.8, 0.8);
 await white.locator(".tree .move").first().click();
 check((await heading(white)) === "Move 3, tried" && (await dots(white)) === 5, "a follower's own presses, keys and board alike, do nothing");
@@ -86,10 +92,10 @@ check((await white.getByRole("button", { name: "Pass" }).count()) === 0 && (awai
 // ---- The chat: the game's, carried on, and what's said at a move ----
 await white.getByRole("textbox", { name: "Message" }).fill("What about here?");
 await white.getByRole("button", { name: "Send" }).click();
-const said = black.locator(".boxed li", { hasText: "What about here?" });
+const said = black.locator(".review-chat li", { hasText: "What about here?" });
 await said.waitFor();
 check((await said.innerText()).startsWith("3"), `what's said is marked with the move it was said at: "${await said.innerText()}"`);
-check((await white.locator(".boxed li", { hasText: "What about here?" }).getByRole("button").count()) === 0, "which only the leader can press");
+check((await white.locator(".review-chat li", { hasText: "What about here?" }).getByRole("button").count()) === 0, "which only the leader can press");
 await black.keyboard.press("Home");
 await headingSoon(white, "The start");
 await said.getByRole("button").click();
@@ -107,6 +113,33 @@ check(true, "and Review there joins that review");
 await white.waitForFunction(() => document.querySelectorAll(".here li").length === 3);
 check(true, "where they're here too");
 
+// ---- Here, on a line too narrow for them all ----
+const wide = white.viewportSize();
+await white.setViewportSize({ width: 320, height: 800 });
+const more = white.locator(".here .more");
+/** The names shown whole on Here's line, and how many the line counts past its end. */
+const counted = () =>
+  white.locator(".here").evaluate((here) => {
+    const line = here.querySelector("ul").getBoundingClientRect();
+    const shown = [...here.querySelectorAll("li")].filter((name) => name.getBoundingClientRect().bottom <= line.bottom).length;
+    return { shown, past: Number(here.querySelector(".more")?.innerText.split(" ")[0] ?? 0) };
+  });
+await white.waitForFunction(() => {
+  const here = document.querySelector(".here");
+  const line = here.querySelector("ul").getBoundingClientRect();
+  const shown = [...here.querySelectorAll("li")].filter((name) => name.getBoundingClientRect().bottom <= line.bottom).length;
+  return shown + Number(here.querySelector(".more")?.innerText.split(" ")[0] ?? 0) === 3 && shown < 3;
+});
+const folded = await counted();
+check(true, `names past the line's end are counted: ${folded.shown} shown, ${folded.past} more`);
+await more.click();
+check((await more.innerText()) === "Fewer" && (await counted()).shown === 3, "which unfolds to them all");
+await more.click();
+await white.setViewportSize({ width: 1280, height: 900 });
+await white.waitForFunction(() => !document.querySelector(".here .more"));
+check(true, "and with room for them all, there's nothing to count");
+await white.setViewportSize(wide);
+
 // ---- The lead, asked for, handed on and taken back ----
 await white.getByRole("button", { name: "Ask to show something" }).click();
 await statusSoon(white, "Asked");
@@ -114,14 +147,15 @@ const asking = black.locator(".status .asking", { hasText: `${whiteName} wants t
 await asking.waitFor();
 check((await late.getByText("wants to show something").count()) === 0, "asking to show something reaches whoever leads, and nobody else");
 await asking.getByRole("button", { name: "Hand the lead" }).click();
-await statusSoon(white, "You lead");
+await white.locator(".notice", { hasText: "You lead" }).waitFor();
+await leadingSoon(white);
 await statusSoon(black, `${whiteName} leads`);
-check(true, "who hands the lead on");
-await white.keyboard.press("ArrowUp");
+check(true, "who hands the lead on, and the new leader's board says so");
+await white.keyboard.press("ArrowLeft");
 await headingSoon(black, "Move 2");
 check(true, "and follows the new leader");
 await black.getByRole("button", { name: "Take the lead" }).click();
-await statusSoon(black, "You lead");
+await leadingSoon(black);
 await statusSoon(white, `${blackName} leads`);
 check(true, "the host takes it back");
 
@@ -141,20 +175,23 @@ await late.getByText("You were removed from this review.").waitFor();
 check(true, "and can't come back");
 
 // ---- Renamed ----
+check((await white.locator("h1").innerText()).replaceAll("\n", " ") === `${blackName} vs ${whiteName}`, "until it's renamed, the players are its title");
 black.once("dialog", (dialog) => dialog.accept("The opening, gone over"));
 await black.getByRole("button", { name: "Review", exact: true }).click();
 await black.getByRole("menuitem", { name: "Rename" }).click();
 await white.locator("h1", { hasText: "The opening, gone over" }).waitFor();
 check(true, "the host renames the review, for everyone in it");
-check((await white.getByRole("button", { name: "Review", exact: true }).count()) === 1 && (await white.getByRole("menuitem", { name: "Rename" }).count()) === 0, "which nobody else can");
+await white.getByRole("button", { name: "Review", exact: true }).click();
+check((await white.getByRole("menuitem", { name: "Rename" }).count()) === 0, "which nobody else can");
+check((await white.getByText(`${blackName} vs ${whiteName}`).count()) === 0 && (await white.locator(".bar .player").count()) === 2, "and the players are named under it, once");
 
 // ---- A review of one's own, from this one ----
-await white.getByRole("button", { name: "New review from here" }).click();
+await white.getByRole("menuitem", { name: "New review from here" }).click();
 await white.waitForURL((url) => url.pathname.startsWith("/review/") && url.pathname !== review);
-await statusSoon(white, "You lead");
+await leadingSoon(white);
 check((await white.locator("h1").innerText()) === "The opening, gone over", "a new review from here is the follower's own, under the same title");
 check((await heading(white)) === "Move 2" && (await dots(white)) === 5, `with the review as it stood, where its leader was: ${await heading(white)}, ${await dots(white)} nodes`);
-const opened = black.locator(".boxed li", { hasText: "a new review from here" });
+const opened = black.locator(".review-chat li", { hasText: "a new review from here" });
 await opened.waitFor();
 check((await opened.getByRole("link").getAttribute("href")) === pathOf(white), "the review it came from says so in its chat, with the way to it");
 
@@ -164,7 +201,7 @@ await statusSoon(watcher, `${blackName} has left.`);
 check(true, "when the host leads and leaves, nobody leads, and the review says so");
 const back = await black.context().newPage();
 await back.goto(`${SITE}${review}`);
-await statusSoon(back, "You lead");
+await leadingSoon(back);
 await statusSoon(watcher, `${blackName} leads`);
 check(true, "the host coming back leads again");
 
@@ -199,10 +236,24 @@ check(true, "nobody else can open it");
 await watcher.goto(`${SITE}/player/${encodeURIComponent(blackName)}`);
 await watcher.getByRole("link", { name: "The opening, gone over" }).waitFor();
 check((await watcher.getByText("Private", { exact: true }).count()) === 0, "nor see it on the profile");
-await own.getByRole("button", { name: "Review", exact: true }).click();
-await own.getByRole("menuitem", { name: "Make public" }).click();
-await own.getByText("Private", { exact: true }).waitFor({ state: "detached" });
-await own.locator(".here").waitFor();
+
+// ---- Resumed: where the leader last stepped is kept once their review's room has gone ----
+await own.keyboard.press("ArrowLeft");
+await own.keyboard.press("ArrowLeft");
+await headingSoon(own, "Move 1");
+await own.close();
+// Long enough for the room to go: its leader gone, it's held for them a while (GRACE, in
+// server/src/reviews/room.rs), so a page reloading goes on leading.
+await wait(6000);
+const resumed = await back.context().newPage();
+await resumed.goto(`${SITE}${secret}`);
+await headingSoon(resumed, "Move 1");
+check(true, "left, and opened again, a review resumes where its leader last stepped");
+
+await resumed.getByRole("button", { name: "Review", exact: true }).click();
+await resumed.getByRole("menuitem", { name: "Make public" }).click();
+await resumed.getByText("Private", { exact: true }).waitFor({ state: "detached" });
+await resumed.locator(".here").waitFor();
 check(true, "made public, it has Here and the chat");
 
 // ---- Deleted ----

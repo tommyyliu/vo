@@ -60,12 +60,13 @@ use crate::App;
 use crate::auth;
 use crate::errors::internal;
 use crate::games::{self, EndedBy, Game, GameResult, Move, SavedMove, Side, TimeLeft};
-use crate::reviews::{self, NewReview, NotMade};
 use crate::ratings::GameRatings;
+use crate::reviews::{self, NewReview, NotMade};
 use crate::sockets::{self, Connection};
 use crate::watch::{Ended, ShownPosition, WatchedGame};
 use crate::wire::{
-    Clocks, FromBrowser, NodePath, Presence, Refusal, Rematch, Reviewing, Said, ToBrowser, UndoRequest,
+    Clocks, FromBrowser, NodePath, Presence, Refusal, Rematch, Reviewing, Said, ToBrowser,
+    UndoRequest,
 };
 use attendance::Attendance;
 
@@ -242,7 +243,8 @@ pub async fn socket(
         Ok(player) => player.map(|player| player.id),
         Err(error) => return internal(error).into_response(),
     };
-    ws.on_upgrade(move |socket| serve(app, game, player, socket))
+    sockets::limited(ws, sockets::SMALL_MESSAGES)
+        .on_upgrade(move |socket| serve(app, game, player, socket))
 }
 
 async fn serve(app: App, game: i64, player: Option<i64>, mut socket: WebSocket) {
@@ -666,10 +668,13 @@ impl Room {
             });
             return Ok(());
         }
-        let review = self.own_review(&app.db, player, !private).await.map_err(|error| {
-            tracing::error!(game = self.game.id, %error, "couldn't start a review");
-            Refusal::NotSaved
-        })?;
+        let review = self
+            .own_review(&app.db, player, !private)
+            .await
+            .map_err(|error| {
+                tracing::error!(game = self.game.id, %error, "couldn't start a review");
+                Refusal::NotSaved
+            })?;
         if private {
             me.send(&ToBrowser::Review { review });
             return Ok(());

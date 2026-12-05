@@ -271,8 +271,7 @@ pub enum Refusal {
 }
 
 /// A node in a review's tree, as the child taken at each step from the start: 0 for the line it
-/// goes on with, 1 for the first variation, and so on. The game's move 3 is [0, 0, 0]. A
-/// follower's own tries, on their board alone, aren't counted among a node's children.
+/// goes on with, 1 for the first variation, and so on. The game's move 3 is [0, 0, 0].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct NodePath(pub Vec<u32>);
@@ -297,7 +296,11 @@ pub enum FromReview {
     /// From the leader: they went to another node.
     Show { at: NodePath },
     /// Says something in the review's chat, at the node `at`, `moves` moves in.
-    Say { text: String, at: NodePath, moves: usize },
+    Say {
+        text: String,
+        at: NodePath,
+        moves: usize,
+    },
     /// Hands the lead to someone here, by name: the host may, or whoever leads.
     HandLead { to: String },
     /// The host takes the lead.
@@ -345,27 +348,47 @@ pub enum ToReview {
         chat: Vec<Remark>,
     },
     /// The leader's tree changed: all of it, and where they are in it.
-    Changed { tree: String, at: NodePath },
+    Changed {
+        tree: String,
+        at: NodePath,
+    },
     /// The leader went to another node.
-    Shown { at: NodePath },
+    Shown {
+        at: NodePath,
+    },
     /// The review's tree as it stands, and where the leader is: to a tab whose change came after
     /// the lead had gone to someone else, which takes it in place of its own.
-    Tree { tree: Option<String>, at: NodePath },
+    Tree {
+        tree: Option<String>,
+        at: NodePath,
+    },
     /// Someone came or went, or the lead changed hands.
-    Here { here: Here },
-    Said { remark: Remark },
-    Renamed { title: String },
+    Here {
+        here: Here,
+    },
+    Said {
+        remark: Remark,
+    },
+    Renamed {
+        title: String,
+    },
     MadePublic,
     /// The review this tab's player just started from its board: the tab goes to it.
-    Opened { review: String },
+    Opened {
+        review: String,
+    },
     /// The host deleted the review: what's on the tab's board stays, unsaved.
     Deleted,
     /// To whoever leads, and the host: someone here asks to be handed the lead, to show something.
-    Asked { name: String },
+    Asked {
+        name: String,
+    },
     /// The host removed this tab's player from the review.
     Removed,
     /// What this tab sent was not done.
-    Refused { reason: ReviewRefusal },
+    Refused {
+        reason: ReviewRefusal,
+    },
     /// This tab runs other rules than the server, and has to reload.
     Reload,
     /// There's no such review, or it's private and not this tab's player's.
@@ -397,9 +420,13 @@ pub struct Remark {
 #[ts(export)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Remarked {
-    Said { text: String },
+    Said {
+        text: String,
+    },
     /// They started a review of their own from here: its key.
-    Opened { review: String },
+    Opened {
+        review: String,
+    },
 }
 
 /// Why what a tab sent to a review wasn't done.

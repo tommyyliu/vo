@@ -4,7 +4,7 @@
 -- its leader last was: a node, as the child taken at each step from the start, the line first.
 create table review (
     id bigint generated always as identity primary key,
-    key text not null unique,   -- its address, /analysis?review=<key>: random, so a private one isn't found
+    key text not null unique,   -- its address, /review/<key>: random, so a private one isn't found
     game bigint not null references game,
     host bigint not null references player,
     title text not null check (length(title) between 1 and 80),

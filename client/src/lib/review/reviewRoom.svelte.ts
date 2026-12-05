@@ -290,9 +290,14 @@ export class ReviewRoom implements Sharing {
     board.follow(nodeAt(board.tree.root, at) ?? board.tree.root);
   }
 
-  /** Takes in who's here and who leads, and lets go of the asking of anyone gone, or leading now. */
+  /**
+   * Takes in who's here and who leads, and lets go of the asking of anyone gone, or leading now. The
+   * lead come to this page's player from someone else, the board says so.
+   */
   #heard(here: Here): void {
-    if (here.leader !== this.here.leader) this.asked = false;
+    const was = this.here.leader;
+    if (here.leader !== was) this.asked = false;
+    if (was && was !== here.leader && here.leader === this.you?.name) this.notice = { text: "You lead" };
     this.here = here;
     const present = new Set(here.people.map((person) => person.name));
     this.asking = this.asking.filter((name) => present.has(name) && name !== here.leader);

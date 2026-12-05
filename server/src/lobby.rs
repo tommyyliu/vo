@@ -171,7 +171,7 @@ pub async fn play_socket(
         started: with(None),
         called_off: with(Some(EndedBy::Aborted)),
     };
-    ws.on_upgrade(move |socket| async move {
+    sockets::limited(ws, sockets::SMALL_MESSAGES).on_upgrade(move |socket| async move {
         let (me, mut tab) = sockets::open(socket);
         me.send(&hello);
         app.lobby.arrive(me.clone(), page, player, ratings).await;
@@ -201,7 +201,7 @@ pub async fn link_socket(
         Ok(player) => player,
         Err(refusal) => return refusal.into_response(),
     };
-    ws.on_upgrade(move |socket| async move {
+    sockets::limited(ws, sockets::SMALL_MESSAGES).on_upgrade(move |socket| async move {
         let (me, mut tab) = sockets::open(socket);
         app.lobby
             .offer_link(&app, me.clone(), player.id, &link)

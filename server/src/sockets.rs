@@ -14,6 +14,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use axum::extract::WebSocketUpgrade;
 use axum::extract::ws::{Message, WebSocket};
 use serde::Serialize;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -23,9 +24,19 @@ use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at};
 const PING_EVERY: Duration = Duration::from_secs(10);
 /// How long a tab can be silent, pings unanswered, before it's taken as gone.
 const SILENT_FOR: Duration = Duration::from_secs(20);
+/// The most a tab may send in one message, in bytes, but on a socket that takes more: far more
+/// than a move, a chat line or a search, the most any page of ours sends.
+pub const SMALL_MESSAGES: usize = 64 << 10;
+
 /// The heartbeat's two messages, exactly as each end writes them.
 const PING: &str = r#"{"type":"ping"}"#;
 const PONG: &str = r#"{"type":"pong"}"#;
+
+/// A socket's upgrade, taking no message from the tab larger than `largest` bytes. One larger
+/// closes the socket, before any of it is read: only a page that isn't ours sends one.
+pub fn limited(ws: WebSocketUpgrade, largest: usize) -> WebSocketUpgrade {
+    ws.max_message_size(largest).max_frame_size(largest)
+}
 
 /// A way to send to one tab, kept by whatever needs to reach it.
 #[derive(Clone)]

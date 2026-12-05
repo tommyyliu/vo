@@ -1,8 +1,8 @@
 <script lang="ts">
 	// A review: a finished game gone over together, or alone, and kept (see server/src/reviews.rs).
 	// What the page and the server say to each other, who's here and who leads, and the shared board
-	// are ReviewRoom's (#lib/review/reviewRoom.svelte.ts); AnalysisView draws the board, and this page
-	// adds the review's bar, whom the board follows, who's here, and the chat. The game's two players
+	// are ReviewRoom's (#lib/review/reviewRoom.svelte.ts); AnalysisView draws the board, as a room, and
+	// this page adds the review's bar, who leads, and its talk: who's here, and the chat. The game's two players
 	// follow their game too, for a rematch from the bar. Another review in the address, as one started
 	// from this one's board, gets a ReviewRoom of its own.
 	import { goto } from '$app/navigation';
@@ -95,8 +95,8 @@
 	{@const record = room.record}
 	<AnalysisView {board} {aiming} notice={live.notice}>
 		{#snippet bar()}<ReviewBar room={live} {record} {rematch} ondownload={() => download(board)} />{/snippet}
-		{#snippet status()}<ReviewStatus room={live} />{/snippet}
-		{#snippet after()}
+		{#snippet lead(actions)}<ReviewStatus room={live} {actions} />{/snippet}
+		{#snippet talk()}
 			{#if live.public && !live.deleted}
 				<Here room={live} />
 				<ReviewChat room={live} onjoin={joinChat} />
