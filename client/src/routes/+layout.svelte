@@ -22,14 +22,21 @@
 		{ href: '/', label: 'Play', routes: ['/', '/play/local', '/play/bot'] },
 		{ href: '/watch', label: 'Watch', routes: ['/watch'] },
 		{ href: '/ladder', label: 'Ladder', routes: ['/ladder'] },
-		{ href: '/analysis', label: 'Analysis', routes: ['/analysis'] }
+		{ href: '/analysis', label: 'Analysis', routes: ['/analysis'] },
+		{ href: '/lessons', label: 'Lessons', routes: ['/lessons', '/lessons/rules/[step]'] }
 	];
 
 	/**
-	 * The games, online or at one screen, and reviews, whose board takes all the room the screen has,
-	 * so the site widens for them.
+	 * The games, online or at one screen, reviews and lessons, whose board takes all the room the
+	 * screen has, so the site widens for them.
 	 */
-	const WIDE: readonly RouteId[] = ['/game/[id]', '/play/local', '/play/bot', '/review/[key]'];
+	const WIDE: readonly RouteId[] = [
+		'/game/[id]',
+		'/play/local',
+		'/play/bot',
+		'/review/[key]',
+		'/lessons/rules/[step]'
+	];
 	const wide = $derived(page.route.id !== null && WIDE.includes(page.route.id));
 
 	// Asked once for the whole site, so pages find `me` ready, or about to be.
@@ -72,10 +79,15 @@
 		text-decoration: none;
 	}
 
+	/* Should the pages still not fit, such as with the text made larger, they scroll across under the
+	   finger rather than push the page wider than the screen. */
 	nav {
 		display: flex;
 		align-items: center;
 		gap: var(--space-4);
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
 		font-size: 0.9375rem;
 	}
 
@@ -83,23 +95,47 @@
 	@media (max-width: 30rem) {
 		header,
 		nav {
-			gap: var(--space-3);
+			gap: 0.75rem;
+		}
+
+		nav {
+			font-size: 0.875rem;
 		}
 	}
 
-	/* And closer still on the narrowest, down to 320 pixels. */
-	@media (max-width: 22.5rem) {
+	/* And closer still on a small phone, 384 pixels wide and under. */
+	@media (max-width: 24rem) {
 		header,
 		nav {
 			gap: var(--space-2);
 		}
 
 		.home {
-			font-size: 1.5rem;
+			font-size: 1.375rem;
 		}
 
 		nav {
-			font-size: 0.875rem;
+			font-size: 0.8125rem;
+		}
+	}
+
+	/* And closest on the narrowest, down to 320 pixels. */
+	@media (max-width: 22.5rem) {
+		header {
+			padding-inline: 0.75rem;
+		}
+
+		header,
+		nav {
+			gap: 0.375rem;
+		}
+
+		.home {
+			font-size: 1.25rem;
+		}
+
+		nav {
+			font-size: 0.75rem;
 		}
 	}
 

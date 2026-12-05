@@ -78,7 +78,7 @@
 	let finger: { id: number; fromX: number; fromY: number; x: number; y: number } | null = null;
 	/** Whether the finger aims yet, after a hold or a slide. */
 	let lifted = false;
-	let hold = 0;
+	let hold: ReturnType<typeof setTimeout> | undefined;
 	/** The point the next frame reports, which is also the point a lifted finger plays. */
 	let pending: Point | null = null;
 	let frame = 0;
