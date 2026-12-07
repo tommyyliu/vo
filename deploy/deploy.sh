@@ -73,7 +73,8 @@ main() {
   if [ "$before" = "$commit" ]; then
     echo "$commit is live already: restarting it"
   fi
-  if ! $now; then wait_for_games; fi
+  # Before the first release nothing is being played, and there's no game table to ask.
+  if ! $now && [ -n "$before" ]; then wait_for_games; fi
   go_live "$commit"
   if ! healthy; then
     echo "$commit didn't answer: see journalctl -u vo" >&2

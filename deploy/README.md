@@ -31,15 +31,28 @@ server runs without you seeing it. After changing one, copy it again (step 6).
 
 Commands with `sudo` run as your own admin user; the rest as `vo` (`sudo -iu vo`).
 
-**1. The machine.** A Hetzner Cloud server, Ubuntu 24.04, 2 vCPU and 4 GB, with your SSH key.
-Log in as root, make an admin user with your key, and close the rest:
+**1. The machine.** A VPS with Ubuntu 24.04 or later, 2 or more cores and 4 GB, with your SSH
+key for root. Log in as root, make yourself a user with that key (not `admin`: Ubuntu has a group
+of that name), and close the rest:
 
 ```sh
-adduser --disabled-password --gecos '' admin && usermod -aG sudo admin
-rsync --archive --chown=admin:admin ~/.ssh /home/admin
-passwd admin                      # for sudo
-sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/; s/^#\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
-systemctl reload ssh
+adduser --disabled-password --gecos '' tommy && usermod -aG sudo tommy
+install -d -o tommy -g tommy -m 700 /home/tommy/.ssh
+install -o tommy -g tommy -m 600 ~/.ssh/authorized_keys /home/tommy/.ssh/
+passwd tommy                      # for sudo
+```
+
+Check that `ssh tommy@<address>` and `sudo` work, then turn off passwords and root. The host's
+image may set these in `/etc/ssh/sshd_config.d/`, where the first file to set one wins, so change
+them everywhere:
+
+```sh
+for f in /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; do
+  sed -i -E 's/^\s*(PasswordAuthentication|KbdInteractiveAuthentication)\s.*/\1 no/I; s/^\s*PermitRootLogin\s.*/PermitRootLogin no/I' "$f"
+done
+printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/00-aaa-vo.conf
+sshd -t && systemctl reload ssh
+sshd -T | grep -Ei '^(passwordauthentication|permitrootlogin)'   # both "no"
 ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable   # 443 for both TCP and HTTP/3's UDP
 ```
 
@@ -116,8 +129,10 @@ sudo systemctl enable vo vo-backup.timer && sudo systemctl start vo-backup.timer
 sudo cp /opt/vo/src/deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
 
-Caddy asks Let's Encrypt for playvo.org's certificate as soon as the domain's `A` and `AAAA`
-records point here: `journalctl -u caddy` says when it has one. Until then, browsers see an error.
+Caddy asks Let's Encrypt for the certificates as soon as the `A` records for playvo.org and
+www.playvo.org point here: `journalctl -u caddy` says when it has them. Until then, browsers see
+an error. Publish an `AAAA` record only if the server has IPv6: Let's Encrypt tries it first, and
+fails if nothing answers there.
 
 **7. The first deploy,** from your own machine. The first takes 10 minutes or more: it compiles
 wasm-bindgen-cli and downloads the bot's files, which later deploys reuse.
@@ -136,7 +151,7 @@ sudo -u postgres dropdb vo_restore
 ```
 
 For copies off the machine, set up an rclone remote as `vo` (`rclone config`, e.g. Backblaze B2 or
-a Hetzner Storage Box), and set `VO_BACKUP_REMOTE` in `/etc/vo/env` to it, such as
+an SFTP server), and set `VO_BACKUP_REMOTE` in `/etc/vo/env` to it, such as
 `b2:vo-backups`.
 
 ## Deploying
