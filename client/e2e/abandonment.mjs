@@ -1,5 +1,5 @@
 // A player who leaves a game: the other is told they've gone, and that they're back if they
-// return; once they've been gone a minute, the one still there may claim the win, which the
+// return; once they've been gone 30 seconds, the one still there may claim the win, which the
 // loser's profile then counts.
 
 import { SITE, api, check, clickBoard, done, guestGame } from "./lib.mjs";
@@ -21,14 +21,14 @@ await back.getByText("Waiting for").waitFor();
 await black.getByText("has left the game").waitFor({ state: "detached" });
 check(true, "and that they're back when they return");
 
-// ---- Gone a minute ----
+// ---- Gone 30 seconds ----
 await back.close();
 const left = Date.now();
 await black.getByText(`${whiteName} has left the game.`).waitFor({ timeout: 10_000 });
 check((await black.getByRole("button", { name: "Claim the win" }).count()) === 0, "the win can't be claimed at once");
-await black.getByRole("button", { name: "Claim the win" }).waitFor({ timeout: 70_000 });
+await black.getByRole("button", { name: "Claim the win" }).waitFor({ timeout: 40_000 });
 const waited = (Date.now() - left) / 1000;
-check(waited >= 59 && waited <= 63, `after a minute, it can (${waited.toFixed(1)} s)`);
+check(waited >= 29 && waited <= 33, `after 30 seconds, it can (${waited.toFixed(1)} s)`);
 await black.getByRole("button", { name: "Claim the win" }).click();
 await black.getByText("Left", { exact: true }).waitFor();
 check(true, "claiming it wins the game by abandonment, and the seat of the one who left says so");

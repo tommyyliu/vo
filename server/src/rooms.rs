@@ -74,7 +74,7 @@ use attendance::Attendance;
 const FIRST_MOVE: Duration = Duration::from_secs(20);
 
 /// How long a player must be away from a game being played before the other may claim the win.
-const CLAIM_AFTER: Duration = Duration::from_secs(60);
+const CLAIM_AFTER: Duration = Duration::from_secs(30);
 
 /// How soon to try again to end a game whose time ran out, when its result couldn't be saved.
 const RETRY_SAVE: Duration = Duration::from_secs(1);
@@ -1353,7 +1353,7 @@ mod tests {
         assert_eq!(room.until_claimable(now), None, "nothing more to wait for");
         let presence = room.presence(now);
         assert_eq!(presence.black_away_ms, None);
-        assert_eq!(presence.white_away_ms, Some(60_000));
+        assert_eq!(presence.white_away_ms, Some(30_000));
 
         room.join(&white, Some(WHITE), rules::VERSION, 2, None);
         assert_eq!(room.claimable(Instant::now()), None, "White came back");

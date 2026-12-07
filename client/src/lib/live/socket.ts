@@ -3,8 +3,8 @@
 //
 // It keeps the heartbeat too (server/src/sockets.rs). The server sends a ping every 10 seconds, and
 // this answers it, so the server can tell the page is still there. The other way round, a
-// connection that has said nothing for 25 seconds has died without closing, as one can when a
-// network goes away quietly, so it's dropped and opened again.
+// connection that has said nothing for 15 seconds, a ping 5 seconds late, has died without closing,
+// as one can when a network goes away quietly, so it's dropped and opened again.
 //
 // And it follows the page's own life. Leaving the page closes the socket at once, so the server
 // hears of it then, rather than whenever the browser gets round to it, and the browser can keep the
@@ -28,8 +28,8 @@ export interface LiveHandlers<In> {
 
 const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 5000;
-/** How long a connection can stay silent before it's taken as dead: two missed pings and some. */
-const SILENT_MS = 25_000;
+/** How long a connection can stay silent before it's taken as dead: a ping 5 seconds late, as the server allows a pong. */
+const SILENT_MS = 15_000;
 /** The heartbeat's two messages, exactly as each end writes them. */
 const PING = '{"type":"ping"}';
 const PONG = '{"type":"pong"}';

@@ -22,5 +22,8 @@ ts-rs = "12"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
+# A browser's end of a socket, for the heartbeat's tests (sockets.rs). Already built for axum.
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect"] }
 # A paused clock, for tests of rules that depend on time passing (see the lobby's).
 tokio = { version = "1.54.1", features = ["test-util"] }

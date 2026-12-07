@@ -46,7 +46,7 @@ export const REFUSED: Record<Refusal, string> = {
   outOfDate: "Your board was behind. It has caught up.",
   illegal: "The rules don't allow that move.",
   notSaved: "The server couldn't save that. Try again.",
-  notClaimable: "Your opponent is back, or hasn't been away a minute yet.",
+  notClaimable: "Your opponent is back, or hasn't been away 30 seconds yet.",
   notOver: "The game isn't over yet.",
   nameless: "Join the chat first.",
   emptyMessage: "Say something first.",

@@ -106,7 +106,7 @@
 		{/if}
 		{#if game.presence?.told.claimable && game.presence.told.claimable === players.you}
 			<Decision>
-				<p>They've been gone a minute.</p>
+				<p>They've been gone 30 seconds.</p>
 				<div class="actions">
 					<button class="primary" onclick={() => game.claimWin()}>Claim the win</button>
 				</div>
