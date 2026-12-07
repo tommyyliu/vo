@@ -1,0 +1,21 @@
+# Caddy in front of Vo: HTTPS for playvo.org, its certificates got and renewed by Caddy itself,
+# and everything passed on to the server on loopback, WebSockets included. Installed as
+# /etc/caddy/Caddyfile (see README.md); after a change, `sudo systemctl reload caddy`.
+#
+# No `encode`: the server sends its files already compressed, with the brotli and gzip copies the
+# client's build writes, and its socket messages are small.
+{
+	# Let's Encrypt writes here if a certificate is close to expiring and renewal keeps failing.
+	email admin@playvo.org
+}
+
+playvo.org {
+	reverse_proxy 127.0.0.1:3000
+
+	# Browsers come back over HTTPS only, for a year, without trying plain HTTP first.
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+www.playvo.org {
+	redir https://playvo.org{uri} permanent
+}

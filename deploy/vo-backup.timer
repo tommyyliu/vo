@@ -1,0 +1,13 @@
+# Backs up Vo's database each night (vo-backup.service), and on boot if a night was missed while
+# the machine was off. Installed as /etc/systemd/system/vo-backup.timer (see README.md).
+
+[Unit]
+Description=Back up Vo's database each night
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 UTC
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

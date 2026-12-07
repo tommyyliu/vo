@@ -1,0 +1,49 @@
+# The Vo server, run by systemd as the `vo` user from the release deploy.sh last put live. Installed
+# as /etc/systemd/system/vo.service (see README.md).
+#
+# A restart ends every game being played, as interrupted: deploy.sh waits for them to finish first.
+
+[Unit]
+Description=Vo, Voronoi Go
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=vo
+Group=vo
+# The server finds the client's build at client/build, from where it runs.
+WorkingDirectory=/opt/vo/current
+ExecStart=/opt/vo/current/vo-server
+# DATABASE_URL, VO_ADDR and RUST_LOG: see vo.env.example.
+EnvironmentFile=/etc/vo/env
+Restart=always
+RestartSec=2
+
+# Every socket is an open file, and each player at a game has one: systemd's default of 1024 would
+# turn people away at about 500 games.
+LimitNOFILE=65536
+
+# The server writes nothing to disk, reaches only Postgres's socket and the network, and needs
+# no privileges: everything else is out of its reach.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

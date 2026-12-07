@@ -1,0 +1,19 @@
+# One run of backup.sh: see vo-backup.timer, which starts it each night. Installed with it as
+# /etc/systemd/system/vo-backup.service (see README.md).
+
+[Unit]
+Description=Back up Vo's database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=vo
+Group=vo
+# VO_BACKUP_REMOTE: see vo.env.example.
+EnvironmentFile=/etc/vo/env
+ExecStart=/opt/vo/src/deploy/backup.sh
+# The dumps, and rclone's own files (a refreshed token, its cache), if it has any.
+ReadWritePaths=/var/backups/vo -/opt/vo/.config/rclone -/opt/vo/.cache
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
