@@ -20,6 +20,7 @@ use axum::http::{HeaderValue, header};
 use axum::middleware::{Next, from_fn, map_request};
 use axum::response::Response;
 use axum::routing::{get, get_service};
+use axum::serve::ListenerExt;
 use sqlx::PgPool;
 use tower_http::services::{ServeDir, ServeFile};
 use tracing_subscriber::EnvFilter;
@@ -119,7 +120,17 @@ async fn main() {
 
     // Loopback unless VO_ADDR says otherwise, e.g. VO_ADDR=0.0.0.0:3000 to try it from a phone.
     let addr = std::env::var("VO_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
-    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+    // Each message goes the moment it's written. Otherwise a small one waits, as TCP's default
+    // has it, for the tab to acknowledge the last, which a tab that only listens, as the player
+    // not to move does, only gets round to after tens of milliseconds, or 200 on Windows.
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .unwrap()
+        .tap_io(|tcp| {
+            if let Err(error) = tcp.set_nodelay(true) {
+                tracing::warn!(%error, "couldn't send each message at once");
+            }
+        });
     tracing::info!("Vo is on http://{addr}");
     axum::serve(listener, routes).await.unwrap();
 }

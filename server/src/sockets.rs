@@ -37,7 +37,9 @@ const PONG: &str = r#"{"type":"pong"}"#;
 /// A socket's upgrade, taking no message from the tab larger than `largest` bytes. One larger
 /// closes the socket, before any of it is read: only a page that isn't ours sends one.
 pub fn limited(ws: WebSocketUpgrade, largest: usize) -> WebSocketUpgrade {
-    ws.max_message_size(largest).max_frame_size(largest)
+    ws.max_message_size(largest)
+        .max_frame_size(largest)
+        .read_buffer_size(4 << 10)
 }
 
 /// A way to send to one tab, kept by whatever needs to reach it.
