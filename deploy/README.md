@@ -154,6 +154,17 @@ For copies off the machine, set up an rclone remote as `vo` (`rclone config`, e.
 an SFTP server), and set `VO_BACKUP_REMOTE` in `/etc/vo/env` to it, such as
 `b2:vo-backups`.
 
+**9. Email,** through Resend. Add playvo.org as a domain at resend.com and the DNS records it
+gives at Porkbun, then put the API key in `/etc/vo/env` as `RESEND_API_KEY` (with `sudo nano`, not
+in this repository). Once Resend says the domain is verified, send yourself a test:
+
+```sh
+sudo systemd-run --pipe --wait -q -p User=vo -p EnvironmentFile=/etc/vo/env \
+  /opt/vo/current/vo-server mail you@example.com
+```
+
+The server reads the key as it starts: `sudo systemctl restart vo` after changing it.
+
 ## Deploying
 
 ```sh

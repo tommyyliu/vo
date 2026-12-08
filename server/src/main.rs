@@ -4,6 +4,7 @@ mod errors;
 mod games;
 mod ladder;
 mod lobby;
+mod mail;
 mod names;
 mod players;
 mod random;
@@ -55,6 +56,24 @@ async fn main() {
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
+
+    // `vo-server mail <address>` sends one email and stops: to see that the key and the domain
+    // work. On the server, with its settings: see deploy/README.md.
+    if std::env::args().nth(1).as_deref() == Some("mail") {
+        let to = std::env::args()
+            .nth(2)
+            .expect("usage: vo-server mail <address>");
+        let email = mail::Email {
+            to: &to,
+            subject: "Vo can send email",
+            text: "This is a test from the server at playvo.org. Nothing to do.",
+            html: "<p>This is a test from the server at playvo.org. Nothing to do.</p>",
+        };
+        match mail::Mail::from_env().send(&email).await {
+            Ok(()) => return,
+            Err(error) => panic!("couldn't send it: {error}"),
+        }
+    }
 
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL is not set");
     let db = PgPool::connect(&url).await.unwrap();
