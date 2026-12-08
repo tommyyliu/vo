@@ -21,7 +21,8 @@ import { PORT, check, done, lookFor, newPage, person, play, SITE, wait } from ".
 
   await Promise.race([new Promise((resolve) => silent.on("close", resolve)), wait(40_000)]);
   const gone = closedAt === null ? Infinity : (closedAt - opened) / 1000;
-  check(gone >= 19 && gone <= 25 && pings >= 1, `the server drops it after ${gone.toFixed(1)} s of silence, having pinged it ${pings} times`);
+  // Pinged at 10 s and given 5 to answer (server/src/sockets.rs).
+  check(gone >= 14 && gone <= 18 && pings >= 1, `the server drops it after ${gone.toFixed(1)} s of silence, having pinged it ${pings} times`);
   silent.destroy();
 }
 
@@ -45,7 +46,8 @@ import { PORT, check, done, lookFor, newPage, person, play, SITE, wait } from ".
   const at = Date.now();
   await fay.getByText("Reconnecting…").waitFor({ timeout: 40_000 });
   const noticed = (Date.now() - at) / 1000;
-  check(noticed >= 24 && noticed <= 30, `the page notices its silent connection after ${noticed.toFixed(1)} s`);
+  // 15 s without hearing anything (SILENT_MS in client/src/lib/live/socket.ts).
+  check(noticed >= 14 && noticed <= 20, `the page notices its silent connection after ${noticed.toFixed(1)} s`);
   await fay.getByText("Reconnecting…").waitFor({ state: "hidden", timeout: 15_000 });
   // Had the server kept the silent connection's search, the older one, Gil would be paired with it,
   // and Fay's page, which no longer hears that connection, wouldn't follow him.
