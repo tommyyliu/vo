@@ -42,6 +42,12 @@ pub enum ApiError {
     NoSuchPlayer,
     /// The game is still being played, so it can't be reviewed yet.
     GameNotOver,
+    /// A link to confirm an email address that's been used, has expired, or never was.
+    BadLink,
+    /// There's no email address to confirm: it's confirmed already, or it's a guest.
+    NothingToConfirm,
+    /// Another email was asked for too soon after the last.
+    TooSoon,
     /// Something went wrong on the server. What, is in its log.
     Internal,
 }
@@ -53,9 +59,10 @@ impl ApiError {
                 StatusCode::BAD_REQUEST
             }
             ApiError::WrongLogin | ApiError::NotSignedIn => StatusCode::UNAUTHORIZED,
-            ApiError::NoSuchChallenge | ApiError::NoSuchGame | ApiError::NoSuchPlayer => {
-                StatusCode::NOT_FOUND
-            }
+            ApiError::NoSuchChallenge
+            | ApiError::NoSuchGame
+            | ApiError::NoSuchPlayer
+            | ApiError::BadLink => StatusCode::NOT_FOUND,
             ApiError::NameTaken
             | ApiError::EmailTaken
             | ApiError::OwnChallenge
@@ -63,7 +70,9 @@ impl ApiError {
             | ApiError::Cancelled
             | ApiError::NotWaiting
             | ApiError::NotCancellable
-            | ApiError::GameNotOver => StatusCode::CONFLICT,
+            | ApiError::GameNotOver
+            | ApiError::NothingToConfirm => StatusCode::CONFLICT,
+            ApiError::TooSoon => StatusCode::TOO_MANY_REQUESTS,
             ApiError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

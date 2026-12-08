@@ -6,6 +6,9 @@
 	// playing now, each with its board and Watch. Then their finished games as rows, newest first,
 	// each row opening the game, and older ones a page at a time with Show more. Then their reviews,
 	// lately changed first, each opening it: their private ones too, to them alone.
+	//
+	// On your own, until you've confirmed your email address, a banner above everything asks you to,
+	// every time, with a button to send the link again (server/src/confirming.rs).
 	import { page } from '$app/state';
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
 	import Cells from '#lib/Cells.svelte';
@@ -15,6 +18,7 @@
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
 	import { call } from '#lib/live/api.ts';
+	import { me } from '#lib/live/me.svelte.ts';
 	import type { GameSummary, Profile, Side, Watching } from '#lib/live/wire.ts';
 	import Stone from '#lib/Stone.svelte';
 	import { outcome, rating } from '#lib/words.ts';
@@ -31,6 +35,20 @@
 	let fetching = $state(false);
 	/** The boards of the games they're playing, by game, and how many moves each has had. */
 	let playingBoards = $state.raw(new Map<number, { scene: BoardScene; played: number }>());
+	/** Whether another link has been asked for: 'sending', then 'sent', or what went wrong. */
+	let resent = $state<'' | 'sending' | 'sent' | { failed: string }>('');
+
+	/** Sends another link to confirm your email address. */
+	async function sendAgain() {
+		resent = 'sending';
+		try {
+			await call('POST', '/confirm/again');
+			resent = 'sent';
+		} catch (e) {
+			resent = { failed: e instanceof Error ? e.message : String(e) };
+		}
+	}
+
 	/** Their wins at every size together. */
 	const won = $derived(profile?.record.reduce((sum, r) => sum + r.won, 0) ?? 0);
 
@@ -133,6 +151,24 @@
 {:else}
 	{@const { player, record, playing } = profile}
 	<div class="profile">
+		{#if me.unconfirmed && me.player?.name === player.name}
+			<section class="unconfirmed" aria-labelledby="unconfirmed-heading">
+				<h2 id="unconfirmed-heading">Confirm your email address</h2>
+				<p>
+					We sent a link to <strong>{me.unconfirmed}</strong>. Open it to show the address is yours.
+				</p>
+				<div class="again">
+					<button class="primary" onclick={sendAgain} disabled={resent === 'sending' || resent === 'sent'}>
+						{resent === 'sent' ? 'Sent' : 'Send it again'}
+					</button>
+					{#if resent === 'sent'}
+						<p role="status">A new link is on its way. Check your spam folder if it doesn't arrive.</p>
+					{:else if typeof resent === 'object'}
+						<p role="alert">{resent.failed}</p>
+					{/if}
+				</div>
+			</section>
+		{/if}
 		<header>
 			<Cells name={player.name} size="var(--cells)" />
 			<div>
@@ -241,6 +277,33 @@
 
 	.ratings-area {
 		order: -1;
+	}
+
+	/* Asking you to confirm your email: above everything, in the alert colour, every visit. */
+	.unconfirmed {
+		order: -3;
+		padding: var(--space-4);
+		border: 2px solid var(--alert);
+		border-left-width: 0.5rem;
+		border-radius: var(--round);
+		background: color-mix(in oklab, var(--alert) 12%, var(--page));
+	}
+
+	.unconfirmed h2 {
+		margin: 0 0 var(--space-2);
+		color: var(--alert);
+	}
+
+	.unconfirmed .again {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
+		margin-top: var(--space-3);
+	}
+
+	.unconfirmed strong {
+		overflow-wrap: anywhere;
 	}
 
 	/* Their cells, then their name and the line under it; on a phone, the cells above, so the name

@@ -10,6 +10,22 @@ use resend_rs::types::CreateEmailBaseOptions;
 /// Who an email is from, unless VO_MAIL_FROM says otherwise. Replies go to this address.
 const FROM: &str = "Vo <hello@playvo.org>";
 
+/// `text` made safe to put in an email's HTML, as text or in an attribute's quotes.
+pub fn escape(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => safe.push_str("&amp;"),
+            '<' => safe.push_str("&lt;"),
+            '>' => safe.push_str("&gt;"),
+            '"' => safe.push_str("&quot;"),
+            '\'' => safe.push_str("&#39;"),
+            c => safe.push(c),
+        }
+    }
+    safe
+}
+
 /// An email to send: plain text, and HTML for the mail apps that show it.
 pub struct Email<'a> {
     pub to: &'a str,
@@ -59,5 +75,19 @@ impl Mail {
         let sent = resend.emails.send(message).await?;
         tracing::info!(id = %sent.id, subject = email.subject, "sent an email");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::escape;
+
+    #[test]
+    fn html_and_quotes_are_escaped() {
+        assert_eq!(
+            escape(r#"<a href="x">Tom & 'Jo'</a>"#),
+            "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jo&#39;&lt;/a&gt;"
+        );
+        assert_eq!(escape("plain-name_1"), "plain-name_1");
     }
 }

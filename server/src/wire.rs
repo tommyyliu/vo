@@ -22,6 +22,17 @@ pub struct PlayerName {
     pub guest: bool,
 }
 
+/// Who's signed in, as only they are told it (`GET /api/me`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Me {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub player: PlayerName,
+    /// The email address they've yet to confirm (server/src/confirming.rs), if they have one.
+    pub unconfirmed: Option<String>,
+}
+
 /// A message in a game's chat, as tabs are sent it. Who's sent which is `rooms::chat`'s.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]

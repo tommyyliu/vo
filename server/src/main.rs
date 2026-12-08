@@ -1,5 +1,6 @@
 mod auth;
 mod challenges;
+mod confirming;
 mod errors;
 mod games;
 mod ladder;
@@ -40,6 +41,7 @@ pub struct App {
     pub reviews: reviews::room::ReviewRooms,
     pub finished_boards: watch::FinishedBoards,
     pub lobby: lobby::Lobby,
+    pub mail: mail::Mail,
 }
 
 impl FromRef<App> for PgPool {
@@ -102,6 +104,7 @@ async fn main() {
         reviews: reviews::room::ReviewRooms::default(),
         finished_boards: watch::FinishedBoards::default(),
         lobby: lobby::Lobby::default(),
+        mail: mail::Mail::from_env(),
     };
 
     // The client's build: its pages and their files, and for a path no page was prerendered for,
@@ -124,6 +127,7 @@ async fn main() {
         .nest(
             "/api",
             auth::routes()
+                .merge(confirming::routes())
                 .merge(challenges::routes())
                 .merge(games::routes())
                 .merge(players::routes())

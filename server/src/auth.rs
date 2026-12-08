@@ -24,8 +24,8 @@ use sqlx::{PgExecutor, PgPool};
 use tokio::sync::Semaphore;
 
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::wire::PlayerName;
-use crate::{App, names, random};
+use crate::wire::{Me, PlayerName};
+use crate::{App, confirming, names, random};
 
 const COOKIE: &str = "vo_session";
 /// The session cookie's attributes. `Secure` keeps the cookie to HTTPS, which the site always is
@@ -85,10 +85,7 @@ impl Player {
     }
 }
 
-async fn signup(
-    State(db): State<PgPool>,
-    Json(body): Json<SignUp>,
-) -> ApiResult<impl IntoResponse> {
+async fn signup(State(app): State<App>, Json(body): Json<SignUp>) -> ApiResult<impl IntoResponse> {
     let name = body.name.trim();
     let email = body.email.trim().to_lowercase();
     if !valid_name(name) {
@@ -103,7 +100,7 @@ async fn signup(
 
     let hash = hash_password(body.password).await?;
 
-    let mut tx = db.begin().await.map_err(internal)?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
     let player: i64 = sqlx::query_scalar("insert into player (name) values ($1) returning id")
         .bind(name)
         .fetch_one(&mut *tx)
@@ -119,7 +116,9 @@ async fn signup(
     .await
     .map_err(|e| taken(e, ApiError::EmailTaken))?;
     let cookie = start_session(&mut *tx, player).await?;
+    let link = confirming::new_link(&mut tx, &email).await?;
     tx.commit().await.map_err(internal)?;
+    confirming::send(&app.mail, email, name.to_owned(), link);
 
     let me = PlayerName {
         name: name.to_owned(),
@@ -171,9 +170,16 @@ async fn logout(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<impl 
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cleared)]))
 }
 
-async fn me(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<Json<PlayerName>> {
+/// Who's signed in, as only they are told it: with the email address they've yet to confirm.
+async fn me(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<Json<Me>> {
     let player = require_player(&db, &headers).await?;
-    Ok(Json(player.shown()))
+    let unconfirmed = confirming::unconfirmed(&db, player.id)
+        .await
+        .map_err(internal)?;
+    Ok(Json(Me {
+        player: player.shown(),
+        unconfirmed,
+    }))
 }
 
 /// Makes this browser a guest, unless it already plays as someone, and answers who it plays as.
@@ -271,7 +277,8 @@ fn session_token(headers: &HeaderMap) -> Option<&str> {
         .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
 }
 
-fn token_hash(token: &str) -> Vec<u8> {
+/// What's kept of a token given out, a session's or a link's: its SHA-256.
+pub fn token_hash(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 

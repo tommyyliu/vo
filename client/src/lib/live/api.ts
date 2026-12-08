@@ -1,4 +1,4 @@
-// Calls to this site's API: server/src/auth.rs, server/src/challenges.rs and server/src/games.rs. When it says no, it says
+// Calls to this site's API: server/src/auth.rs, server/src/confirming.rs, server/src/challenges.rs and server/src/games.rs. When it says no, it says
 // why as a kind (server/src/errors.rs), and this puts the kind into words, as the pages do for the
 // refusals that come over sockets.
 
@@ -23,6 +23,9 @@ export const API_ERRORS: Record<ApiError, string> = {
   noSuchGame: "There's no such game.",
   noSuchPlayer: "There's no player by that name.",
   gameNotOver: "This game is still being played. It can be reviewed once it's over.",
+  badLink: "This link has been used or has expired.",
+  nothingToConfirm: "Your email address is confirmed already.",
+  tooSoon: "An email went a moment ago. Wait a minute before asking for another.",
   internal: "Something went wrong on the server. Try again.",
 };
 
