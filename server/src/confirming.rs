@@ -87,14 +87,17 @@ pub fn send(mail: &Mail, email: String, name: String, token: String) {
              <p>It works for {LINK_DAYS} days. If you didn't sign up for Vo, ignore this email: \
              nothing happens until the link is opened.</p>"
         );
+        // One key per link: tries at sending this one are one email, and another link another.
+        let key = format!("confirm/{}", hex(&token_hash(&token)[..16]));
         let email = Email {
+            key: &key,
             to: &email,
             subject: "Confirm your email for Vo",
             text: &text,
             html: &html,
         };
         if let Err(error) = mail.send(&email).await {
-            tracing::warn!(%error, "couldn't send a confirmation email");
+            tracing::error!(%error, "couldn't send a confirmation email, even trying again");
         }
     });
 }
@@ -185,4 +188,9 @@ pub async fn unconfirmed(db: &PgPool, player: i64) -> sqlx::Result<Option<String
     .bind(player)
     .fetch_optional(db)
     .await
+}
+
+/// Bytes as hex digits.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

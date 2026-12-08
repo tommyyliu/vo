@@ -11,6 +11,8 @@ rules = { path = "../rules" }
 # Email, through Resend's API (mail.rs). rustls rather than OpenSSL: nothing more for the server
 # to install.
 resend-rs = { version = "0.41.0", default-features = false, features = ["rustls-tls"] }
+# The same HTTP client resend-rs uses, given timeouts, which its own doesn't have (mail.rs).
+reqwest = { version = "0.13.5", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 # `float_roundtrip` parses every number to exactly the f64 the browser sent. Without it a
 # coordinate can come out one bit off, and the server would play a slightly different stone.

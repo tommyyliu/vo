@@ -65,7 +65,9 @@ async fn main() {
         let to = std::env::args()
             .nth(2)
             .expect("usage: vo-server mail <address>");
+        let key = random::hex(16).expect("randomness for the email's key");
         let email = mail::Email {
+            key: &key,
             to: &to,
             subject: "Vo can send email",
             text: "This is a test from the server at playvo.org. Nothing to do.",
