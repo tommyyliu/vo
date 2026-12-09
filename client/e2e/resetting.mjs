@@ -1,7 +1,8 @@
 // Setting a forgotten password again (server/src/resetting.rs). The log-in page leads to asking for a
 // link, which answers the same whether the address has an account or not, and sends at most one a
-// minute. Opening the link and choosing a password logs in there and out everywhere else, confirms
-// the address, and uses up every link sent for it. A link works once, and not after an hour.
+// minute and five a day. Opening the link and choosing a password logs in there and out everywhere
+// else, confirms the address, and uses up every link sent for it. A link works once, and not after an
+// hour.
 //
 // The server here has no key to send email with, so a link's token is written straight into the
 // database, as one sent would be.
@@ -40,10 +41,23 @@ const name = await signUp(you);
   check((await page.getByRole("status").innerText()).includes("on its way"), "asking says a link is on its way");
   check(linksSentTo(name) === 1, "and one is made for the account's address");
 
-  const again = await api(page, "POST", "/reset/ask", { email: name });
+  const nobody = await api(page, "POST", "/reset/ask", { email: `nobody-${name}@example.com` });
   const twice = await api(page, "POST", "/reset/ask", { email: `${name}@example.com` });
   check(twice.status === 204 && linksSentTo(name) === 1, "asking again straight away answers the same, and sends no other");
-  check(again.status === 204, "an address with no account answers the same too");
+  check(nobody.status === 204, "an address with no account answers the same too");
+
+  // Four more a minute apart, as if sent through the day: five is the day's last.
+  for (let sent = 1; sent <= 4; sent++) {
+    sql(`update password_reset set created = created - interval '2 minutes' where subject = '${name.toLowerCase()}@example.com'`);
+    await api(page, "POST", "/reset/ask", { email: `${name}@example.com` });
+  }
+  check(linksSentTo(name) === 5, "asked for through the day, links go, five of them");
+  sql(`update password_reset set created = created - interval '2 minutes' where subject = '${name.toLowerCase()}@example.com'`);
+  const sixth = await api(page, "POST", "/reset/ask", { email: `${name}@example.com` });
+  check(sixth.status === 204 && linksSentTo(name) === 5, "and a sixth that day isn't sent, though the answer is the same");
+  sql(`update password_reset set created = created - interval '1 day' where subject = '${name.toLowerCase()}@example.com'`);
+  await api(page, "POST", "/reset/ask", { email: `${name}@example.com` });
+  check(linksSentTo(name) === 1, "the next day one goes again, and the day before's are cleared out");
   await page.context().close();
 }
 

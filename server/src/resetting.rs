@@ -2,8 +2,9 @@
 //! opens it choose a new one.
 //!
 //! Asking for a link (`POST /api/reset/ask`) answers the same whatever the address, so nobody can
-//! find out from it who has an account: a link goes only to an address that has one, and only if
-//! the last went more than a minute ago. A link works for an hour, and once. It opens the site's
+//! find out from it who has an account: a link goes only to an address that has one, only if the
+//! last went more than a minute ago, and no more than `PER_DAY` a day, so nobody can bury an
+//! address in them, or spend the site's sending quota on it. A link works for an hour, and once. It opens the site's
 //! /reset page, which asks for the new password and sends it with the token (`POST /api/reset`),
 //! so a mail app that fetches the link to preview it uses up nothing.
 //!
@@ -30,6 +31,8 @@ use crate::wire::PlayerName;
 const LINK_MINUTES: i32 = 60;
 /// How soon after one link another may be sent to the same address.
 const AGAIN_AFTER_SECONDS: f64 = 60.0;
+/// The most links sent to one address in a day.
+const PER_DAY: i64 = 5;
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -42,15 +45,14 @@ struct Ask {
     email: String,
 }
 
-/// Sends a link to `email` if it has an account and wasn't sent one a moment ago. Answers the same
-/// either way.
+/// Sends a link to `email` if it has an account, wasn't sent one a moment ago, and hasn't had its
+/// day's links. Answers the same either way.
 async fn ask(State(app): State<App>, Json(body): Json<Ask>) -> ApiResult<StatusCode> {
     let email = body.email.trim().to_lowercase();
     let mut tx = app.db.begin().await.map_err(internal)?;
-    // Links that have expired, anyone's, are cleared out as one is asked for: nothing else would,
-    // since only using one uses it up.
-    sqlx::query("delete from password_reset where created < now() - make_interval(mins => $1)")
-        .bind(LINK_MINUTES)
+    // Links from over a day ago, anyone's, are cleared out as one is asked for: nothing else would,
+    // since only using one uses it up. Those expired within the day are kept, to count against it.
+    sqlx::query("delete from password_reset where created < now() - interval '1 day'")
         .execute(&mut *tx)
         .await
         .map_err(internal)?;
@@ -69,16 +71,17 @@ async fn ask(State(app): State<App>, Json(body): Json<Ask>) -> ApiResult<StatusC
         tx.commit().await.map_err(internal)?;
         return Ok(StatusCode::NO_CONTENT);
     };
-    let recent: bool = sqlx::query_scalar(
-        "select exists (select 1 from password_reset
-                        where subject = $1 and created > now() - make_interval(secs => $2))",
+    let (recent, today): (bool, i64) = sqlx::query_as(
+        "select coalesce(bool_or(created > now() - make_interval(secs => $2)), false), count(*)
+         from password_reset
+         where subject = $1 and created > now() - interval '1 day'",
     )
     .bind(&email)
     .bind(AGAIN_AFTER_SECONDS)
     .fetch_one(&mut *tx)
     .await
     .map_err(internal)?;
-    if recent {
+    if recent || today >= PER_DAY {
         tx.commit().await.map_err(internal)?;
         return Ok(StatusCode::NO_CONTENT);
     }
