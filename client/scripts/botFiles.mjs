@@ -1,5 +1,5 @@
 // Keeps a folder holding exactly the bot's files that a release pins (src/lib/bot/release.json), in
-// a folder of the release's own (bot/bot-v1.0/), each checked against the size and hash the release
+// a folder of the release's own (bot/bot-v1.1/), each checked against the size and hash the release
 // gives, with its compressed copies beside it (./compress.mjs). scripts/fetch-bot.mjs runs it for the
 // build. A release's files are never changed under the same name, so a browser may keep them for good.
 //

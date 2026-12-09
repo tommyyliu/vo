@@ -1,10 +1,10 @@
 {
-	"$comment": "The bot release Vo plays with: vgo's bot-v1.0, its files' names, sizes and hashes as its manifest.json gives them. scripts/fetch-bot.mjs puts these files in static/bot/<tag>/ and checks each; the bot's loader (./load.ts) finds each by its role here, which is Vo's, and counts its download against the sizes. A new release is a change here, from that release's manifest.json.",
+	"$comment": "The bot release Vo plays with: vgo's bot-v1.1, its files' names, sizes and hashes as its manifest.json gives them. scripts/fetch-bot.mjs puts these files in static/bot/<tag>/ and checks each; the bot's loader (./load.ts) finds each by its role here, which is Vo's, and counts its download against the sizes. A new release is a change here, from that release's manifest.json.",
 	"repository": "https://github.com/tommyyliu/vgo",
-	"tag": "bot-v1.0",
+	"tag": "bot-v1.1",
 	"files": [
 		{ "name": "vgo-bot-30786b16.js", "role": "bundle", "size": 463277, "sha256": "30786b161d6807d15b50941f94cf66492086e529533424725f4194180511c5bb" },
-		{ "name": "model-e5affd23.onnx", "role": "model", "size": 17129032, "sha256": "e5affd23b4ac96abcbae2c3de126506e7f0e9114b25577e61ec90a9474ca1fae" },
+		{ "name": "model-58ba49ee.onnx", "role": "model", "size": 17133137, "sha256": "58ba49eed07868f83a676d6d7a774dc41fb77987a46eb328e2fe7fa0c23477f4" },
 		{ "name": "ort.all.min.mjs", "role": "onnxruntime", "size": 731232, "sha256": "0c1e76607139b7876c39cbcd3b86e6202b55581d17cfc079282f98fcfdbe11be" },
 		{ "name": "ort-wasm-simd-threaded.jsep.mjs", "role": "onnxruntime-glue", "size": 46839, "sha256": "2fb14505d39926e4c544de8c57fe59a2f2bc74caba6f71890be9afecc5046758" },
 		{ "name": "ort-wasm-simd-threaded.jsep.wasm", "role": "onnxruntime-wasm", "size": 21663894, "sha256": "185b0861a6cd6cbdfb057289338090436483cc59e10a7bc83bd167b15531a51b" }
