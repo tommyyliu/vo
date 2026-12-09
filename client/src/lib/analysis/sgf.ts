@@ -284,12 +284,19 @@ interface Written {
   readonly dead?: readonly Point[];
 }
 
+/** Stones agreed dead, and the node of the tree where the game they ended is: its last move. */
+export interface DeadAt {
+  readonly at: TreeNode;
+  readonly stones: readonly Point[];
+}
+
 /**
- * The record of `root`'s tree: every variation, setup and comment in it. `rules` is the rules'
- * version, noted with the app's name.
+ * The record of `root`'s tree: every variation, setup and comment in it, and the stones the game's
+ * players agreed were dead, if `dead` says where. `rules` is the rules' version, noted with the
+ * app's name.
  */
-export function writeRecord(root: TreeNode, info: GameInfo, rules: string): string {
-  return write(root.state.position, root, info, rules);
+export function writeRecord(root: TreeNode, info: GameInfo, rules: string, dead?: DeadAt): string {
+  return write(root.state.position, root, info, rules, dead);
 }
 
 /**
@@ -307,7 +314,8 @@ export function writeLine(start: Position, moves: readonly PlayedMove[], info: G
   return write(start, { action: null, comment: "", children: next, ...(moves.length ? {} : { dead }) }, info, rules);
 }
 
-function write(start: Position, root: Written, info: GameInfo, rules: string): string {
+function write(start: Position, root: Written, info: GameInfo, rules: string, deadAt?: { readonly at: Written; readonly stones: readonly Point[] }): string {
+  const deadOf = (node: Written) => node.dead ?? (deadAt?.at === node ? deadAt.stones : []);
   const pointText = ({ x, y }: Point) => `${exact(x)},${exact(y)}`;
   const property = (key: string, value: string | undefined) => (value ? `${key}[${escape(value)}]` : "");
   const points = (key: string, values: readonly Point[]) =>
@@ -324,7 +332,7 @@ function write(start: Position, root: Written, info: GameInfo, rules: string): s
   let head = `;FF[4]CA[UTF-8]AP[Vo:${rules}]GM[VO]SZ[1]RA[${exact(radius)}]KM[${exact(komi)}]`;
   head += setupText({ add: stones, remove: [], toMove: toMove === "W" ? "W" : null });
   head += property("PB", info.black) + property("PW", info.white) + property("RE", info.result) + property("C", root.comment);
-  head += points("VD", root.dead ?? []);
+  head += points("VD", deadOf(root));
 
   const sequence = (node: Written): string => {
     const { action } = node;
@@ -336,7 +344,7 @@ function write(start: Position, root: Written, info: GameInfo, rules: string): s
       text += setupText(action.edit);
     }
     // A note is a node with nothing but what's said of it.
-    return text + points("VD", node.dead ?? []) + property("C", node.comment) + after(node);
+    return text + points("VD", deadOf(node)) + property("C", node.comment) + after(node);
   };
   // A line goes on in place; only where it branches does each way go in brackets.
   const after = (node: Written): string => {

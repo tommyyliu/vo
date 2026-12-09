@@ -132,6 +132,15 @@ describe("AnalysisBoard", () => {
     expect(AnalysisBoard.ofFile(rules, "setup.sgf", saved).board.sgf().text).toBe(saved);
   });
 
+  it("writes the stones agreed dead at the game's last move, and nowhere else", () => {
+    const pass: Move = { kind: "pass" };
+    const board = AnalysisBoard.ofGame(rules, "7", { ...record([at(0.1), at(0.2), pass, pass]), dead: [0] });
+    const saved = board.sgf().text;
+    expect(saved).toContain(";B[0.1,0.5];W[0.2,0.5];B[];W[]VD[0.1,0.5]");
+    expect(saved.match(/VD\[/g)).toHaveLength(1);
+    expect(AnalysisBoard.ofGame(rules, "7", record([at(0.1)])).sgf().text).not.toContain("VD[");
+  });
+
   it("deletes what's said along with the moves", () => {
     const board = empty();
     board.play(at(0.1));

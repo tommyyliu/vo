@@ -18,7 +18,7 @@ import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, t
 import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
 import { reconcile } from "./reconcile";
-import { gameLine, readRecord, replay, resultForRecord, SgfError, writeRecord, type GameInfo } from "./sgf";
+import { gameLine, readRecord, replay, resultForRecord, SgfError, writeRecord, type DeadAt, type GameInfo } from "./sgf";
 import { MoveTree, endOfLine, everyNode, inTree, moveNumber, sibling, type NodeAction, type Spot, type TreeNode } from "./tree.svelte";
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
@@ -279,7 +279,17 @@ export class AnalysisBoard {
           : origin.kind === "file"
             ? origin.name
             : "vo-analysis.sgf";
-    return { name, text: writeRecord(this.tree.root, this.#info(), this.#rules.version) };
+    return { name, text: writeRecord(this.tree.root, this.#info(), this.#rules.version, this.#deadAt()) };
+  }
+
+  /** Where the game ended with stones agreed dead, if it did: its last move, and those stones. */
+  #deadAt(): DeadAt | undefined {
+    if (this.origin.kind !== "game" && this.origin.kind !== "review") return undefined;
+    const { dead, moves } = this.origin.record;
+    const end = dead.length > 0 ? [...this.#played].find((node) => moveNumber(node) === moves.length) : undefined;
+    if (!end) return undefined;
+    const { stones } = end.state.position;
+    return { at: end, stones: dead.map((stone) => stones[stone]!) };
   }
 
   /** What a record of this analysis says of its game: its players and result, for a game or a review of one. */
