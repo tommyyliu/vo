@@ -9,7 +9,6 @@
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
 	import { saveFile } from '#lib/analysis/download.ts';
-	import { resultForRecord, writeLine } from '#lib/analysis/sgf.ts';
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
@@ -17,7 +16,7 @@
 	import { stoneAt } from '#lib/board/marking.ts';
 	import { komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
-	import { emptyPosition, shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
+	import { shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import { LocalGame } from '#lib/local/localGame.svelte.ts';
 	import Seat from '#lib/Seat.svelte';
@@ -64,20 +63,15 @@
 		game = new LocalGame(rules, radiusForSize(size), komiForSize(size), { markDead: true });
 	}
 
-	/**
-	 * Saves the game so far as an SGF file: its moves, and once it's over, its result and the stones
-	 * agreed dead. Named for when it was saved, since a game here has no other name.
-	 */
+	/** Saves the game so far as an SGF file, named for when, since a game here has no other name. */
 	function saveSgf(): void {
-		if (!game || !model) return;
-		const { position, analysis } = model;
-		const result = game.finished ? resultForRecord({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }) : undefined;
-		const dead = game.dead.map((stone) => game!.position.stones[stone]!);
-		const start = emptyPosition(position.radius, position.komi);
-		const moves = game.played.map(({ move }) => move);
-		const text = writeLine(start, moves, { black: 'Black', white: 'White', result }, rules.version, dead);
-		const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
-		saveFile({ name: `vo-local-${stamp}.sgf`, text });
+		if (game) saveFile({ name: `vo-local-${stamp(new Date())}.sgf`, text: game.sgf() });
+	}
+
+	/** A time as this browser tells it, for a file's name: 2026-12-09-1430. */
+	function stamp(time: Date): string {
+		const two = (n: number) => String(n).padStart(2, '0');
+		return `${time.getFullYear()}-${two(time.getMonth() + 1)}-${two(time.getDate())}-${two(time.getHours())}${two(time.getMinutes())}`;
 	}
 
 	function onaim(at: Point | null): void {
@@ -107,7 +101,7 @@
 	<p>Loading the rules…</p>
 {:else}
 	{@const { position, analysis } = model}
-	{@const { finished, mayUndo } = game}
+	{@const { finished, mayUndo, result } = game}
 	{@const toMove = position.toMove}
 	{@const other = toMove === 'B' ? 'W' : 'B'}
 	{#snippet seat(side: Color)}
@@ -144,8 +138,8 @@
 		{/snippet}
 		{#snippet far()}{@render seat('W')}{/snippet}
 		{#snippet news()}
-			{#if finished}
-				<p><strong>{ending({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }, SIDE_NAME)}.</strong></p>
+			{#if result}
+				<p><strong>{ending(result, SIDE_NAME)}.</strong></p>
 			{:else if marking}
 				<Decision><p>Both passed.</p></Decision>
 			{:else if passEnds}

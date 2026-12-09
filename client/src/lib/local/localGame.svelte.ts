@@ -13,12 +13,14 @@
 // note with each move, such as what the bot thought of its own (./botGame.svelte.ts), which goes
 // when the move is taken back.
 
+import { resultForRecord, writeGame } from "../analysis/sgf";
 import { groupOf, marked, type Marked } from "../board/marking";
 import type { Aim } from "../board/model";
 import { boardOf, emptyPosition, isStep, passWouldEnd, type Board, type Played, type Position, type Rules, type Step } from "../board/rules";
+import type { GameResult } from "../live/wire";
 
 /** What a game at one screen uses of the rules: to play its moves, take them back, and analyse where they lead. */
-export type LocalRules = Pick<Rules, "analyze" | "play" | "unplay">;
+export type LocalRules = Pick<Rules, "analyze" | "play" | "unplay" | "version">;
 
 /** A move as the game keeps it: as played, with the note it was played with, if any. */
 export interface Kept<Note> extends Played {
@@ -67,6 +69,22 @@ export class LocalGame<Note = never> {
   /** Every move played, first to last. */
   get played(): readonly Kept<Note>[] {
     return this.#played;
+  }
+
+  /** How it ended, once it has: scored without the stones agreed dead. Null while it goes on. */
+  get result(): GameResult | null {
+    if (!this.finished) return null;
+    const { winner, margin } = (this.marked?.board ?? this.board).analysis;
+    return { endedBy: "passes", winner, margin };
+  }
+
+  /** The game so far as an SGF record: its moves, and once it's over, its result and the stones agreed dead. */
+  sgf(): string {
+    const { radius, komi, stones } = this.position;
+    const moves = this.#played.map(({ move }) => move);
+    const result = this.result ? resultForRecord(this.result) : undefined;
+    const dead = this.dead.map((stone) => stones[stone]!);
+    return writeGame({ radius, komi, moves }, { result }, this.#rules.version, dead);
   }
 
   /** Whether a move can be taken back: one has been played, and the game goes on. */

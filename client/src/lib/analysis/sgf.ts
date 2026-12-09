@@ -285,18 +285,16 @@ const escape = (value: string) => value.replace(/[\\\]]/g, (c) => "\\" + c);
 /** The shortest decimal that reads back to the very same double. */
 const exact = (value: number) => String(value);
 
-/** A node as a record is written from it: a tree's, or a game's line of moves. */
+/** A node as a record is written from it: a tree's, or a record's (`RecordNode`). */
 interface Written {
   readonly action: NodeAction | null;
   readonly comment: string;
   readonly children: readonly Written[];
-  /** Stones agreed dead, at a game's end. */
-  readonly dead?: readonly Point[];
 }
 
 /** Stones agreed dead, and the node of the tree where the game they ended is: its last move. */
-export interface DeadAt {
-  readonly at: TreeNode;
+export interface DeadAt<Node extends Written = TreeNode> {
+  readonly at: Node;
   readonly stones: readonly Point[];
 }
 
@@ -310,22 +308,20 @@ export function writeRecord(root: TreeNode, info: GameInfo, rules: string, dead?
 }
 
 /**
- * The record of a game played from `start`: its moves, one line with nothing tried or said, and the
- * stones its players agreed were dead at the end, if they marked any. `rules` is as for `writeRecord`.
+ * The record of a game's moves, one line with nothing tried or said (`gameLine`), and the stones
+ * its players agreed were dead, noted on its last move. `rules` is as for `writeRecord`.
  */
-export function writeLine(start: Position, moves: readonly PlayedMove[], info: GameInfo, rules: string, dead: readonly Point[] = []): string {
-  // Built from the end: the last move carries the stones agreed dead.
-  let next: Written[] = [];
-  moves.forEach((_, k) => {
-    const index = moves.length - 1 - k;
-    next = [{ action: { kind: "move", move: moves[index]! }, comment: "", children: next, ...(k === 0 ? { dead } : {}) }];
-  });
-  // With no moves, they're on the board it starts from.
-  return write(start, { action: null, comment: "", children: next, ...(moves.length ? {} : { dead }) }, info, rules);
+export function writeGame(game: GameMoves, info: GameInfo, rules: string, dead: readonly Point[]): string {
+  const line = gameLine(game);
+  const root: Written = { action: null, comment: line.comment, children: line.children };
+  let end = root;
+  while (end.children[0]) end = end.children[0];
+  return write(line.position, root, info, rules, dead.length > 0 ? { at: end, stones: dead } : undefined);
 }
 
-function write(start: Position, root: Written, info: GameInfo, rules: string, deadAt?: { readonly at: Written; readonly stones: readonly Point[] }): string {
-  const deadOf = (node: Written) => node.dead ?? (deadAt?.at === node ? deadAt.stones : []);
+/** The record of the tree from `root`, a node on the board `start`, with `dead` noted where it says. */
+function write(start: Position, root: Written, info: GameInfo, rules: string, dead?: DeadAt<Written>): string {
+  const deadOn = (node: Written) => (node === dead?.at ? dead.stones : []);
   const pointText = ({ x, y }: Point) => `${exact(x)},${exact(y)}`;
   const property = (key: string, value: string | undefined) => (value ? `${key}[${escape(value)}]` : "");
   const points = (key: string, values: readonly Point[]) =>
@@ -342,7 +338,7 @@ function write(start: Position, root: Written, info: GameInfo, rules: string, de
   let head = `;FF[4]CA[UTF-8]AP[Vo:${rules}]GM[VO]SZ[1]RA[${exact(radius)}]KM[${exact(komi)}]`;
   head += setupText({ add: stones, remove: [], toMove: toMove === "W" ? "W" : null });
   head += property("PB", info.black) + property("PW", info.white) + property("RE", info.result) + property("C", root.comment);
-  head += points("VD", deadOf(root));
+  head += points("VD", deadOn(root));
 
   const sequence = (node: Written): string => {
     const { action } = node;
@@ -354,7 +350,7 @@ function write(start: Position, root: Written, info: GameInfo, rules: string, de
       text += setupText(action.edit);
     }
     // A note is a node with nothing but what's said of it.
-    return text + points("VD", deadOf(node)) + property("C", node.comment) + after(node);
+    return text + points("VD", deadOn(node)) + property("C", node.comment) + after(node);
   };
   // A line goes on in place; only where it branches does each way go in brackets.
   const after = (node: Written): string => {
@@ -383,8 +379,15 @@ export function resultForRecord({ endedBy, winner, margin }: GameResult): string
   }
 }
 
-/** A finished game's own moves as a record, with nothing tried or said: what a review is until it's changed. */
-export function gameLine(game: { radius: number; komi: number; moves: readonly Move[] }): SgfRecord {
+/** A game as its moves: played on an empty board with stones of this radius and this komi, Black first. */
+export interface GameMoves {
+  readonly radius: number;
+  readonly komi: number;
+  readonly moves: readonly Move[];
+}
+
+/** A game's own moves as a record, with nothing tried or said: what a review is until it's changed. */
+export function gameLine(game: GameMoves): SgfRecord {
   let children: RecordNode[] = [];
   for (let index = game.moves.length - 1; index >= 0; index--) {
     // Black moves first, and the sides take turns, a pass as much as a stone.

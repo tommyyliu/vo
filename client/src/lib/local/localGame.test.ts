@@ -107,6 +107,17 @@ describe("LocalGame", () => {
     expect(game.marking).toBeNull();
   });
 
+  it("saves the game as SGF: its moves, and once it's over, its result", () => {
+    // Stones agreed dead are drawn to score them, which takes the real rules: e2e/local.mjs saves them.
+    const game = new LocalGame(rules, RADIUS, KOMI, { markDead: true });
+    game.place(aimAt(game, { kind: "place", x: 0.5, y: 0.5 }));
+    game.pass();
+    game.pass();
+    expect(game.sgf(), "no result until it's over").not.toContain("RE[");
+    game.accept();
+    expect(game.sgf()).toMatch(/AP\[Vo:stand-in\].*RE\[[^\]]+\];B\[0\.5,0\.5\];W\[\];B\[\]\)\n$/);
+  });
+
   it("with dead stones to mark, takes back both passes on resuming", () => {
     const game = new LocalGame(rules, RADIUS, KOMI, { markDead: true });
     game.place(aimAt(game, { kind: "place", x: 0.5, y: 0.5 }));
