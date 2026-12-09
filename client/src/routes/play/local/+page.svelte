@@ -4,9 +4,12 @@
 	// it at the table (#lib/Table.svelte), as a game online is seated, and turns presses into moves.
 	// Nothing reaches the server, and a refresh starts a new game. Two passes stop play to mark dead
 	// stones: a press marks or unmarks the group under it, and one Accept, for both players at this
-	// screen, ends the game scored without them.
+	// screen, ends the game scored without them. Save SGF saves the game so far as a file, to open on
+	// the analysis board or in another program.
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
+	import { saveFile } from '#lib/analysis/download.ts';
+	import { resultForRecord, writeLine } from '#lib/analysis/sgf.ts';
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
@@ -14,7 +17,7 @@
 	import { stoneAt } from '#lib/board/marking.ts';
 	import { komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
-	import { shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
+	import { emptyPosition, shareToWin, type Color, type Point, type Rules } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import { LocalGame } from '#lib/local/localGame.svelte.ts';
 	import Seat from '#lib/Seat.svelte';
@@ -59,6 +62,22 @@
 		// The size the front page chose, from the link: ?size=13.
 		size = sizeAsked(new URLSearchParams(location.search));
 		game = new LocalGame(rules, radiusForSize(size), komiForSize(size), { markDead: true });
+	}
+
+	/**
+	 * Saves the game so far as an SGF file: its moves, and once it's over, its result and the stones
+	 * agreed dead. Named for when it was saved, since a game here has no other name.
+	 */
+	function saveSgf(): void {
+		if (!game || !model) return;
+		const { position, analysis } = model;
+		const result = game.finished ? resultForRecord({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }) : undefined;
+		const dead = game.dead.map((stone) => game!.position.stones[stone]!);
+		const start = emptyPosition(position.radius, position.komi);
+		const moves = game.played.map(({ move }) => move);
+		const text = writeLine(start, moves, { black: 'Black', white: 'White', result }, rules.version, dead);
+		const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+		saveFile({ name: `vo-local-${stamp}.sgf`, text });
 	}
 
 	function onaim(at: Point | null): void {
@@ -137,13 +156,22 @@
 		{#snippet moves()}
 			{#if finished}
 				<button class="primary" onclick={newGame}>New game</button>
+				<button class="plain save" onclick={saveSgf}>Save SGF</button>
 			{:else if marking}
 				<button class="primary" onclick={() => game?.accept()}>Accept</button>
 				<button onclick={() => game?.resume()}>Resume play</button>
 			{:else}
 				<button class:final={passEnds} onclick={() => game?.pass()}>{passEnds ? 'Pass and mark' : 'Pass'}</button>
 				<button disabled={!mayUndo} onclick={() => game?.undo()}>Undo</button>
+				<button class="plain save" onclick={saveSgf}>Save SGF</button>
 			{/if}
 		{/snippet}
 	</Table>
 {/if}
+
+<style>
+	/* Saving is set apart from the moves. */
+	.save {
+		margin-left: auto;
+	}
+</style>

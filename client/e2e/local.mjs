@@ -1,6 +1,7 @@
 // Two people at one screen, on /play/local: playing, taking back and passing, the board size from the
 // Play page, and how fingers, pens and mice aim and play.
 
+import { readFileSync } from "node:fs";
 import { SITE, check, done, newPage, person, sizeSlider, stones } from "./lib.mjs";
 
 /** How far above a finger a held or sliding touch aims, in pixels. */
@@ -53,6 +54,10 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
   await play.getByRole("button", { name: "Accept" }).click();
   check(/won by|A tie/.test(await news()) && (await play.locator(".board.playable").count()) === 0, `one Accept ends it, and the board takes no more: "${await news()}"`);
   check((await play.locator(".board svg circle[opacity]").count()) > 0, "the stones agreed dead stay crossed");
+  const [saved] = await Promise.all([play.waitForEvent("download"), play.getByRole("button", { name: "Save SGF" }).click()]);
+  const sgf = readFileSync(await saved.path(), "utf8");
+  check(/^vo-local-.*\.sgf$/.test(saved.suggestedFilename()), `Save SGF saves a file: ${saved.suggestedFilename()}`);
+  check(/GM\[VO\]/.test(sgf) && /RE\[[BW]\+[\d.]+\]/.test(sgf) && /VD\[[\d.]+,[\d.]+\]/.test(sgf) && (sgf.match(/;[BW]\[/g) ?? []).length === 4, `with every move, the result and the stones agreed dead: ${sgf.trim()}`);
   check((await undo.count()) === 0, "and nothing can be taken back once it's over");
   await play.getByRole("button", { name: "New game" }).click();
   check((await stones(play)) === 0 && (await toPlay()) === "Black", "New game starts over");

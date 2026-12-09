@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { emptyPosition, type Color, type Move } from "../board/rules";
 import { standInRules } from "../board/standInRules";
 import { stepWith } from "./analysisBoard.svelte";
-import { SgfError, parse, readRecord, readResult, replay, resultForRecord, writeRecord } from "./sgf";
+import { SgfError, parse, readRecord, readResult, replay, resultForRecord, writeLine, writeRecord } from "./sgf";
 import { endOfLine, moveNumber, MoveTree, type TreeNode } from "./tree.svelte";
 import selfPlay from "./fixtures/vgo-self-play.sgf?raw";
 
@@ -208,5 +208,16 @@ describe("readResult", () => {
     expect(readResult("Draw")).toEqual({ endedBy: "passes", winner: null, margin: 0 });
     expect(readResult("B+Forfeit")).toEqual({ endedBy: "abandonment", winner: "B", margin: null });
     for (const text of ["Void", "?", "B+", "W+x"]) expect(readResult(text)).toBeNull();
+  });
+
+  it("writes a game's line of moves, with the stones agreed dead on its last, and reads it back", () => {
+    const start = emptyPosition(1 / 18, 0.09);
+    const moves = [{ ...at(0.5), color: "B" as const }, { ...at(0.25), color: "W" as const }, { ...PASS, color: "B" as const }, { ...PASS, color: "W" as const }];
+    const text = writeLine(start, moves, { black: "Black", white: "White", result: "B+0.4" }, "abc", [{ x: 0.25, y: 0.5 }]);
+    expect(text).toBe("(;FF[4]CA[UTF-8]AP[Vo:abc]GM[VO]SZ[1]RA[0.05555555555555555]KM[0.09]PB[Black]PW[White]RE[B+0.4];B[0.5,0.5];W[0.25,0.5];B[];W[]VD[0.25,0.5])\n");
+    const t = tree();
+    expect(replay(t, readRecord(text))).toEqual([]);
+    expect(moveNumber(endOfLine(t.root))).toBe(4);
+    expect(writeLine(start, [], {}, "abc")).toBe("(;FF[4]CA[UTF-8]AP[Vo:abc]GM[VO]SZ[1]RA[0.05555555555555555]KM[0.09])\n");
   });
 });

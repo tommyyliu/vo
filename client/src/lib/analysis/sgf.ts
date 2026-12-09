@@ -8,7 +8,9 @@
 // game: ours is "x,y" in board units, each number the shortest decimal that reads back to the very
 // same double, since legality turns on differences far below any rounding we'd choose. B[] is a
 // pass. AB, AW and AE set stones on the board by hand and clear points, and PL says whose turn it is
-// after, as the spec has them. RA, the stone radius, is a property of our own. SZ[1] says the board
+// after, as the spec has them. RA, the stone radius, is a property of our own, and so is VD, on a
+// game's last node: the stones its players agreed were dead, which its result was scored without,
+// since Go's own properties for territory have no meaning on a Voronoi board. SZ[1] says the board
 // is the unit square.
 // Records from vgo, which wrote GM[VGO], read the same.
 //
@@ -273,11 +275,39 @@ const escape = (value: string) => value.replace(/[\\\]]/g, (c) => "\\" + c);
 /** The shortest decimal that reads back to the very same double. */
 const exact = (value: number) => String(value);
 
+/** A node as a record is written from it: a tree's, or a game's line of moves. */
+interface Written {
+  readonly action: NodeAction | null;
+  readonly comment: string;
+  readonly children: readonly Written[];
+  /** Stones agreed dead, at a game's end. */
+  readonly dead?: readonly Point[];
+}
+
 /**
  * The record of `root`'s tree: every variation, setup and comment in it. `rules` is the rules'
  * version, noted with the app's name.
  */
 export function writeRecord(root: TreeNode, info: GameInfo, rules: string): string {
+  return write(root.state.position, root, info, rules);
+}
+
+/**
+ * The record of a game played from `start`: its moves, one line with nothing tried or said, and the
+ * stones its players agreed were dead at the end, if they marked any. `rules` is as for `writeRecord`.
+ */
+export function writeLine(start: Position, moves: readonly PlayedMove[], info: GameInfo, rules: string, dead: readonly Point[] = []): string {
+  // Built from the end: the last move carries the stones agreed dead.
+  let next: Written[] = [];
+  moves.forEach((_, k) => {
+    const index = moves.length - 1 - k;
+    next = [{ action: { kind: "move", move: moves[index]! }, comment: "", children: next, ...(k === 0 ? { dead } : {}) }];
+  });
+  // With no moves, they're on the board it starts from.
+  return write(start, { action: null, comment: "", children: next, ...(moves.length ? {} : { dead }) }, info, rules);
+}
+
+function write(start: Position, root: Written, info: GameInfo, rules: string): string {
   const pointText = ({ x, y }: Point) => `${exact(x)},${exact(y)}`;
   const property = (key: string, value: string | undefined) => (value ? `${key}[${escape(value)}]` : "");
   const points = (key: string, values: readonly Point[]) =>
@@ -290,12 +320,13 @@ export function writeRecord(root: TreeNode, info: GameInfo, rules: string): stri
 
   // The board it starts from, as a setup of an empty one. Black moves first on an empty board, so
   // only White's turn needs saying.
-  const { radius, komi, stones, toMove } = root.state.position;
+  const { radius, komi, stones, toMove } = start;
   let head = `;FF[4]CA[UTF-8]AP[Vo:${rules}]GM[VO]SZ[1]RA[${exact(radius)}]KM[${exact(komi)}]`;
   head += setupText({ add: stones, remove: [], toMove: toMove === "W" ? "W" : null });
   head += property("PB", info.black) + property("PW", info.white) + property("RE", info.result) + property("C", root.comment);
+  head += points("VD", root.dead ?? []);
 
-  const sequence = (node: TreeNode): string => {
+  const sequence = (node: Written): string => {
     const { action } = node;
     let text = ";";
     if (action?.kind === "move") {
@@ -305,10 +336,10 @@ export function writeRecord(root: TreeNode, info: GameInfo, rules: string): stri
       text += setupText(action.edit);
     }
     // A note is a node with nothing but what's said of it.
-    return text + property("C", node.comment) + after(node);
+    return text + points("VD", node.dead ?? []) + property("C", node.comment) + after(node);
   };
   // A line goes on in place; only where it branches does each way go in brackets.
-  const after = (node: TreeNode): string => {
+  const after = (node: Written): string => {
     if (node.children.length === 1) return sequence(node.children[0]!);
     return node.children.map((child) => `(${sequence(child)})`).join("");
   };
