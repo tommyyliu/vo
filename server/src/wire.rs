@@ -95,6 +95,20 @@ pub enum FromBrowser {
     Review {
         private: bool,
     },
+    /// While both players mark dead stones, after two passes: marks the group of stone `stone`
+    /// dead, or alive again. An index into the stones of the game's position, in order. Said
+    /// outright rather than toggled, so two players tapping one group at once can't undo each
+    /// other. See `rooms::marking`.
+    Mark {
+        stone: usize,
+        dead: bool,
+    },
+    /// Agrees to the marks as they stood at `version`. Marks changed since aren't agreed to.
+    Accept {
+        version: u32,
+    },
+    /// Leaves marking, both passes taken back, and plays on.
+    Resume,
 }
 
 /// To a tab on a game's page.
@@ -135,6 +149,10 @@ pub enum ToBrowser {
         chat: Vec<Said>,
         /// The review of it going on now, if there's one, once it's over.
         reviewing: Option<Reviewing>,
+        /// The marking of dead stones, while two passes have stopped play for it.
+        marking: Option<Marking>,
+        /// Once it's over, the stones its players agreed were dead: see `GameRecord::dead`.
+        dead: Vec<usize>,
     },
     /// Move `number` was played, by whichever side was to move; `fingerprint` is the position
     /// after it. Nobody has asked to take it back yet, and an undo asked for the move before it
@@ -155,6 +173,20 @@ pub enum ToBrowser {
         clocks: Clocks,
         ratings: Option<GameRatings>,
         chat: Vec<Said>,
+        /// The stones its players agreed were dead, when two passes and their agreement ended
+        /// it: see `GameRecord::dead`.
+        dead: Vec<usize>,
+    },
+    /// Two passes have stopped play to mark dead stones, or the marks or who has accepted them
+    /// changed.
+    Marking { marking: Marking },
+    /// Marking ended without agreement, by a player or its time running out: both passes,
+    /// moves `number` - 1 and `number`, were taken back, and play goes on. `fingerprint` is the
+    /// position before them, now the game's.
+    Resumed {
+        number: usize,
+        fingerprint: String,
+        clocks: Clocks,
     },
     /// Something was said in the game that this tab sees.
     Said { said: Said },
@@ -185,6 +217,20 @@ pub enum ToBrowser {
     /// The game can't be shown: the rules this server runs no longer replay it as it was played,
     /// from move `from` on, so it's not shown at all rather than shown wrong.
     Unreadable { from: usize },
+}
+
+/// The marking of dead stones, as the message is sent: the stones marked, as indices into the
+/// stones of the game's position, the version of the marks, which goes up with every change,
+/// the sides that have accepted that version, and how long is left to agree, in milliseconds.
+/// A page counts that down from when the message arrives. See `rooms::marking`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Marking {
+    pub dead: Vec<usize>,
+    pub version: u32,
+    pub accepted: Vec<Side>,
+    pub left_ms: u32,
 }
 
 /// Each side's time left as the message is sent, in milliseconds, and whose clock is running: a
@@ -279,6 +325,13 @@ pub enum Refusal {
     UndoDeclined,
     /// The opponent hasn't asked to take back their last move.
     NoUndoAsked,
+    /// Both have passed: the board is being marked, so no move can be played or taken back
+    /// until a player resumes play.
+    Marking,
+    /// Marking, accepting and resuming are for once both have passed.
+    NotMarking,
+    /// There's no stone with that index on the board.
+    NoSuchStone,
 }
 
 /// A node in a review's tree, as the child taken at each step from the start: 0 for the line it

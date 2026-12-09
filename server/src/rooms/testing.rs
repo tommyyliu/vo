@@ -35,6 +35,7 @@ pub fn game(moves: &[Move]) -> Game {
         moves: Vec::new(),
         started: false,
         result: None,
+        dead: Vec::new(),
         stopped: None,
         rated: false,
         ratings: None,

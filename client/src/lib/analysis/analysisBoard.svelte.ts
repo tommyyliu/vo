@@ -13,6 +13,7 @@
 // files, asking, keys), so it can be tested without a page: the rules are passed in, and stood in
 // for in the tests. Opening something else makes a new AnalysisBoard.
 
+import { marked, type Marked } from "../board/marking";
 import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, type Rules, type Step } from "../board/rules";
 import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
@@ -132,6 +133,18 @@ export class AnalysisBoard {
   /** A node's position, analysed, as a page draws it. */
   boardAt(node: TreeNode): Board {
     return boardOf(this.#rules, node.state.position, node.state.last);
+  }
+
+  /**
+   * At the end of a game whose players marked stones dead and agreed, its last board with those
+   * stones taken off, and drawn crossed, as they agreed it: the score it ended with. Null at any
+   * other node.
+   */
+  markedAt(node: TreeNode): Marked | null {
+    if (this.origin.kind !== "game" && this.origin.kind !== "review") return null;
+    const { dead, moves } = this.origin.record;
+    if (dead.length === 0 || !this.#played.has(node) || moveNumber(node) !== moves.length) return null;
+    return marked(this.#rules, this.boardAt(node), dead);
   }
 
   /** Whether this board follows someone else's, in a review: it shows only what they do, and a press does nothing. */

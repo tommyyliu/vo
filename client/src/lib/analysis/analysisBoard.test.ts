@@ -33,6 +33,7 @@ function record(moves: Move[]): GameRecord {
     moves,
     result: { endedBy: "resignation", winner: "W", margin: null },
     ratings: null,
+    dead: [],
   };
 }
 

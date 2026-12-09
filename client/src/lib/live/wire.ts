@@ -23,6 +23,7 @@ export type { LobbyRefusal } from "./bindings/LobbyRefusal";
 export type { Move } from "./bindings/Move";
 export type { NodePath } from "./bindings/NodePath";
 export type { Notice } from "./bindings/Notice";
+export type { Marking } from "./bindings/Marking";
 export type { Me } from "./bindings/Me";
 export type { PlayerName } from "./bindings/PlayerName";
 export type { Presence } from "./bindings/Presence";

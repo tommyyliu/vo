@@ -123,7 +123,15 @@ export function paintStones(scene: BoardScene, look: Look, view: View): string {
 }
 
 export function paintBoard(scene: BoardScene, look: Look, view: View): string {
-  return paintLand(scene, look, view) + paintFront(scene, look.front, view) + paintStones(scene, look, view);
+  return paintLand(scene, look, view) + paintFront(scene, look.front, view) + paintStones(scene, look, view) + paintDead(scene, look, view);
+}
+
+/** Stones marked dead, faded and crossed as a move aimed shows what it would take. */
+export function paintDead(scene: BoardScene, look: Look, view: View): string {
+  const dead = scene.dead ?? [];
+  let out = stones(dead, scene.radius, look, view, 0.45);
+  for (const s of dead) out += cross(s, scene.radius, look, view);
+  return out;
 }
 
 /** A ring on a stone, in that side's mark colour. Chosen over a dot and nothing. */

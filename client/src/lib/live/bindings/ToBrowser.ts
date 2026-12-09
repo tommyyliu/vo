@@ -2,6 +2,7 @@
 import type { Clocks } from "./Clocks";
 import type { GameRatings } from "./GameRatings";
 import type { GameResult } from "./GameResult";
+import type { Marking } from "./Marking";
 import type { Move } from "./Move";
 import type { PlayerName } from "./PlayerName";
 import type { Presence } from "./Presence";
@@ -40,8 +41,21 @@ chat: Array<Said>,
 /**
  * The review of it going on now, if there's one, once it's over.
  */
-reviewing: Reviewing | null, } | { "type": "moved", number: number, move: Move, fingerprint: string, 
+reviewing: Reviewing | null, 
+/**
+ * The marking of dead stones, while two passes have stopped play for it.
+ */
+marking: Marking | null, 
+/**
+ * Once it's over, the stones its players agreed were dead: see `GameRecord::dead`.
+ */
+dead: Array<number>, } | { "type": "moved", number: number, move: Move, fingerprint: string, 
 /**
  * Whether the game has started, which this move may have done.
  */
-started: boolean, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, chat: Array<Said>, } | { "type": "said", said: Said, } | { "type": "undo", request: UndoRequest, } | { "type": "undone", number: number, fingerprint: string, clocks: Clocks, undo: UndoRequest | null, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "review", review: string, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };
+started: boolean, clocks: Clocks, } | { "type": "ended", result: GameResult, clocks: Clocks, ratings: GameRatings | null, chat: Array<Said>, 
+/**
+ * The stones its players agreed were dead, when two passes and their agreement ended
+ * it: see `GameRecord::dead`.
+ */
+dead: Array<number>, } | { "type": "marking", marking: Marking, } | { "type": "resumed", number: number, fingerprint: string, clocks: Clocks, } | { "type": "said", said: Said, } | { "type": "undo", request: UndoRequest, } | { "type": "undone", number: number, fingerprint: string, clocks: Clocks, undo: UndoRequest | null, } | { "type": "presence", presence: Presence, } | { "type": "rematch", rematch: Rematch | null, } | { "type": "review", review: string, } | { "type": "refused", reason: Refusal, } | { "type": "reload" } | { "type": "missing" } | { "type": "unreadable", from: number, };

@@ -8,13 +8,16 @@
 // server/src/rooms/undo.rs). Once the game is over, either player may ask for a rematch, anyone
 // with a name may go over it in a review (see server/src/reviews.rs), and any of its moves can be
 // shown, to step through it. Anyone with a name may talk in the game's chat, players and watchers
-// each among themselves until the game is over (see server/src/rooms/chat.rs).
+// each among themselves until the game is over (see server/src/rooms/chat.rs). Two passes in a row
+// stop play for both players to mark dead stones, and end the game once they accept the same
+// marks; a player who disagrees resumes play (see server/src/rooms/marking.rs).
 //
 // Kept apart from the game's page, which only shows it, so it can be tested without a page: the
 // socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the
 // position and every move as played, not every board: a move taken back is taken back with the
 // rules' `unplay`, and only the position shown is analysed. Drawing it is the page's.
 
+import { marked, type Marked } from "../board/marking";
 import type { Aim } from "../board/model";
 import { boardOf, emptyPosition, isStep, passWouldEnd, type Board, type Color, type Move, type Played, type Position, type Rules } from "../board/rules";
 import { liveSocket, type LiveHandlers, type LiveSocket } from "./socket";
@@ -23,6 +26,7 @@ import type {
   FromBrowser,
   GameRatings,
   GameResult,
+  Marking,
   PlayerName,
   Presence,
   Refusal,
@@ -37,6 +41,7 @@ import type {
 type GameMessage = Extract<ToBrowser, { type: "game" }>;
 type MovedMessage = Extract<ToBrowser, { type: "moved" }>;
 type UndoneMessage = Extract<ToBrowser, { type: "undone" }>;
+type ResumedMessage = Extract<ToBrowser, { type: "resumed" }>;
 
 /** Why the server didn't do what this page sent, in words. */
 export const REFUSED: Record<Refusal, string> = {
@@ -54,6 +59,9 @@ export const REFUSED: Record<Refusal, string> = {
   nothingToUndo: "There's no move of yours to take back.",
   undoDeclined: "Your opponent declined to let you undo that move.",
   noUndoAsked: "Your opponent hasn't asked to take a move back.",
+  marking: "Both passed: mark the dead groups, or resume play first.",
+  notMarking: "Play has resumed.",
+  noSuchStone: "There's no stone there.",
 };
 
 export interface LiveGameOptions {
@@ -99,6 +107,19 @@ export class LiveGame {
   byLink = $state(false);
   /** What's been said in the game that this page sees, in the order it was said. */
   chat = $state.raw<readonly Said[]>([]);
+  /** The marking of dead stones, while two passes have stopped play for it. */
+  marking = $state.raw<Told<Marking> | null>(null);
+  /** Once the game is over, the stones its players agreed were dead, by index. */
+  dead = $state.raw<readonly number[]>([]);
+  /**
+   * The board as it stands with the stones marked dead taken off, while marking, or once the game
+   * is over if any were: scored without them, and drawn with them crossed. Null otherwise. Worked
+   * out only when read.
+   */
+  readonly marked: Marked | null = $derived.by(() => {
+    const dead = this.marking?.told.dead ?? (this.result && this.dead.length > 0 ? this.dead : null);
+    return this.board && dead ? marked(this.#rules, this.board, dead) : null;
+  });
   /** The review of the game going on when this page joined, once it's over: as the server said then. */
   reviewing = $state.raw<Reviewing | null>(null);
   connected = $state(false);
@@ -142,7 +163,24 @@ export class LiveGame {
   /** Whether this page may move now: it plays the side to move, and nothing it sent is unanswered. */
   get myMove(): boolean {
     const you = this.players?.you;
-    return this.connected && !this.result && !this.sent && !!you && this.position?.toMove === you;
+    return this.connected && !this.result && !this.marking && !this.sent && !!you && this.position?.toMove === you;
+  }
+
+  /** Whether this page may mark dead stones, accept the marks, or resume play: it plays, and the board is being marked. */
+  get mayMark(): boolean {
+    return this.connected && !this.result && !!this.marking && !!this.players?.you;
+  }
+
+  /** Whether this page's player has accepted the marks as they stand. */
+  get accepted(): boolean {
+    const you = this.players?.you;
+    return !!you && !!this.marking?.told.accepted.includes(you);
+  }
+
+  /** Whether the opponent has accepted the marks as they stand. */
+  get opponentAccepted(): boolean {
+    const you = this.players?.you;
+    return !!you && !!this.marking?.told.accepted.some((side) => side !== you);
   }
 
   /** One side's rating in a rated game: before it, and after once it's over. Null for a casual game. */
@@ -161,7 +199,7 @@ export class LiveGame {
    */
   get mayAskUndo(): boolean {
     const you = this.players?.you;
-    return this.connected && !this.result && !this.undo && !!you && this.played > 0 && this.position?.toMove !== you;
+    return this.connected && !this.result && !this.marking && !this.undo && !!you && this.played > 0 && this.position?.toMove !== you;
   }
 
   /** Opens the game's socket. */
@@ -265,6 +303,29 @@ export class LiveGame {
     return boardOf(this.#rules, position, kept > 0 ? this.#played[kept - 1]! : null);
   }
 
+  /** Marks the group of stone `stone` dead, or alive again if it's marked. It shows once the server sends it back. */
+  mark(stone: number): void {
+    if (!this.mayMark || !this.marking) return;
+    this.#socket?.send({ type: "mark", stone, dead: !this.marking.told.dead.includes(stone) });
+  }
+
+  /** Accepts the marks as this page shows them. */
+  accept(): void {
+    if (!this.mayMark || !this.marking) return;
+    this.#socket?.send({ type: "accept", version: this.marking.told.version });
+  }
+
+  /** Doesn't accept the marks: both passes are taken back, and play goes on. */
+  resume(): void {
+    if (this.mayMark) this.#socket?.send({ type: "resume" });
+  }
+
+  /** How long is left to agree on the marks at `now`, by this page's clock, in milliseconds. */
+  markingLeft(now: number): number {
+    if (!this.marking) return 0;
+    return Math.max(0, this.marking.told.leftMs - (now - this.marking.at));
+  }
+
   /** Says something in the game's chat. It shows once the server sends it back. */
   say(text: string): void {
     this.#socket?.send({ type: "say", text });
@@ -306,7 +367,14 @@ export class LiveGame {
         this.clocks = this.#told(message.clocks);
         this.ratings = message.ratings;
         this.chat = message.chat;
+        this.marking = null;
+        this.dead = message.dead;
         return;
+      case "marking":
+        this.marking = this.#told(message.marking);
+        return;
+      case "resumed":
+        return this.#resumed(message);
       case "said":
         this.chat = [...this.chat, message.said];
         return;
@@ -353,6 +421,8 @@ export class LiveGame {
     this.byLink = game.byLink;
     this.chat = game.chat;
     this.reviewing = game.reviewing;
+    this.marking = game.marking && this.#told(game.marking);
+    this.dead = game.dead;
     this.#joined = true;
     if (this.#reviewWaiting) {
       this.#socket?.send({ type: "review", ...this.#reviewWaiting });
@@ -401,6 +471,20 @@ export class LiveGame {
     this.position = this.#rules.unplay(this.position, last.undo);
     this.#played = this.#played.slice(0, -1);
     if (this.#rules.fingerprint(this.position) !== fingerprint) return this.#startOver();
+    this.#show();
+  }
+
+  /** Takes back both passes, as the server did on leaving marking: play goes on from before them. */
+  #resumed({ number, fingerprint, clocks }: ResumedMessage): void {
+    this.clocks = this.#told(clocks);
+    this.marking = null;
+    this.undo = null;
+    // While starting over, the game asked for won't have the passes.
+    if (!this.position) return;
+    if (number !== this.played || this.played < 2) return this.#startOver();
+    for (const pass of this.#played.slice(-2).reverse()) this.position = this.#rules.unplay(this.position!, pass.undo);
+    this.#played = this.#played.slice(0, -2);
+    if (this.#rules.fingerprint(this.position!) !== fingerprint) return this.#startOver();
     this.#show();
   }
 

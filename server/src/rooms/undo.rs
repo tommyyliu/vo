@@ -1,8 +1,8 @@
 //! Taking a move back. A player may ask to undo their own last move while it's their opponent's
 //! turn, and the opponent may allow it or decline. One request for each move: once the opponent
 //! declines, or plays on instead of answering, that move can't be asked about again. Any move may
-//! be taken back, a first move included, except the pass that ends the game, since then the game
-//! is over.
+//! be taken back, a first move included, but not while the board is being marked after two passes
+//! (`marking`): resuming play comes first.
 //!
 //! A move taken back is deleted from the database, and the turn goes back to its player, with
 //! their clock as it was before they made it, the increment it earned gone. The opponent keeps
@@ -34,7 +34,8 @@ impl Room {
 
     /// Asks, for `side`, to take back their move `number`, and tells every tab. Asking again
     /// while it's asked does nothing.
-    fn ask_undo_as(&mut self, side: Side, number: usize) -> Result<(), Refusal> {
+    pub(super) fn ask_undo_as(&mut self, side: Side, number: usize) -> Result<(), Refusal> {
+        self.unless_marking()?;
         if number != self.game.moves.len() {
             return Err(Refusal::OutOfDate);
         }
@@ -99,6 +100,7 @@ impl Room {
     /// Whether `side` may answer a request to take back move `number`: it's the last, its
     /// player asked, and `side` is the one they asked, whose move it is.
     fn may_answer_undo(&self, side: Side, number: usize) -> Result<(), Refusal> {
+        self.unless_marking()?;
         if number != self.game.moves.len() {
             return Err(Refusal::OutOfDate);
         }

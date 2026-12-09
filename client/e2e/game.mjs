@@ -1,6 +1,6 @@
 // A game between two browsers: a whole game by link with someone watching and a reload in the middle,
-// what the server refuses to play, resigning, a game that doesn't exist, the first-move deadline, and
-// the clocks.
+// ended by marking dead stones and agreeing, play resumed from marking, what the server refuses to
+// play, resigning, a game that doesn't exist, the first-move deadline, and the clocks.
 
 import { readFileSync } from "node:fs";
 import { SITE, api, becomeGuest, bySide, check, clickBoard, done, gameOf, host, newPage, person, sendALink, stones, stonesSoon, text } from "./lib.mjs";
@@ -34,6 +34,12 @@ const talk = (page, game, messages) =>
 const refusals = async (page, game, messages) =>
   (await talk(page, game, [join, ...messages])).filter((m) => m.type === "refused").map((m) => m.reason);
 const settle = (page) => page.waitForTimeout(300);
+/** Waits up to 3 seconds for a page's board to show stones marked dead, faded and crossed, and answers how many. */
+const deadSoon = async (page) => {
+  const dead = () => document.querySelectorAll(".board svg circle[opacity]").length;
+  await page.waitForFunction(dead, null, { timeout: 3000 }).catch(() => {});
+  return page.evaluate(dead);
+};
 
 /** A game by link between two new guests on the Play page, with both on the game's page. */
 async function linkGame() {
@@ -95,15 +101,71 @@ async function linkGame() {
   check((await stones(black)) === after, "a press out of turn plays nothing");
 
   await black.getByRole("button", { name: "Pass" }).click();
-  // The second pass in a row ends the game, and its button says so.
-  await white.getByRole("button", { name: "Pass and end" }).click();
+  // The second pass in a row stops play to mark dead stones, and its button says so.
+  await white.getByRole("button", { name: "Pass and mark" }).click();
+  await black.getByText("Both passed. Tap groups that are dead").waitFor({ timeout: 3000 });
+  await white.getByText("Both passed. Tap groups that are dead").waitFor({ timeout: 3000 });
+  await carol.getByText("the players are marking dead groups").waitFor({ timeout: 3000 });
+  check(true, "two passes stop play to mark dead stones, for both players and the watcher");
+  check((await carol.getByRole("button", { name: "Accept" }).count()) === 0, "a watcher has no Accept");
+
+  // Black marks White's last stone, deep on Black's side, and everyone sees it crossed.
+  await clickBoard(black, 0.15, 0.5);
+  const marked = await deadSoon(black);
+  check(marked > 0 && (await deadSoon(white)) === marked && (await deadSoon(carol)) === marked, `a group marked dead shows crossed on every board (${marked})`);
+  check((await stones(black)) === after, "a marked stone stays on the board, crossed");
+
+  // White accepts; Black changes the marks, which clears White's accept.
+  await white.getByRole("button", { name: "Accept" }).click();
+  await white.getByRole("button", { name: "Accepted" }).waitFor({ timeout: 3000 });
+  await black.getByText("They've accepted").waitFor({ timeout: 3000 });
+  check(true, "an accept shows on both pages");
+  await clickBoard(black, 0.15, 0.5);
+  await white.getByRole("button", { name: "Accept", exact: true }).waitFor({ timeout: 3000 });
+  check((await white.evaluate(() => document.querySelectorAll(".board svg circle[opacity]").length)) === 0, "unmarking clears the marks and White's accept");
+
+  await clickBoard(black, 0.15, 0.5);
+  await deadSoon(white);
+  await white.getByRole("button", { name: "Accept", exact: true }).click();
+  await black.getByRole("button", { name: "Accept", exact: true }).click();
   for (const [who, page] of [["Black", black], ["White", white], ["the watcher", carol]]) {
     const shown = page.locator(".seat .result");
     await shown.first().waitFor({ timeout: 3000 }).catch(() => {});
     const results = (await shown.allInnerTexts()).sort().join(" | ");
-    check(/^(Lost \| Won by [\d.]+%|A tie \| A tie)$/.test(results), `two passes end the game, and ${who} sees the result on the seats: "${results}"`);
+    check(/^(Lost \| Won by [\d.]+%|A tie \| A tie)$/.test(results), `both accepting ends the game, and ${who} sees the result on the seats: "${results}"`);
   }
   check((await black.getByRole("button", { name: "Pass" }).count()) === 0, "no Pass once the game is over");
+  check((await deadSoon(carol)) === marked, "the stones agreed dead stay crossed on the finished board");
+  const record = JSON.parse((await api(black, "GET", `/games/${gameOf(black)}`)).text);
+  check(record.dead.length === marked && record.result.endedBy === "passes", `the game's record keeps the stones agreed dead: ${JSON.stringify(record.dead)}`);
+  await carol.reload();
+  check((await deadSoon(carol)) === marked, "and a page opened afterwards shows them too");
+  await carol.goto(`${SITE}/analysis?game=${gameOf(black)}`);
+  check((await deadSoon(carol)) === marked, "and so does going over it, at its last move");
+}
+
+// ---- Marking refused, and play resumed ----
+{
+  const { black, white, game } = await linkGame();
+  await clickBoard(black, 0.5, 0.5);
+  await stonesSoon(white, 1);
+  await clickBoard(white, 0.2, 0.2);
+  await stonesSoon(black, 2);
+  check((await refusals(black, game, [{ type: "mark", stone: 0, dead: true }])).join() === "notMarking", "marking is refused while play goes on");
+  await black.getByRole("button", { name: "Pass" }).click();
+  await white.getByRole("button", { name: "Pass and mark" }).click();
+  await black.getByRole("button", { name: "Resume play" }).waitFor({ timeout: 3000 });
+  const watcher = await person("watcher");
+  check((await refusals(watcher, game, [{ type: "mark", stone: 0, dead: true }])).join() === "watching", "a watcher's mark is refused");
+  check((await refusals(black, game, [{ type: "move", number: 5, move: { kind: "place", x: 0.8, y: 0.8 } }])).join() === "marking", "a move is refused while marking");
+  check((await refusals(black, game, [{ type: "askUndo", number: 4 }])).join() === "marking", "taking a move back is refused while marking");
+  check((await refusals(black, game, [{ type: "mark", stone: 9, dead: true }])).join() === "noSuchStone", "marking a stone that isn't there is refused");
+
+  await white.getByRole("button", { name: "Resume play" }).click();
+  await black.getByText("Your move").waitFor({ timeout: 3000 });
+  check((await black.getByRole("button", { name: "Pass", exact: true }).count()) === 1, "resuming takes back both passes: Black, who passed first, is to move");
+  await clickBoard(black, 0.8, 0.8);
+  check((await stonesSoon(white, 3)) === 3, "and play goes on");
 }
 
 // ---- What the server refuses, and resigning ----

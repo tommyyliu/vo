@@ -24,6 +24,7 @@ const RECORD: GameRecord = {
   moves: [0.1, 0.2, 0.3, 0.4].map(at),
   result: { endedBy: "resignation", winner: "W", margin: null },
   ratings: null,
+  dead: [],
 };
 
 const here = (leader: string | null): Here => ({ people: [MAPLE, COMBOS], leader });

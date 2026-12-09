@@ -153,6 +153,38 @@ impl Analysis {
         Settlement::new(position).into_analysis(position)
     }
 
+    /// The analysis of `position` with the stones at `dead` taken off, as indices into its
+    /// stones: how a game is scored once its players agree those stones are dead. The land
+    /// they held goes to whichever stones are now nearest, as if they had been captured, so
+    /// agreeing on dead stones adds no scoring rule of its own. An index past the stones is
+    /// ignored.
+    #[must_use]
+    pub fn without(position: &Position, dead: &[usize]) -> Self {
+        let kept = position
+            .stones()
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !dead.contains(index))
+            .map(|(_, &stone)| stone)
+            .collect();
+        let rest =
+            Position::new(position.radius(), kept, position.to_move()).with_komi(position.komi());
+        Self::new(&rest)
+    }
+
+    /// Every stone in the group of the stone at `stone`, as indices into the position's stones,
+    /// in order: the stones of one colour on one unbroken patch of land. Empty for an index past
+    /// the stones.
+    #[must_use]
+    pub fn group_of(&self, stone: usize) -> Vec<usize> {
+        let Some(&group) = self.geometry.groups.get(stone) else {
+            return Vec::new();
+        };
+        (0..self.geometry.groups.len())
+            .filter(|&other| self.geometry.groups[other] == group)
+            .collect()
+    }
+
     fn from_parts(
         position: &Position,
         validation: Validation,
@@ -262,5 +294,78 @@ mod tests {
         assert_eq!(analysis.settled_groups.len(), 4);
         assert!((analysis.score.black - 0.5).abs() < 1.0e-12);
         assert!((analysis.score.white - 0.5).abs() < 1.0e-12);
+    }
+
+    /// Black in the left half, White in the right, and a lone Black stone deep in White's land.
+    fn invaded() -> Position {
+        Position::new(
+            0.05,
+            vec![
+                Stone::new(0.2, 0.3, Color::Black),
+                Stone::new(0.2, 0.7, Color::Black),
+                Stone::new(0.8, 0.3, Color::White),
+                Stone::new(0.8, 0.7, Color::White),
+                Stone::new(0.9, 0.5, Color::Black),
+            ],
+            Color::Black,
+        )
+        .with_komi(0.1)
+    }
+
+    #[test]
+    fn scoring_without_no_stones_is_the_ordinary_score() {
+        let position = invaded();
+        let plain = Analysis::new(&position);
+        let without = Analysis::without(&position, &[]);
+        assert_eq!(without.score, plain.score);
+        assert_eq!(without.outcome, plain.outcome);
+    }
+
+    #[test]
+    fn a_dead_stones_land_goes_to_the_stones_now_nearest() {
+        let position = invaded();
+        let plain = Analysis::new(&position);
+        let without = Analysis::without(&position, &[4]);
+        let invader = plain.geometry.cells[4].area;
+        assert!(invader > 0.01, "the invader must hold land, held {invader}");
+        // All of it is White's now: no Black stone is nearer than White's to that corner.
+        assert!((without.score.black - (plain.score.black - invader)).abs() < 1.0e-9);
+        assert!((without.score.white - (plain.score.white + invader)).abs() < 1.0e-9);
+        assert!((without.score.black + without.score.white - 1.0).abs() < 1.0e-9);
+        assert_eq!(without.geometry.cells.len(), 4);
+    }
+
+    #[test]
+    fn with_every_stone_of_one_colour_dead_the_other_holds_the_board() {
+        let position = invaded();
+        let without = Analysis::without(&position, &[0, 1, 4]);
+        assert!((without.score.white - 1.0).abs() < 1.0e-9);
+        assert_eq!(without.score.black, 0.0);
+        assert_eq!(without.outcome.winner, Some(Color::White));
+        assert!((without.outcome.margin - 1.1).abs() < 1.0e-9, "komi counts");
+    }
+
+    #[test]
+    fn a_stones_group_is_its_colour_on_one_patch_of_land() {
+        let analysis = Analysis::new(&invaded());
+        let group = analysis.group_of(0);
+        assert!(group.contains(&0));
+        assert!(
+            !group.contains(&2) && !group.contains(&3),
+            "White's stones aren't Black's group"
+        );
+        assert!(
+            !group.contains(&4),
+            "the invader is cut off from Black's land"
+        );
+        assert_eq!(analysis.group_of(4), vec![4]);
+        for &stone in &group {
+            assert_eq!(
+                analysis.group_of(stone),
+                group,
+                "every stone of a group names it all"
+            );
+        }
+        assert!(analysis.group_of(5).is_empty());
     }
 }

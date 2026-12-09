@@ -39,6 +39,7 @@
 
 mod attendance;
 pub mod chat;
+mod marking;
 #[cfg(test)]
 mod testing;
 mod undo;
@@ -216,6 +217,9 @@ pub async fn keep_time(app: &App, game: i64) {
                     Wait::OutOfTime if room.out_of_time(&db, now).await => break,
                     // Not saved: tried again shortly, so the game doesn't stay open at zero.
                     Wait::OutOfTime => RETRY_SAVE,
+                    // Looked at again at once: the turn's clock runs from here.
+                    Wait::MarkingOver if room.resume_play(&db).await.is_ok() => Duration::ZERO,
+                    Wait::MarkingOver => RETRY_SAVE,
                     Wait::For(wait) => wait,
                 };
                 (wait, room.deadline_moved.clone())
@@ -283,6 +287,8 @@ enum Wait {
     Over,
     /// The side to move is out of time: the game is to be ended.
     OutOfTime,
+    /// Marking has run out without agreement: play is to resume.
+    MarkingOver,
     /// Nothing falls due for this long.
     For(Duration),
 }
@@ -322,6 +328,8 @@ pub struct Room {
     turn_started: Instant,
     /// Each side's time left when the turn started, or when the game ended.
     left: TimeLeft,
+    /// The marking of dead stones, while two passes have stopped play for it: see `marking`.
+    marking: Option<marking::Marking>,
     /// Told when a deadline may have changed: a move, a player leaving or coming back, or the
     /// game's end.
     deadline_moved: Arc<Notify>,
@@ -350,6 +358,7 @@ impl Room {
             claim_told: None,
             rematch: None,
             undo_requests: BTreeMap::new(),
+            marking: None,
             chat,
             turn_started: Instant::now(),
             deadline_moved: Arc::new(Notify::new()),
@@ -389,6 +398,9 @@ impl Room {
             FromBrowser::AllowUndo { number } => self.allow_undo(db, player, number).await,
             FromBrowser::DeclineUndo { number } => self.decline_undo(player, number),
             FromBrowser::Review { private } => self.review(app, me, player, private).await,
+            FromBrowser::Mark { stone, dead } => self.mark(player, stone, dead),
+            FromBrowser::Accept { version } => self.accept(db, player, version).await,
+            FromBrowser::Resume => self.resume(db, player).await,
         };
         if let Err(reason) = done {
             me.send(&ToBrowser::Refused { reason });
@@ -447,6 +459,8 @@ impl Room {
             by_link: self.game.by_link,
             chat: self.chat_seen_by(side),
             reviewing,
+            marking: self.marking_shown(now),
+            dead: self.game.dead.clone(),
         });
         // The others are told; this tab has it in the game it was just sent.
         if back {
@@ -475,25 +489,13 @@ impl Room {
         };
         let mut left = self.left;
         left.set(mover, saved.left);
-        let result = (played.position.phase() == Phase::Finished).then(|| {
-            let outcome = played.analysis.outcome;
-            GameResult {
-                ended_by: EndedBy::Passes,
-                winner: outcome.winner.map(Side::from),
-                margin: Some(outcome.margin),
-            }
-        });
+        let passed_twice = played.position.phase() == Phase::Finished;
 
-        // Saved before anyone hears of it, so nothing a player has seen can be lost. The pass
-        // that ends the game is saved together with its result and the clocks it stopped.
-        let ended = result.as_ref().map(|result| (result, left));
-        let ratings = match games::record_move(db, &self.game, number, &saved, ended).await {
-            Ok(ratings) => ratings,
-            Err(error) => {
-                tracing::error!(game = self.game.id, number, %error, "couldn't save a move");
-                return Err(Refusal::NotSaved);
-            }
-        };
+        // Saved before anyone hears of it, so nothing a player has seen can be lost.
+        if let Err(error) = games::record_move(db, &self.game, number, &saved).await {
+            tracing::error!(game = self.game.id, number, %error, "couldn't save a move");
+            return Err(Refusal::NotSaved);
+        }
         let after = saved.fingerprint.clone();
         // While the move before is still the last: playing on declines taking it back.
         self.decline_unanswered_undo();
@@ -514,8 +516,9 @@ impl Room {
             started: self.game.started,
             clocks: self.clocks(),
         });
-        if let Some(result) = result {
-            self.ended(result, left, ratings);
+        // Two passes in a row stop play for both players to mark dead stones: see `marking`.
+        if passed_twice {
+            self.start_marking(Instant::now());
         }
         Ok(())
     }
@@ -528,6 +531,7 @@ impl Room {
         chosen: Move,
     ) -> Result<MoveResult, Refusal> {
         let side = self.may_act(player)?;
+        self.unless_marking()?;
         // The number first: a tab sending anything but the next move is behind, whoever's move
         // it is now, and the answer that makes it catch up is the useful one.
         if number != self.game.moves.len() + 1 {
@@ -580,7 +584,7 @@ impl Room {
             winner: Some(side.other()),
             margin: None,
         };
-        self.finish(db, resigned, now).await
+        self.finish(db, resigned, now, &[]).await
     }
 
     /// Ends the game with `player`'s claim of the win, their opponent having left it.
@@ -596,7 +600,7 @@ impl Room {
             winner: Some(side),
             margin: None,
         };
-        self.finish(db, claimed, now).await
+        self.finish(db, claimed, now, &[]).await
     }
 
     /// Asks for a rematch for `player`, or agrees to the one their opponent asked for, which
@@ -734,7 +738,7 @@ impl Room {
     /// Ends the game, the side to move having run out of time by `now`. False if that couldn't
     /// be saved, which `finish` logs.
     async fn out_of_time(&mut self, db: &PgPool, now: Instant) -> bool {
-        self.finish(db, self.out_of_time_result(), now)
+        self.finish(db, self.out_of_time_result(), now, &[])
             .await
             .is_ok()
     }
@@ -756,31 +760,40 @@ impl Room {
         }
     }
 
-    /// Ends the game at `now` with a result no move brought, the clocks stopped where they are:
-    /// saved first, then told.
+    /// Ends the game at `now` with a result no move brought, the clocks stopped where they are,
+    /// and `dead` the stones its players agreed were dead: saved first, then told.
     async fn finish(
         &mut self,
         db: &PgPool,
         result: GameResult,
         now: Instant,
+        dead: &[usize],
     ) -> Result<(), Refusal> {
         let stopped = self.time_left_at(now);
-        let ratings = match games::record_result(db, &self.game, &result, stopped).await {
+        let ratings = match games::record_result(db, &self.game, &result, stopped, dead).await {
             Ok(ratings) => ratings,
             Err(error) => {
                 tracing::error!(game = self.game.id, %error, "couldn't save how a game ended");
                 return Err(Refusal::NotSaved);
             }
         };
-        self.ended(result, stopped, ratings);
+        self.ended(result, stopped, ratings, dead);
         Ok(())
     }
 
-    /// The game has ended, saved already, with the clocks stopped at `stopped` and, if it was
-    /// rated, these ratings: every tab is told.
-    fn ended(&mut self, result: GameResult, stopped: TimeLeft, ratings: Option<GameRatings>) {
+    /// The game has ended, saved already, with the clocks stopped at `stopped`, `dead` the stones
+    /// its players agreed were dead, and, if it was rated, these ratings: every tab is told.
+    fn ended(
+        &mut self,
+        result: GameResult,
+        stopped: TimeLeft,
+        ratings: Option<GameRatings>,
+        dead: &[usize],
+    ) {
         self.left = stopped;
+        self.marking = None;
         self.game.result = Some(result.clone());
+        self.game.dead = dead.to_vec();
         if ratings.is_some() {
             self.game.ratings = ratings;
         }
@@ -792,6 +805,7 @@ impl Room {
             // All of it, though each tab has some already: a game's chat is short, and one
             // message for everyone is simpler than working out what each tab is missing.
             chat: self.chat.clone(),
+            dead: self.game.dead.clone(),
         });
     }
 
@@ -830,9 +844,14 @@ impl Room {
     }
 
     /// The side whose clock is running: the side to move, once the game has started, while it
-    /// goes on.
+    /// goes on, and not while the board is being marked.
     fn running(&self) -> Option<Side> {
-        (self.going_on() && self.game.started).then(|| self.to_move())
+        (self.playing() && self.marking.is_none()).then(|| self.to_move())
+    }
+
+    /// Whether the game goes on and has started: both sides have made their first move.
+    fn playing(&self) -> bool {
+        self.going_on() && self.game.started
     }
 
     /// Each side's time left at `now`: the running clock less the time its turn has taken.
@@ -856,9 +875,10 @@ impl Room {
     }
 
     /// How long from `now` until the side to move is out of time: the time allowed for a first
-    /// move while a side still has one to make, then their clock. None once the game is over.
+    /// move while a side still has one to make, then their clock. None once the game is over, and
+    /// while the board is being marked, which has a deadline of its own (`until_marked`).
     fn deadline_in(&self, now: Instant) -> Option<Duration> {
-        if !self.going_on() {
+        if !self.going_on() || self.marking.is_some() {
             return None;
         }
         Some(match self.running() {
@@ -878,10 +898,12 @@ impl Room {
     }
 
     /// The side left alone in the game, and for how long by `now`: the one player with a tab
-    /// on it, while the game goes on and both first moves are made. Before then, an absent player
-    /// is seen to by the first-move deadline instead.
+    /// on it, while the game goes on and both first moves are made, marking included. Before
+    /// then, an absent player is seen to by the first-move deadline instead.
     fn left_alone(&self, now: Instant) -> Option<(Side, Duration)> {
-        self.running()?;
+        if !self.playing() {
+            return None;
+        }
         self.attendance.alone(now)
     }
 
@@ -911,15 +933,16 @@ impl Room {
     }
 
     /// What keeping the game's time comes to at `now`: the game is over, or its side to move is
-    /// out of time, or else how long until something falls due. A claim that has fallen due is
-    /// told to every tab here, as it does.
+    /// out of time, or marking has run out, or else how long until something falls due. A claim
+    /// that has fallen due is told to every tab here, as it does.
     fn next_wait(&mut self, now: Instant) -> Wait {
-        let Some(deadline) = self.deadline_in(now) else {
-            return Wait::Over;
+        let deadline = match (self.until_marked(now), self.deadline_in(now)) {
+            (Some(until), _) if until.is_zero() => return Wait::MarkingOver,
+            (Some(until), _) => until,
+            (None, Some(deadline)) if deadline.is_zero() => return Wait::OutOfTime,
+            (None, Some(deadline)) => deadline,
+            (None, None) => return Wait::Over,
         };
-        if deadline.is_zero() {
-            return Wait::OutOfTime;
-        }
         if self.claimable(now) != self.claim_told {
             self.tell_presence(now, None);
         }
@@ -1234,7 +1257,7 @@ mod tests {
             winner: Some(Side::W),
             margin: None,
         };
-        room.ended(resigned, stopped, None);
+        room.ended(resigned, stopped, None, &[]);
         tokio::time::advance(60 * SECOND).await;
         let clocks = room.clocks();
         assert_eq!((clocks.black_ms, clocks.running), (595_000, None));

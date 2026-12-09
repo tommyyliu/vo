@@ -9,6 +9,11 @@
 	// forward or the arrow keys, though no move can be tried on it. Review goes over it with others,
 	// in the review of it going on, or one of this player's own that takes everyone here along; the
 	// menu beside it has Private review, one of their own that nobody else can open.
+	//
+	// Two passes in a row stop play to mark dead stones: a press on the board marks or unmarks the
+	// group under it, and the board and the score are shown as they'd stand without the stones
+	// marked. Accept agrees to the marks; Resume play takes back both passes. A game that ended so
+	// shows the stones agreed dead on its last board.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -18,6 +23,7 @@
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
+	import { stoneAt } from '#lib/board/marking.ts';
 	import { boardModel, boardScene } from '#lib/board/model.ts';
 	import { shareToWin, type Color, type Point } from '#lib/board/rules.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
@@ -45,10 +51,14 @@
 	const stopped = $derived(failed ?? game?.stopped ?? null);
 	/** The board shown: as it stands, or once the game is over, after the moves stepped to. */
 	const shown = $derived(game?.result && stepped !== null ? game.boardAfter(stepped) : (game?.board ?? null));
+	/** The board shown with the stones marked dead taken off: while marking, or at the end of a game that ended so. */
+	const marked = $derived(stepped === null ? (game?.marked ?? null) : null);
 	/** How many of a finished game's moves are shown. */
 	const showing = $derived(stepped ?? game?.played ?? 0);
-	const model = $derived(shown ? boardModel(shown) : null);
-	const scene = $derived(model && boardScene(model));
+	/** The board the score is read from: without the stones marked dead, when some are. */
+	const model = $derived(marked ? boardModel(marked.board) : shown ? boardModel(shown) : null);
+	const scene = $derived(marked ? marked.scene : model && boardScene(model));
+	const mayMark = $derived(game?.mayMark ?? false);
 	const myMove = $derived(game?.myMove ?? false);
 	/** Whether passing now would end the game: asked of the rules once, for the several places that say so. */
 	const passEnds = $derived(game?.passEnds ?? false);
@@ -131,7 +141,7 @@
 	 * anyone else to play, and neither for the side waiting, or once the game is over.
 	 */
 	function turnOf(side: Color): 'lit' | 'outlined' | null {
-		if (!game?.position || game.result || game.position.toMove !== side) return null;
+		if (!game?.position || game.result || game.marking || game.position.toMove !== side) return null;
 		return myMove && game.players?.you === side ? 'lit' : 'outlined';
 	}
 
@@ -140,7 +150,16 @@
 	}
 
 	function onplay(at: Point): void {
+		if (mayMark) return mark(at);
 		if (model && myMove) aiming?.play(model, at, (aim) => game?.place(aim), (why) => game?.tell(why));
+	}
+
+	/** Marks or unmarks the group of the stone pressed, while marking. */
+	function mark(at: Point): void {
+		const position = game?.board?.position;
+		const stone = position ? stoneAt(position, at) : null;
+		if (stone === null) game?.tell('Press a stone to mark its group.');
+		else game?.mark(stone);
 	}
 
 	/** Makes this browser a guest, so it has a name to talk under, and joins the game again as them. */
@@ -237,10 +256,10 @@
 				look={look.current}
 				aim={aimDrawn?.drawing ?? null}
 				notice={live.notice}
-				turn={result ? null : position.toMove}
-				ring={myMove ? 'yours' : null}
+				turn={result || live.marking ? null : position.toMove}
+				ring={myMove || mayMark ? 'yours' : null}
 				onaim={myMove ? onaim : undefined}
-				onplay={myMove ? onplay : undefined}
+				onplay={myMove || mayMark ? onplay : undefined}
 			/>
 		{/snippet}
 		{#snippet balance()}
@@ -287,9 +306,14 @@
 					{/if}
 				{/if}
 				<div class="more"><Menu label="More" items={[{ label: 'Private review', onselect: () => review({ private: true }) }]} /></div>
+			{:else if live.marking && players.you}
+				<!-- Agreeing comes first; resuming is the way out, set quieter. -->
+				<button class="primary" disabled={!mayMark || live.accepted} onclick={() => game?.accept()}>{live.accepted ? 'Accepted' : 'Accept'}</button>
+				<button disabled={!mayMark} onclick={() => game?.resume()}>Resume play</button>
+				<button class="plain resign" onclick={resign}>Resign</button>
 			{:else if players.you}
 				<!-- Always all three, so nothing moves as the moves go back and forth. -->
-				<button class:final={passEnds} disabled={!myMove} onclick={() => game?.pass()}>{passEnds ? 'Pass and end' : 'Pass'}</button>
+				<button class:final={passEnds} disabled={!myMove} onclick={() => game?.pass()}>{passEnds ? 'Pass and mark' : 'Pass'}</button>
 				<button disabled={!live.mayAskUndo} onclick={() => game?.askUndo()}>Undo</button>
 				<button class="plain resign" onclick={resign}>Resign</button>
 			{/if}

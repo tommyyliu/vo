@@ -9,6 +9,11 @@ import type { PlayerName } from "./PlayerName";
  */
 export type GameRecord = { black: PlayerName, white: PlayerName, size: number, radius: number, komi: number, moves: Array<Move>, result: GameResult, 
 /**
+ * The stones its players agreed were dead, as indices into the stones of the position its
+ * moves leave: empty unless two passes ended it and they marked some.
+ */
+dead: Array<number>, 
+/**
  * A rated game's ratings, before it and after.
  */
 ratings: GameRatings | null, };

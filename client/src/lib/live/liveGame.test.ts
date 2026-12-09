@@ -54,6 +54,8 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
     byLink: false,
     chat: [],
     reviewing: null,
+    marking: null,
+    dead: [],
     ...more,
   };
 }
@@ -189,7 +191,7 @@ describe("LiveGame", () => {
     const t = gameFor();
     t.open();
     t.hear(gameMessage([]));
-    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "W", margin: null }, clocks: CLOCKS, ratings: null, chat: [] });
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "W", margin: null }, clocks: CLOCKS, ratings: null, chat: [], dead: [] });
     expect(t.game.result?.winner).toBe("W");
     expect(t.game.myMove).toBe(false);
   });
@@ -229,7 +231,7 @@ describe("LiveGame", () => {
     t.open();
     t.hear(gameMessage([], { ratings: before }));
     expect(t.game.ratings).toEqual(before);
-    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: after, chat: [] });
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: after, chat: [], dead: [] });
     expect(t.game.ratings).toEqual(after);
   });
 
@@ -276,6 +278,57 @@ describe("LiveGame", () => {
     expect(t.sent.filter((message) => message.type === "join")).toHaveLength(1);
   });
 
+  it("marks, accepts and resumes only while marking, and takes back both passes on resuming", () => {
+    const PASS: Move = { kind: "pass" };
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE, CORNER, PASS, PASS]));
+    expect(t.game.mayMark, "play goes on until the server says").toBe(false);
+    t.game.mark(0);
+    expect(t.sent.at(-1)?.type).toBe("join");
+
+    t.hear({ type: "marking", marking: { dead: [], version: 0, accepted: [], leftMs: 90_000 } });
+    expect(t.game.mayMark).toBe(true);
+    expect(t.game.myMove, "no move while marking").toBe(false);
+    expect(t.game.mayAskUndo, "no undo while marking").toBe(false);
+    t.game.mark(1);
+    expect(t.sent.at(-1)).toEqual({ type: "mark", stone: 1, dead: true });
+
+    t.hear({ type: "marking", marking: { dead: [1], version: 1, accepted: ["W"], leftMs: 60_000 } });
+    expect(t.game.opponentAccepted).toBe(true);
+    expect(t.game.accepted).toBe(false);
+    t.game.mark(1);
+    expect(t.sent.at(-1), "a marked stone is unmarked").toEqual({ type: "mark", stone: 1, dead: false });
+    t.game.accept();
+    expect(t.sent.at(-1), "the marks as shown").toEqual({ type: "accept", version: 1 });
+    t.tick(10_000);
+    expect(t.game.markingLeft(t.now())).toBe(50_000);
+
+    t.game.resume();
+    expect(t.sent.at(-1)).toEqual({ type: "resume" });
+    t.hear({ type: "resumed", number: 4, fingerprint: rules.fingerprint(after([CENTRE, CORNER])), clocks: CLOCKS });
+    expect(t.game.marking).toBeNull();
+    expect(t.game.played).toBe(2);
+    expect(t.game.position?.passes).toBe(0);
+    expect(t.game.myMove, "the first to pass moves").toBe(true);
+    expect(t.sent.filter((message) => message.type === "join")).toHaveLength(1);
+  });
+
+  it("joins a game midway through marking, and keeps the agreed dead stones once it ends", () => {
+    const PASS: Move = { kind: "pass" };
+    const t = gameFor();
+    t.open();
+    const marking = { dead: [0], version: 3, accepted: ["B" as const], leftMs: 30_000 };
+    t.hear(gameMessage([CENTRE, CORNER, PASS, PASS], { marking }));
+    expect(t.game.marking?.told).toEqual(marking);
+    expect(t.game.accepted).toBe(true);
+
+    t.hear({ type: "ended", result: { endedBy: "passes", winner: "W", margin: 0.4 }, clocks: CLOCKS, ratings: null, chat: [], dead: [0] });
+    expect(t.game.marking).toBeNull();
+    expect(t.game.dead).toEqual([0]);
+    expect(t.game.mayMark).toBe(false);
+  });
+
   it("forgets an asking once a move is played, and starts over on a step back it can't follow", () => {
     const t = gameFor();
     t.open();
@@ -304,7 +357,7 @@ describe("LiveGame", () => {
     t.hear({ type: "said", said: said("Bold Bee", "W", "good luck") });
     expect(t.game.chat.map((m) => m.text)).toEqual(["hi", "good luck"]);
     const everything = [said("Odd Otter", "B", "hi"), said("Kind Kea", null, "nice"), said("Bold Bee", "W", "good luck")];
-    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: null, chat: everything });
+    t.hear({ type: "ended", result: { endedBy: "resignation", winner: "B", margin: null }, clocks: CLOCKS, ratings: null, chat: everything, dead: [] });
     expect(t.game.chat).toEqual(everything);
   });
 });

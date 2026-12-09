@@ -215,7 +215,10 @@ async function download(page) {
   await black.getByText("Your move").waitFor();
   await black.getByRole("button", { name: "Pass" }).click();
   await white.getByText("Your move").waitFor();
-  await white.getByRole("button", { name: "Pass" }).click();
+  await white.getByRole("button", { name: "Pass and mark" }).click();
+  // Two passes stop play to mark dead stones; with none marked, both accept the board as it stands.
+  await white.getByRole("button", { name: "Accept", exact: true }).click();
+  await black.getByRole("button", { name: "Accept", exact: true }).click();
   // Nothing links here any more, a finished game being gone over in a review, but the address still opens it.
   await black.getByRole("button", { name: "Review", exact: true }).waitFor();
   await black.goto(`${SITE}/analysis?game=${game}`);

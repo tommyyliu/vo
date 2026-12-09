@@ -76,9 +76,11 @@
 	let noting = $state.raw<TreeNode | null>(null);
 
 	const current = $derived(board.current);
-	const model = $derived(boardModel(board.boardAt(current)));
+	/** At the end of a game that ended with stones agreed dead, its board without them. */
+	const marked = $derived(board.markedAt(current));
+	const model = $derived(boardModel(marked?.board ?? board.boardAt(current)));
 	const { position, analysis } = $derived(model);
-	const scene = $derived(boardScene(model));
+	const scene = $derived(marked ? marked.scene : boardScene(model));
 	const over = $derived(board.over);
 	/** Whether the board takes no presses: the game's over at the move shown, or it follows someone else's. */
 	const still = $derived(over || board.following);

@@ -35,6 +35,9 @@ pub struct GameRecord {
     pub komi: f64,
     pub moves: Vec<Move>,
     pub result: GameResult,
+    /// The stones its players agreed were dead, as indices into the stones of the position its
+    /// moves leave: empty unless two passes ended it and they marked some.
+    pub dead: Vec<usize>,
     /// A rated game's ratings, before it and after.
     pub ratings: Option<GameRatings>,
 }
@@ -60,6 +63,7 @@ impl GameRecord {
             komi: game.komi,
             moves: game.moves.iter().map(|saved| saved.chosen).collect(),
             result: game.result.clone()?,
+            dead: game.dead.clone(),
             ratings: game.ratings,
         })
     }
@@ -278,6 +282,9 @@ pub struct Game {
     /// started, even if a move is taken back.
     pub started: bool,
     pub result: Option<GameResult>,
+    /// The stones its players agreed were dead, once two passes and their agreement ended it:
+    /// indices into the stones of the position its moves leave. Empty otherwise.
+    pub dead: Vec<usize>,
     /// Each side's time left when the game ended. None while it goes on, and for a game a
     /// restart interrupted.
     pub stopped: Option<TimeLeft>,
@@ -382,6 +389,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         ended_by: Option<String>,
         winner: Option<String>,
         margin: Option<f64>,
+        dead: Option<Vec<i32>>,
         black_left_ms: Option<i32>,
         white_left_ms: Option<i32>,
         started: bool,
@@ -397,7 +405,7 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     }
     let row: Option<Row> = sqlx::query_as(
         "select game.size, game.komi, game.base_ms, game.increment_ms,
-                game.ended_by, game.winner, game.margin, game.black_left_ms, game.white_left_ms,
+                game.ended_by, game.winner, game.margin, game.dead, game.black_left_ms, game.white_left_ms,
                 game.started is not null as started, game.rated, game.ratings, game.by_link,
                 black.id as black_id, black.name as black_name, black.guest as black_guest,
                 white.id as white_id, white.name as white_name, white.guest as white_guest
@@ -455,6 +463,12 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
         moves,
         started: row.started,
         result,
+        dead: row
+            .dead
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|stone| usize::try_from(stone).ok())
+            .collect(),
         stopped: row
             .black_left_ms
             .zip(row.white_left_ms)
@@ -468,16 +482,14 @@ pub async fn load(db: &PgPool, id: i64) -> sqlx::Result<Option<Game>> {
     }))
 }
 
-/// Saves move `number` of a game, with when the game started if this move started it, and when
-/// the move ended it, the game's result and its clocks as they stopped, together, rating it if
-/// it's rated. Answers a rated game's ratings.
+/// Saves move `number` of a game, with when the game started if this move started it. No move
+/// ends a game by itself: two passes start the marking of dead stones (`rooms::marking`).
 pub async fn record_move(
     db: &PgPool,
     game: &Game,
     number: usize,
     saved: &SavedMove,
-    ended: Option<(&GameResult, TimeLeft)>,
-) -> sqlx::Result<Option<GameRatings>> {
+) -> sqlx::Result<()> {
     let (x, y) = match saved.chosen {
         Move::Place { x, y } => (Some(x), Some(y)),
         Move::Pass => (None, None),
@@ -502,12 +514,8 @@ pub async fn record_move(
             .execute(&mut *tx)
             .await?;
     }
-    let ratings = match ended {
-        Some((result, stopped)) => end(&mut tx, game, result, stopped).await?,
-        None => None,
-    };
     tx.commit().await?;
-    Ok(ratings)
+    Ok(())
 }
 
 /// A move's number as the database keeps it.
@@ -515,9 +523,10 @@ fn number_column(number: usize) -> i32 {
     i32::try_from(number).expect("a game has far fewer moves than i32::MAX")
 }
 
-/// Deletes move `number` of a game, its last, taken back. A game it started stays started.
+/// Deletes a game's moves from `number` on, the last ones, taken back. A game they started stays
+/// started.
 pub async fn take_back(db: &PgPool, game: &Game, number: usize) -> sqlx::Result<()> {
-    sqlx::query("delete from move where game = $1 and number = $2")
+    sqlx::query("delete from move where game = $1 and number >= $2")
         .bind(game.id)
         .bind(number_column(number))
         .execute(db)
@@ -525,16 +534,17 @@ pub async fn take_back(db: &PgPool, game: &Game, number: usize) -> sqlx::Result<
     Ok(())
 }
 
-/// Ends a game with this result, its clocks stopped with this much left, rating it if it's
-/// rated. Answers a rated game's ratings.
+/// Ends a game with this result, its clocks stopped with this much left, and the stones its
+/// players agreed were dead, rating it if it's rated. Answers a rated game's ratings.
 pub async fn record_result(
     db: &PgPool,
     game: &Game,
     result: &GameResult,
     stopped: TimeLeft,
+    dead: &[usize],
 ) -> sqlx::Result<Option<GameRatings>> {
     let mut tx = db.begin().await?;
-    let ratings = end(&mut tx, game, result, stopped).await?;
+    let ratings = end(&mut tx, game, result, stopped, dead).await?;
     tx.commit().await?;
     Ok(ratings)
 }
@@ -546,10 +556,13 @@ async fn end(
     game: &Game,
     result: &GameResult,
     stopped: TimeLeft,
+    dead: &[usize],
 ) -> sqlx::Result<Option<GameRatings>> {
+    let dead: Vec<i32> = dead.iter().map(|&stone| number_column(stone)).collect();
     let ended = sqlx::query(
         "update game set ended = now(), ended_by = $2, winner = $3, margin = $4,
-                         black_left_ms = $5, white_left_ms = $6
+                         black_left_ms = $5, white_left_ms = $6,
+                         dead = case when $7::integer[] = '{}' then null else $7 end
          where id = $1 and ended is null",
     )
     .bind(game.id)
@@ -558,6 +571,7 @@ async fn end(
     .bind(result.margin)
     .bind(millis(stopped.black))
     .bind(millis(stopped.white))
+    .bind(dead)
     .execute(&mut *tx)
     .await?;
     if ended.rows_affected() == 0 || !game.rated || !result.ended_by.played_out() {

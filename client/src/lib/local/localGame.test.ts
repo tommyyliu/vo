@@ -81,4 +81,41 @@ describe("LocalGame", () => {
     expect(game.mayUndo).toBe(false);
     expect(game.passEnds).toBe(false);
   });
+
+  it("with dead stones to mark, stops play on two passes, and ends on one Accept", () => {
+    // The stand-in has no analysis; these rules put every stone in a group of its own.
+    const grouped: LocalRules = { ...rules, analyze: (position) => ({ ...rules.analyze(position), group: position.stones.map((_, i) => i) }) };
+    const game = new LocalGame(grouped, RADIUS, KOMI, { markDead: true });
+    game.place(aimAt(game, { kind: "place", x: 0.5, y: 0.5 }));
+    game.place(aimAt(game, { kind: "place", x: 0.2, y: 0.2 }));
+    game.pass();
+    game.pass();
+    expect(game.finished).toBe(false);
+    expect(game.marking).toEqual([]);
+    expect(game.mayUndo, "no undo while marking").toBe(false);
+    game.place(aimAt(game, { kind: "place", x: 0.8, y: 0.8 }));
+    expect(game.position.stones, "no move while marking").toHaveLength(2);
+
+    game.mark(1);
+    expect(game.marking).toEqual([1]);
+    game.mark(1);
+    expect(game.marking, "marked again, it's alive").toEqual([]);
+    game.mark(0);
+    game.accept();
+    expect(game.finished).toBe(true);
+    expect(game.dead).toEqual([0]);
+    expect(game.marking).toBeNull();
+  });
+
+  it("with dead stones to mark, takes back both passes on resuming", () => {
+    const game = new LocalGame(rules, RADIUS, KOMI, { markDead: true });
+    game.place(aimAt(game, { kind: "place", x: 0.5, y: 0.5 }));
+    game.pass();
+    game.pass();
+    game.resume();
+    expect(game.marking).toBeNull();
+    expect(game.position.passes).toBe(0);
+    expect(game.position.toMove, "the first to pass plays").toBe("W");
+    expect(game.played).toHaveLength(1);
+  });
 });

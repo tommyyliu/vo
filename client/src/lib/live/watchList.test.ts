@@ -34,7 +34,7 @@ function finished(id: number): FinishedGame {
 /** A review going on, its leader at `at`. */
 function review(key: string, at: number[]): WatchedReview {
   const { black, white, size, ratings } = game(1, 0);
-  const record = { black, white, size, radius: 1 / 18, komi: 0.09, moves: [], result: { endedBy: "resignation" as const, winner: "B" as const, margin: null }, ratings };
+  const record = { black, white, size, radius: 1 / 18, komi: 0.09, moves: [], result: { endedBy: "resignation" as const, winner: "B" as const, margin: null }, dead: [], ratings };
   return { review: key, title: "Odd Otter vs Bold Bee", game: 1, record, tree: null, at, here: { people: [black], leader: black.name } };
 }
 

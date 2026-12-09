@@ -33,6 +33,11 @@ export interface BoardScene {
   readonly last: Stone | null;
   /** What the last move took, drawn fading out. */
   readonly removed: readonly Stone[];
+  /**
+   * Stones marked dead once both players passed, drawn faded and crossed over the board as it
+   * stands without them (./marking.ts). `stones` doesn't hold them.
+   */
+  readonly dead?: readonly Stone[];
 }
 
 /** A move being aimed, drawn over the scene of the board as it would stand after it. */
