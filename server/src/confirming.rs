@@ -17,7 +17,7 @@ use sqlx::{PgConnection, PgPool};
 
 use crate::auth::{require_player, token_hash};
 use crate::errors::{ApiError, ApiResult, internal};
-use crate::mail::{Email, Mail, escape};
+use crate::mail::{Email, Mail, escape, hex, site};
 use crate::wire::PlayerName;
 use crate::{App, random};
 
@@ -30,21 +30,6 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/confirm", post(confirm))
         .route("/confirm/again", post(again))
-}
-
-/// The site's address, for links in emails: VO_SITE, or playvo.org, or in a debug build the dev
-/// server. Never the request's Host, which whoever sends it chooses.
-fn site() -> String {
-    std::env::var("VO_SITE")
-        .ok()
-        .filter(|site| !site.is_empty())
-        .unwrap_or_else(|| {
-            if cfg!(debug_assertions) {
-                "http://localhost:3000".into()
-            } else {
-                "https://playvo.org".into()
-            }
-        })
 }
 
 /// Makes a link for `email`, and gives back its token. Sent by `send`, once what made it is saved.
@@ -188,9 +173,4 @@ pub async fn unconfirmed(db: &PgPool, player: i64) -> sqlx::Result<Option<String
     .bind(player)
     .fetch_optional(db)
     .await
-}
-
-/// Bytes as hex digits.
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -35,6 +35,26 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 const ANSWER_WITHIN: Duration = Duration::from_secs(15);
 
+/// The site's address, for links in emails: VO_SITE, or playvo.org, or in a debug build the dev
+/// server. Never the request's Host, which whoever sends it chooses.
+pub fn site() -> String {
+    std::env::var("VO_SITE")
+        .ok()
+        .filter(|site| !site.is_empty())
+        .unwrap_or_else(|| {
+            if cfg!(debug_assertions) {
+                "http://localhost:3000".into()
+            } else {
+                "https://playvo.org".into()
+            }
+        })
+}
+
+/// Bytes as hex digits.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// `text` made safe to put in an email's HTML, as text or in an attribute's quotes.
 pub fn escape(text: &str) -> String {
     let mut safe = String::with_capacity(text.len());

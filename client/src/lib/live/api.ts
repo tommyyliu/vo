@@ -1,4 +1,5 @@
-// Calls to this site's API: server/src/auth.rs, server/src/confirming.rs, server/src/challenges.rs and server/src/games.rs. When it says no, it says
+// Calls to this site's API: server/src/auth.rs, server/src/confirming.rs,
+// server/src/resetting.rs, server/src/challenges.rs and server/src/games.rs. When it says no, it says
 // why as a kind (server/src/errors.rs), and this puts the kind into words, as the pages do for the
 // refusals that come over sockets.
 

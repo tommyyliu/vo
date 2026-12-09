@@ -42,7 +42,8 @@ pub enum ApiError {
     NoSuchPlayer,
     /// The game is still being played, so it can't be reviewed yet.
     GameNotOver,
-    /// A link to confirm an email address that's been used, has expired, or never was.
+    /// A link sent by email, to confirm an address or set a new password, that's been used,
+    /// has expired, or never was.
     BadLink,
     /// There's no email address to confirm: it's confirmed already, or it's a guest.
     NothingToConfirm,

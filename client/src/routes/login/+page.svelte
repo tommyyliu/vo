@@ -51,5 +51,6 @@
 		{#if error}<p role="alert">{error}</p>{/if}
 	</form>
 
+	<p><a href="/reset">Forgot your password?</a></p>
 	<p>New here? <a href={otherWay}>Sign up</a></p>
 </div>

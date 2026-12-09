@@ -10,6 +10,7 @@ mod names;
 mod players;
 mod random;
 mod ratings;
+mod resetting;
 mod reviews;
 mod rooms;
 mod sockets;
@@ -130,6 +131,7 @@ async fn main() {
             "/api",
             auth::routes()
                 .merge(confirming::routes())
+                .merge(resetting::routes())
                 .merge(challenges::routes())
                 .merge(games::routes())
                 .merge(players::routes())

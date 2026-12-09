@@ -8,6 +8,8 @@
 //! makes its browser a guest (`POST /api/guest`) the first time someone there does something that
 //! needs a player, such as making or accepting a challenge. Everything that needs one just
 //! refuses when nobody is signed in (`require_player`).
+//!
+//! A forgotten password is set again by a link sent to the account's address: see `resetting`.
 
 use std::sync::LazyLock;
 
@@ -94,7 +96,7 @@ async fn signup(State(app): State<App>, Json(body): Json<SignUp>) -> ApiResult<i
     if !valid_email(&email) {
         return Err(ApiError::BadEmail);
     }
-    if !(8..=128).contains(&body.password.chars().count()) {
+    if !valid_password(&body.password) {
         return Err(ApiError::BadPassword);
     }
 
@@ -251,7 +253,7 @@ async fn new_guest(db: &PgPool) -> ApiResult<(Player, String)> {
 
 /// Starts a session for a player: stores the hash of a new random token, and returns the
 /// Set-Cookie value that hands the token itself to the browser.
-async fn start_session(db: impl PgExecutor<'_>, player: i64) -> ApiResult<String> {
+pub async fn start_session(db: impl PgExecutor<'_>, player: i64) -> ApiResult<String> {
     let token = random::hex(32).map_err(internal)?;
 
     sqlx::query("insert into session (token_hash, player) values ($1, $2)")
@@ -291,7 +293,7 @@ static HASHING: LazyLock<Semaphore> = LazyLock::new(|| {
 });
 
 /// Hashing is slow on purpose, so it runs off the async threads.
-async fn hash_password(password: String) -> ApiResult<String> {
+pub async fn hash_password(password: String) -> ApiResult<String> {
     let turn = HASHING.acquire().await.map_err(internal)?;
     tokio::task::spawn_blocking(move || {
         let _turn = turn;
@@ -335,6 +337,11 @@ fn valid_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// A password: 8 to 128 characters.
+pub fn valid_password(password: &str) -> bool {
+    (8..=128).contains(&password.chars().count())
 }
 
 fn valid_email(email: &str) -> bool {
