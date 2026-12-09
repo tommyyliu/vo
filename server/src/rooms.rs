@@ -481,25 +481,35 @@ impl Room {
         let now = Instant::now();
         self.unless_out_of_time(db, now).await?;
         let played = self.check_move(player, number, chosen)?;
-        let mover = self.to_move();
-        let saved = SavedMove {
-            chosen,
-            fingerprint: fingerprint(&played.position),
-            left: self.left_after_moving(mover, now),
-        };
-        let mut left = self.left;
-        left.set(mover, saved.left);
-        let passed_twice = played.position.phase() == Phase::Finished;
-
+        let saved = self.saved_move(chosen, &played, now);
         // Saved before anyone hears of it, so nothing a player has seen can be lost.
         if let Err(error) = games::record_move(db, &self.game, number, &saved).await {
             tracing::error!(game = self.game.id, number, %error, "couldn't save a move");
             return Err(Refusal::NotSaved);
         }
+        self.moved(number, played, saved);
+        Ok(())
+    }
+
+    /// Move `chosen`, which `played` is the rules' word on, as it's saved once made at `now`.
+    fn saved_move(&self, chosen: Move, played: &MoveResult, now: Instant) -> SavedMove {
+        SavedMove {
+            chosen,
+            fingerprint: fingerprint(&played.position),
+            left: self.left_after_moving(self.to_move(), now),
+        }
+    }
+
+    /// Plays move `number`, saved already as `saved`, and tells every tab. Two passes in a row
+    /// start the marking of dead stones.
+    fn moved(&mut self, number: usize, played: MoveResult, saved: SavedMove) {
+        let mover = self.to_move();
+        let chosen = saved.chosen;
         let after = saved.fingerprint.clone();
+        let passed_twice = played.position.phase() == Phase::Finished;
         // While the move before is still the last: playing on declines taking it back.
         self.decline_unanswered_undo();
-        self.left = left;
+        self.left.set(mover, saved.left);
         // The other side's turn starts as they're told of this move, not when it came.
         self.turn_started = Instant::now();
         self.position = played.position;
@@ -520,7 +530,6 @@ impl Room {
         if passed_twice {
             self.start_marking(Instant::now());
         }
-        Ok(())
     }
 
     /// Whether `player` may play `chosen` as move `number` now, and what it does if so.

@@ -36,7 +36,7 @@ const refusals = async (page, game, messages) =>
 const settle = (page) => page.waitForTimeout(300);
 /** Waits up to 3 seconds for a page's board to show stones marked dead, faded and crossed, and answers how many. */
 const deadSoon = async (page) => {
-  const dead = () => document.querySelectorAll(".board svg circle[opacity]").length;
+  const dead = () => document.querySelectorAll(".board svg .dead circle").length;
   await page.waitForFunction(dead, null, { timeout: 3000 }).catch(() => {});
   return page.evaluate(dead);
 };
@@ -103,9 +103,9 @@ async function linkGame() {
   await black.getByRole("button", { name: "Pass" }).click();
   // The second pass in a row stops play to mark dead stones, and its button says so.
   await white.getByRole("button", { name: "Pass and mark" }).click();
-  await black.getByText("Both passed. Tap groups that are dead").waitFor({ timeout: 3000 });
-  await white.getByText("Both passed. Tap groups that are dead").waitFor({ timeout: 3000 });
-  await carol.getByText("the players are marking dead groups").waitFor({ timeout: 3000 });
+  await black.getByText("Both passed.", { exact: true }).waitFor({ timeout: 3000 });
+  await white.getByText("Both passed.", { exact: true }).waitFor({ timeout: 3000 });
+  await carol.getByText("Both passed: marking dead stones").waitFor({ timeout: 3000 });
   check(true, "two passes stop play to mark dead stones, for both players and the watcher");
   check((await carol.getByRole("button", { name: "Accept" }).count()) === 0, "a watcher has no Accept");
 
@@ -122,7 +122,7 @@ async function linkGame() {
   check(true, "an accept shows on both pages");
   await clickBoard(black, 0.15, 0.5);
   await white.getByRole("button", { name: "Accept", exact: true }).waitFor({ timeout: 3000 });
-  check((await white.evaluate(() => document.querySelectorAll(".board svg circle[opacity]").length)) === 0, "unmarking clears the marks and White's accept");
+  check((await white.evaluate(() => document.querySelectorAll(".board svg .dead circle").length)) === 0, "unmarking clears the marks and White's accept");
 
   await clickBoard(black, 0.15, 0.5);
   await deadSoon(white);

@@ -558,11 +558,13 @@ async fn end(
     stopped: TimeLeft,
     dead: &[usize],
 ) -> sqlx::Result<Option<GameRatings>> {
-    let dead: Vec<i32> = dead.iter().map(|&stone| number_column(stone)).collect();
+    // Null when none were, as for a game that ended another way.
+    let dead: Option<Vec<i32>> =
+        (!dead.is_empty()).then(|| dead.iter().map(|&stone| number_column(stone)).collect());
     let ended = sqlx::query(
         "update game set ended = now(), ended_by = $2, winner = $3, margin = $4,
                          black_left_ms = $5, white_left_ms = $6,
-                         dead = case when $7::integer[] = '{}' then null else $7 end
+                         dead = $7
          where id = $1 and ended is null",
     )
     .bind(game.id)

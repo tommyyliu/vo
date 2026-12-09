@@ -147,7 +147,7 @@
 			{#if finished}
 				<p><strong>{ending({ endedBy: 'passes', winner: analysis.winner, margin: analysis.margin }, SIDE_NAME)}.</strong></p>
 			{:else if marking}
-				<Decision><p>Both passed. Tap groups that are dead, then accept. Disagree? Resume play.</p></Decision>
+				<Decision><p>Both passed.</p></Decision>
 			{:else if passEnds}
 				<Decision><p>{SIDE_NAME[other]} passed.</p></Decision>
 			{/if}

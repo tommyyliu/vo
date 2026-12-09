@@ -8,7 +8,7 @@ import { SITE, check, clickBoard, done, guestGame, newPage, restartServer, stone
 
 /** How many stones marked dead a page shows, faded and crossed, within the element `within`. */
 const deadIn = (page, within) =>
-  page.evaluate((within) => document.querySelectorAll(`${within} svg circle[opacity]`).length, within);
+  page.evaluate((within) => document.querySelectorAll(`${within} svg .dead circle`).length, within);
 
 /** A game between two guests, a stone each, then both passed: it's being marked. */
 async function marking() {
@@ -29,7 +29,7 @@ async function marking() {
 {
   const { black, white, game } = await marking();
   await clickBoard(black, 0.3, 0.3);
-  await white.waitForFunction(() => document.querySelectorAll(".board svg circle[opacity]").length > 0, null, { timeout: 3000 });
+  await white.waitForFunction(() => document.querySelectorAll(".board svg .dead circle").length > 0, null, { timeout: 3000 });
   const watcher = await newPage("watcher");
   const card = `a[href="/game/${game}"]`;
   await watcher.goto(`${SITE}/watch`);

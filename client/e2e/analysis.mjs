@@ -161,8 +161,8 @@ async function place(page, x, y) {
   const text = "(;GM[VO]RA[0.05]RE[B+0.5];B[0.2,0.5];W[0.7,0.5];B[];W[]VD[0.7,0.5])";
   await page.locator("input[type=file]").setInputFiles({ name: "dead.sgf", mimeType: "application/x-go-sgf", buffer: Buffer.from(text) });
   await page.getByRole("heading", { name: "Move 4" }).waitFor();
-  const crossed = () => page.evaluate(() => document.querySelectorAll(".board svg circle[opacity]").length);
-  await page.waitForFunction(() => document.querySelectorAll(".board svg circle[opacity]").length > 0, null, { timeout: 3000 }).catch(() => {});
+  const crossed = () => page.evaluate(() => document.querySelectorAll(".board svg .dead circle").length);
+  await page.waitForFunction(() => document.querySelectorAll(".board svg .dead circle").length > 0, null, { timeout: 3000 }).catch(() => {});
   check((await crossed()) === 1, "a file's stone agreed dead shows crossed at the end");
   await page.keyboard.press("ArrowUp");
   await page.getByRole("heading", { name: "Move 3" }).waitFor();

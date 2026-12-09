@@ -5,7 +5,43 @@
 	// that site's logo-on-light.svg and logo-on-dark.svg do. static/favicon.svg is the land alone.
 </script>
 
-<svg viewBox="-2.12 -2.8521 4.24 5.7041" aria-hidden="true"><defs><clipPath id="vo-mark-b"><polygon points="51.9615,-30.5774 0,-0.5774 0,0.5774 -51.9615,30.5774 -81.9615,-21.3842 21.9615,-82.5389"/></clipPath><clipPath id="vo-mark-w"><polygon points="51.9615,-30.5774 0,-0.5774 0,0.5774 -51.9615,30.5774 -21.9615,82.5389 81.9615,21.3842"/></clipPath><mask id="vo-mark-seam" maskUnits="userSpaceOnUse" x="-90" y="-90" width="180" height="180"><rect x="-90" y="-90" width="180" height="180" fill="#fff"/><polyline points="-51.9615,30.5774 0,0.5774 0,-0.5774 51.9615,-30.5774" fill="none" stroke="#000" stroke-width="0.22"/></mask></defs><g mask="url(#vo-mark-seam)"><g clip-path="url(#vo-mark-b)"><g class="black-land"><circle cx="0" cy="-1.7321" r="1"/><circle cx="-1" cy="0" r="1"/><circle cx="1" cy="0" r="1"/><circle cx="0" cy="1.7321" r="1"/><polygon points="0,-1.7321 -1,0 1,0"/><polygon points="-1,0 1,0 0,1.7321"/><polygon points="-0.5,-0.866 -1,-1.7321 -1,-1.1547 -1.5,-0.866"/><polygon points="0.5,-0.866 1,-1.7321 1,-1.1547 1.5,-0.866"/><polygon points="-0.5,0.866 -1.5,0.866 -1,1.1547 -1,1.7321"/><polygon points="0.5,0.866 1.5,0.866 1,1.1547 1,1.7321"/></g></g><g clip-path="url(#vo-mark-w)"><g class="white-land"><circle cx="0" cy="-1.7321" r="1"/><circle cx="-1" cy="0" r="1"/><circle cx="1" cy="0" r="1"/><circle cx="0" cy="1.7321" r="1"/><polygon points="0,-1.7321 -1,0 1,0"/><polygon points="-1,0 1,0 0,1.7321"/><polygon points="-0.5,-0.866 -1,-1.7321 -1,-1.1547 -1.5,-0.866"/><polygon points="0.5,-0.866 1,-1.7321 1,-1.1547 1.5,-0.866"/><polygon points="-0.5,0.866 -1.5,0.866 -1,1.1547 -1,1.7321"/><polygon points="0.5,0.866 1.5,0.866 1,1.1547 1,1.7321"/></g></g></g><circle cx="0" cy="-1.7321" r="0.565" class="black"/><circle cx="-1" cy="0" r="0.565" class="black"/><circle cx="1" cy="0" r="0.565" class="white"/><circle cx="0" cy="1.7321" r="0.565" class="white"/></svg>
+<svg viewBox="-2.12 -2.8521 4.24 5.7041" aria-hidden="true">
+	<defs>
+		<!-- The land of all four stones: a disc round each, and the gaps between them filled. -->
+		<g id="vo-mark-land">
+			<circle cx="0" cy="-1.7321" r="1" />
+			<circle cx="-1" cy="0" r="1" />
+			<circle cx="1" cy="0" r="1" />
+			<circle cx="0" cy="1.7321" r="1" />
+			<polygon points="0,-1.7321 -1,0 1,0" />
+			<polygon points="-1,0 1,0 0,1.7321" />
+			<polygon points="-0.5,-0.866 -1,-1.7321 -1,-1.1547 -1.5,-0.866" />
+			<polygon points="0.5,-0.866 1,-1.7321 1,-1.1547 1.5,-0.866" />
+			<polygon points="-0.5,0.866 -1.5,0.866 -1,1.1547 -1,1.7321" />
+			<polygon points="0.5,0.866 1.5,0.866 1,1.1547 1,1.7321" />
+		</g>
+		<!-- Black's half of it, on one side of the line where the sides meet, and White's, on the other. -->
+		<clipPath id="vo-mark-b">
+			<polygon points="51.9615,-30.5774 0,-0.5774 0,0.5774 -51.9615,30.5774 -81.9615,-21.3842 21.9615,-82.5389" />
+		</clipPath>
+		<clipPath id="vo-mark-w">
+			<polygon points="51.9615,-30.5774 0,-0.5774 0,0.5774 -51.9615,30.5774 -21.9615,82.5389 81.9615,21.3842" />
+		</clipPath>
+		<!-- The seam: that line, cut out of the land. -->
+		<mask id="vo-mark-seam" maskUnits="userSpaceOnUse" x="-90" y="-90" width="180" height="180">
+			<rect x="-90" y="-90" width="180" height="180" fill="#fff" />
+			<polyline points="-51.9615,30.5774 0,0.5774 0,-0.5774 51.9615,-30.5774" fill="none" stroke="#000" stroke-width="0.22" />
+		</mask>
+	</defs>
+	<g mask="url(#vo-mark-seam)">
+		<use href="#vo-mark-land" clip-path="url(#vo-mark-b)" class="black-land" />
+		<use href="#vo-mark-land" clip-path="url(#vo-mark-w)" class="white-land" />
+	</g>
+	<circle cx="0" cy="-1.7321" r="0.565" class="black" />
+	<circle cx="-1" cy="0" r="0.565" class="black" />
+	<circle cx="1" cy="0" r="0.565" class="white" />
+	<circle cx="0" cy="1.7321" r="0.565" class="white" />
+</svg>
 
 <style>
 	svg {

@@ -110,11 +110,10 @@ export class LocalGame<Note = never> {
   /** Marks the group of stone `stone` dead, or alive again if it's marked, while marking. */
   mark(stone: number): void {
     if (!this.marking) return;
-    const group = groupOf(this.board.analysis, stone);
     const dead = new Set(this.marking);
-    const marking = !dead.has(stone);
-    for (const member of group) {
-      if (marking) dead.add(member);
+    const nowDead = !dead.has(stone);
+    for (const member of groupOf(this.board.analysis, stone)) {
+      if (nowDead) dead.add(member);
       else dead.delete(member);
     }
     this.marking = [...dead].sort((a, b) => a - b);

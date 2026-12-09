@@ -56,8 +56,11 @@ export class AnalysisBoard {
   readonly #rules: AnalysisRules;
   /** The review this board is shared in, if it is. */
   #sharing: Sharing | null = null;
-  /** A file's stones agreed dead, by their index on the board at the node they're noted on. */
-  #fileDead: { readonly at: TreeNode; readonly stones: readonly number[] } | null = null;
+  /**
+   * The stones the game's players agreed were dead, by index on the board of `at`: its last move,
+   * or for a file, the node that notes them. Null if none were.
+   */
+  #dead: { readonly at: TreeNode; readonly stones: readonly number[] } | null;
 
   /** An empty board this many stones across, with this radius and komi. */
   static empty(rules: AnalysisRules, radius: number, komi: number): AnalysisBoard {
@@ -93,7 +96,7 @@ export class AnalysisBoard {
     board.current = endOfLine(board.tree.root);
     if (record.dead) {
       const found = deadIn(board.tree.root, record.dead);
-      if (found) board.#fileDead = found;
+      if (found) board.#dead = found;
       else problems.push("Some of the stones it marks dead aren't on its board, so none are shown dead.");
     }
     return { board, problems };
@@ -112,6 +115,8 @@ export class AnalysisBoard {
       along.add(node);
     }
     this.#played = along;
+    const dead = origin.kind === "game" || origin.kind === "review" ? origin.record.dead : [];
+    this.#dead = dead.length > 0 ? { at: node, stones: dead } : null;
     this.current = $state.raw(node);
   }
 
@@ -142,17 +147,19 @@ export class AnalysisBoard {
     return boardOf(this.#rules, node.state.position, node.state.last);
   }
 
+  /** The stones agreed dead on `node`'s board, by index: some only where the game ended with them, as its record or file says. */
+  deadAt(node: TreeNode): readonly number[] {
+    return node === this.#dead?.at ? this.#dead.stones : [];
+  }
+
   /**
    * At the end of a game whose players marked stones dead and agreed, its last board with those
    * stones taken off, and drawn crossed, as they agreed it: the score it ended with. Null at any
    * other node.
    */
   markedAt(node: TreeNode): Marked | null {
-    if (this.#fileDead) return node === this.#fileDead.at ? marked(this.#rules, this.boardAt(node), this.#fileDead.stones) : null;
-    if (this.origin.kind !== "game" && this.origin.kind !== "review") return null;
-    const { dead, moves } = this.origin.record;
-    if (dead.length === 0 || !this.#played.has(node) || moveNumber(node) !== moves.length) return null;
-    return marked(this.#rules, this.boardAt(node), dead);
+    const dead = this.deadAt(node);
+    return dead.length > 0 ? marked(this.#rules, this.boardAt(node), dead) : null;
   }
 
   /** Whether this board follows someone else's, in a review: it shows only what they do, and a press does nothing. */
@@ -290,19 +297,12 @@ export class AnalysisBoard {
     return { name, text: writeRecord(this.tree.root, this.#info(), this.#rules.version, this.#deadAt()) };
   }
 
-  /** Where the game ended with stones agreed dead, if it did: its last move, and those stones. */
+  /** Where the game ended with stones agreed dead, if it did and that move is still in the tree: the move, and those stones. */
   #deadAt(): DeadAt | undefined {
-    if (this.#fileDead) {
-      const { at, stones } = this.#fileDead;
-      if (!inTree(this.tree.root, at)) return undefined;
-      return { at, stones: stones.map((stone) => at.state.position.stones[stone]!) };
-    }
-    if (this.origin.kind !== "game" && this.origin.kind !== "review") return undefined;
-    const { dead, moves } = this.origin.record;
-    const end = dead.length > 0 ? [...this.#played].find((node) => moveNumber(node) === moves.length) : undefined;
-    if (!end) return undefined;
-    const { stones } = end.state.position;
-    return { at: end, stones: dead.map((stone) => stones[stone]!) };
+    const dead = this.#dead;
+    if (!dead || !inTree(this.tree.root, dead.at)) return undefined;
+    const { stones } = dead.at.state.position;
+    return { at: dead.at, stones: dead.stones.map((stone) => stones[stone]!) };
   }
 
   /** What a record of this analysis says of its game: its players and result, for a game or a review of one. */

@@ -4,7 +4,7 @@
 import { AnalysisBoard, type AnalysisRules } from "../analysis/analysisBoard.svelte";
 import { SgfError } from "../analysis/sgf";
 import { nodeAt } from "../analysis/tree.svelte";
-import { glanceScene } from "../board/model";
+import { glanceOf } from "../board/marking";
 import type { BoardScene } from "../board/scene";
 import type { WatchedReview } from "../live/wire";
 
@@ -18,9 +18,6 @@ export function reviewGlance(rules: AnalysisRules, review: WatchedReview): Board
     board = AnalysisBoard.ofReview(rules, review.review, review.game, review.record, null);
   }
   const node = nodeAt(board.tree.root, review.at) ?? board.current;
-  const { position, analysis, last } = board.boardAt(node);
-  const scene = glanceScene(position, analysis, last?.move ?? null);
-  // At the game's end, the stones its players agreed were dead, crossed, as the full board shows them.
-  const marked = board.markedAt(node);
-  return marked ? { ...glanceScene(marked.board.position, marked.board.analysis, null), last: scene.last, dead: marked.scene.dead ?? [] } : scene;
+  const { position, last } = node.state;
+  return glanceOf(rules, position, last?.move ?? null, board.deadAt(node));
 }

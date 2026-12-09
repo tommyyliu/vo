@@ -320,10 +320,14 @@ export class LiveGame {
     if (this.mayMark) this.#socket?.send({ type: "resume" });
   }
 
-  /** How long is left to agree on the marks at `now`, by this page's clock, in milliseconds. */
+  /**
+   * How long is left to agree on the marks at `now`, by this page's clock, in milliseconds: never
+   * more than the server said, though the page's clock may not have ticked since it did.
+   */
   markingLeft(now: number): number {
     if (!this.marking) return 0;
-    return Math.max(0, this.marking.told.leftMs - (now - this.marking.at));
+    const { told, at } = this.marking;
+    return Math.max(0, told.leftMs - Math.max(0, now - at));
   }
 
   /** Says something in the game's chat. It shows once the server sends it back. */

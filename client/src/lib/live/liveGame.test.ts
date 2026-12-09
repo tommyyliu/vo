@@ -297,6 +297,7 @@ describe("LiveGame", () => {
     t.hear({ type: "marking", marking: { dead: [1], version: 1, accepted: ["W"], leftMs: 60_000 } });
     expect(t.game.opponentAccepted).toBe(true);
     expect(t.game.accepted).toBe(false);
+    expect(t.game.markingLeft(t.now() - 1000), "a page clock behind the message shows what was told").toBe(60_000);
     t.game.mark(1);
     expect(t.sent.at(-1), "a marked stone is unmarked").toEqual({ type: "mark", stone: 1, dead: false });
     t.game.accept();

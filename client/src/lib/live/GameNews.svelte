@@ -71,14 +71,13 @@
 			{@const left = Math.ceil(game.markingLeft(now) / 1000)}
 			{@const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
 			{#if players.you}
+				{@const accepts = game.opponentAccepted ? "They've accepted · " : game.accepted ? 'Waiting for them · ' : ''}
 				<Decision>
-					<p>Both passed. Tap groups that are dead, then accept. Disagree? Resume play.</p>
-					<p class="quiet">
-						{game.opponentAccepted ? "They've accepted" : game.accepted ? 'Waiting for them' : 'Neither has accepted yet'} · {clock} left
-					</p>
+					<p>Both passed.</p>
+					<p class="quiet">{accepts}{clock} left</p>
 				</Decision>
 			{:else}
-				<p class="quiet">Both passed: the players are marking dead groups · {clock} left.</p>
+				<p class="quiet">Both passed: marking dead stones · {clock} left.</p>
 			{/if}
 		{:else if passEnds}
 			<Decision><p>{who(other)} passed.</p></Decision>

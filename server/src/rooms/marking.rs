@@ -10,11 +10,12 @@
 //! past an accept, and an accept names the version it agrees to, so one that crosses a change
 //! agrees to nothing.
 //!
-//! The clocks stop while marking goes on, and run again from where they stopped when play
-//! resumes, so marking gives a player time to think but none to move. A player who leaves is seen
-//! to as in play: once they've been away long enough, the other may claim the win. Nothing of
-//! marking is saved until the players agree, as with taking a move back: a restart interrupts the
-//! game anyway.
+//! The clocks stop while marking goes on. Resuming takes back both passes as taking a move back
+//! does (`undo`): the clocks go back to where the moves before the passes left them, the
+//! increments the passes earned gone, so passing and resuming over and over gains no time. A
+//! player who leaves is seen to as in play: once they've been away long enough, the other may
+//! claim the win. Nothing of marking is saved until the players agree, as with taking a move
+//! back: a restart interrupts the game anyway.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -23,7 +24,7 @@ use rules::{Analysis, Position};
 use sqlx::PgPool;
 use tokio::time::Instant;
 
-use super::{Room, fingerprint, millis};
+use super::{Room, fingerprint, millis, time_left};
 use crate::games::{self, BySide, EndedBy, GameResult, Side};
 use crate::wire::{self, Refusal, ToBrowser};
 
@@ -204,8 +205,8 @@ impl Room {
     }
 
     /// Leaves marking, both passes taken back: deleted from the database, then taken back here,
-    /// and every tab told. The turn goes to the player who passed first, with the clocks as they
-    /// stopped.
+    /// and every tab told. The turn goes to the player who passed first, with the clocks as the
+    /// moves before the passes left them.
     pub(super) async fn resume_play(&mut self, db: &PgPool) -> Result<(), Refusal> {
         if self.marking.is_none() {
             return Err(Refusal::NotMarking);
@@ -225,7 +226,7 @@ impl Room {
     }
 
     /// Takes back the two passes that started marking, deleted from the database already, and
-    /// leaves marking.
+    /// leaves marking. The room is then as it would be opened on the moves before the passes.
     fn take_back_passes(&mut self) {
         for _ in 0..2 {
             let number = self.game.moves.len();
@@ -235,6 +236,7 @@ impl Room {
             self.undo_requests.remove(&number);
         }
         self.marking = None;
+        self.left = time_left(&self.game);
         // The turn starts again as tabs are told, as it does after a move.
         self.turn_started = Instant::now();
         self.deadline_moved.notify_one();
@@ -258,30 +260,27 @@ mod tests {
     use super::super::testing::{BLACK, CENTRE, CORNER, WHITE, game, heard};
     use super::super::{Room, Wait, fingerprint};
     use super::MARKING_TIME;
-    use crate::games::{Move, Side};
+    use crate::games::{Move, Side, TimeLeft};
     use crate::sockets::test_connection;
     use crate::wire::Refusal;
 
+    /// How long White thinks before the pass that starts marking, in `marking()`.
+    const WHITE_THINKS: Duration = Duration::from_secs(5);
+
     /// A room whose players have each placed a stone and then both passed, so it's marking.
-    fn marking() -> Room {
+    /// White's pass is played as `play` plays it, but for saving it, which needs a database.
+    async fn marking() -> Room {
         let mut room = Room::new(game(&[CENTRE, CORNER, Move::Pass]), Vec::new());
-        // The second pass as a move played would make it: through `play` needs a database, so
-        // it's played here as the room would, and marking started.
+        tokio::time::advance(WHITE_THINKS).await;
         let played = room.check_move(Some(WHITE), 4, Move::Pass).unwrap();
-        room.position = played.position;
-        room.undos.push(played.undo);
-        room.game.moves.push(crate::games::SavedMove {
-            chosen: Move::Pass,
-            fingerprint: fingerprint(&room.position),
-            left: room.left.of(Side::W),
-        });
-        room.start_marking(Instant::now());
+        let saved = room.saved_move(Move::Pass, &played, Instant::now());
+        room.moved(4, played, saved);
         room
     }
 
     #[tokio::test(start_paused = true)]
     async fn two_passes_stop_play_and_the_clocks_for_marking() {
-        let mut room = marking();
+        let mut room = marking().await;
         assert!(room.marking.is_some());
         assert_eq!(room.clocks().running, None, "the clocks stop");
         assert_eq!(
@@ -299,7 +298,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_mark_names_a_whole_group_and_every_tab_hears_it() {
-        let mut room = marking();
+        let mut room = marking().await;
         let (watcher, mut told) = test_connection();
         room.join(&watcher, None, rules::VERSION, 4, None);
         assert_eq!(heard(&mut told)[0]["marking"]["version"], 0);
@@ -323,7 +322,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_change_clears_both_accepts_and_a_stale_accept_does_nothing() {
-        let mut room = marking();
+        let mut room = marking().await;
         room.mark_as(1, true).unwrap();
         assert_eq!(room.accept_as(Side::B, 1), Ok(false));
         room.mark_as(0, true).unwrap();
@@ -348,7 +347,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn only_the_players_mark_and_only_while_marking() {
-        let mut room = marking();
+        let mut room = marking().await;
         assert_eq!(room.mark(None, 0, true), Err(Refusal::Watching));
         assert_eq!(room.mark(Some(BLACK), 0, true), Ok(()));
 
@@ -358,9 +357,19 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn resuming_takes_back_both_passes_with_the_clocks_as_they_stopped() {
-        let mut room = marking();
-        let before = room.time_left_at(Instant::now());
+    async fn resuming_takes_back_both_passes_and_the_time_they_earned() {
+        let mut room = marking().await;
+        let increment = room.game.clock.increment;
+        // As the moves before the passes left the clocks: these are the saved ones.
+        let before = TimeLeft {
+            black: room.game.moves[0].left,
+            white: room.game.moves[1].left,
+        };
+        assert_eq!(
+            room.time_left_at(Instant::now()).white,
+            before.white - WHITE_THINKS + increment,
+            "White's pass took their thinking and earned an increment"
+        );
         tokio::time::advance(Duration::from_secs(40)).await;
         room.take_back_passes();
         assert!(room.marking.is_none());
@@ -371,21 +380,21 @@ mod tests {
         assert_eq!(
             room.time_left_at(Instant::now()),
             before,
-            "marking took nobody's time"
+            "the passes are taken back with their time, and marking took none"
         );
         assert_eq!(fingerprint(&room.position), room.game.moves[1].fingerprint);
     }
 
     #[tokio::test(start_paused = true)]
     async fn marking_running_out_falls_due() {
-        let mut room = marking();
+        let mut room = marking().await;
         tokio::time::advance(MARKING_TIME).await;
         assert!(matches!(room.next_wait(Instant::now()), Wait::MarkingOver));
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_player_who_leaves_while_marking_can_have_the_win_claimed() {
-        let mut room = marking();
+        let mut room = marking().await;
         let (black, _b) = test_connection();
         let (white, _w) = test_connection();
         room.join(&black, Some(BLACK), rules::VERSION, 4, None);
