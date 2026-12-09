@@ -3,6 +3,13 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<!-- Vo's mark: as SVG where it's understood, the land alone;
+		     else the PNGs and the ICO; and for a phone's home screen. -->
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+		<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+		<link rel="alternate icon" type="image/x-icon" href="/favicon.ico" />
+		<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 		<script>
 			// Light or dark as this browser's viewer chose it, before anything is drawn, so a dark page
 			// doesn't flash light. The choice and its key are lib/scheme.svelte.ts's.

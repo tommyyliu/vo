@@ -7,6 +7,7 @@
 	import { page } from '$app/state';
 	import type { RouteId } from '$app/types';
 	import { onMount } from 'svelte';
+	import Logo from '#lib/Logo.svelte';
 	import YouMenu from '#lib/YouMenu.svelte';
 	import { whoAmI } from '#lib/live/me.svelte.ts';
 	import { scheme } from '#lib/scheme.svelte.ts';
@@ -47,7 +48,7 @@
 
 <div class="site" class:wide>
 	<header>
-		<a href="/" class="home">Vo</a>
+		<a href="/" class="home"><Logo />Vo</a>
 		<nav aria-label="Pages" class="pages">
 			{#each PAGES as { href, label, routes } (href)}
 				<a {href} aria-current={page.route.id !== null && routes.includes(page.route.id) ? 'page' : undefined}>{label}</a>
@@ -70,7 +71,11 @@
 		padding-block: var(--space-3);
 	}
 
+	/* The mark, then the name, as tall as the name's capitals and a little apart. */
 	.home {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3em;
 		font-family: var(--display);
 		font-size: 1.75rem;
 		font-weight: 700;
