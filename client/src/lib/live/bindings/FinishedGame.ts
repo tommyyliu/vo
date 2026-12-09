@@ -14,6 +14,11 @@ export type FinishedGame = { id: number, black: PlayerName, white: PlayerName, s
  */
 last: Move | null, 
 /**
+ * The stones its players agreed were dead, as indices into `position`'s stones: see
+ * `GameRecord::dead`.
+ */
+dead: Array<number>, 
+/**
  * A rated game's ratings, as they stood when it began.
  */
 ratings: GameRatings | null, };

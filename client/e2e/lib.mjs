@@ -239,8 +239,11 @@ export async function accountGame() {
   return { black, white, blackName: await nameOf(black), whiteName: await nameOf(white) };
 }
 
-/** Asks ./run.mjs to restart the server, and waits until it's back up. */
-export function restartServer() {
+/**
+ * Asks ./run.mjs to restart the server, and waits until it's back up. `env` is set for the server
+ * from then until it's next restarted, such as a debug build's VO_MARKING_SECONDS.
+ */
+export function restartServer(env = {}) {
   if (!process.send) throw new Error("only ./run.mjs can restart the server");
   const back = new Promise((resolve) => {
     const heard = (message) => {
@@ -251,6 +254,6 @@ export function restartServer() {
     };
     process.on("message", heard);
   });
-  process.send({ type: "restart" });
+  process.send({ type: "restart", env });
   return back;
 }

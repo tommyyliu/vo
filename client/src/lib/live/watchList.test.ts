@@ -21,6 +21,7 @@ function game(id: number, played: number, x = played / 10): WatchedGame {
     size: 9,
     position: { radius: 1 / 18, komi: 0.09, stones: played ? [{ ...point, c: "B" }] : [], toMove: "B", passes: 0 },
     last: played ? { kind: "place", ...point } : null,
+    dead: [],
     ratings: null,
   };
 }
@@ -28,7 +29,7 @@ function game(id: number, played: number, x = played / 10): WatchedGame {
 /** A game finished lately, its board as it ended. */
 function finished(id: number): FinishedGame {
   const { black, white, size, position, last, ratings } = game(id, 1);
-  return { id, black, white, size, position, last, ratings, result: { endedBy: "resignation", winner: "B", margin: null } };
+  return { id, black, white, size, position, last, dead: [], ratings, result: { endedBy: "resignation", winner: "B", margin: null } };
 }
 
 /** A review going on, its leader at `at`. */

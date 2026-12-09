@@ -13,7 +13,7 @@
 	import BoardGlance from '#lib/board/BoardGlance.svelte';
 	import Cells from '#lib/Cells.svelte';
 	import { loadRules } from '#lib/board/load.ts';
-	import { glanceScene } from '#lib/board/model.ts';
+	import { glanceOf } from '#lib/board/marking.ts';
 	import type { BoardScene } from '#lib/board/scene.ts';
 	import { siteLook } from '#lib/board/siteLook.svelte.ts';
 	import Name from '#lib/live/Name.svelte';
@@ -84,7 +84,7 @@
 			const ids = new Set(playing.map((game) => game.id));
 			const drawn = watching.live
 				.filter((game) => ids.has(game.id))
-				.map((game) => [game.id, { scene: glanceScene(game.position, rules.analyze(game.position), game.last), played: game.played }] as const);
+				.map((game) => [game.id, { scene: glanceOf(rules, game.position, game.last, game.dead), played: game.played }] as const);
 			playingBoards = new Map(drawn);
 		} catch {
 			// Listed without boards.

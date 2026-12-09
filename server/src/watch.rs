@@ -57,6 +57,9 @@ pub struct WatchedGame {
     pub position: ShownPosition,
     /// The last move, if there's been one, for the page to mark.
     pub last: Option<Move>,
+    /// While two passes have stopped play to mark dead stones, the stones marked so far, as
+    /// indices into `position`'s stones: see `rooms::marking`. Empty otherwise.
+    pub dead: Vec<usize>,
     /// A rated game's ratings, as they stood when it began.
     pub ratings: Option<GameRatings>,
 }
@@ -133,15 +136,20 @@ pub struct FinishedGame {
     pub position: ShownPosition,
     /// The last move, for the page to mark.
     pub last: Option<Move>,
+    /// The stones its players agreed were dead, as indices into `position`'s stones: see
+    /// `GameRecord::dead`.
+    pub dead: Vec<usize>,
     /// A rated game's ratings, as they stood when it began.
     pub ratings: Option<GameRatings>,
 }
 
-/// What Watch shows of a finished game: its board as it ended, its last move, and its ratings.
+/// What Watch shows of a finished game: its board as it ended, its last move, the stones its
+/// players agreed were dead, and its ratings.
 #[derive(Clone)]
 pub struct Ended {
     pub position: ShownPosition,
     pub last: Option<Move>,
+    pub dead: Vec<usize>,
     pub ratings: Option<GameRatings>,
 }
 
@@ -246,6 +254,7 @@ async fn finished_lately(app: &App) -> sqlx::Result<Vec<FinishedGame>> {
                 result,
                 position: ended.position,
                 last: ended.last,
+                dead: ended.dead,
                 ratings: ended.ratings,
             });
         }

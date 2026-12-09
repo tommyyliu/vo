@@ -2,6 +2,7 @@
 // `glanceScene` in ./model.ts.
 
 import { describe, expect, it } from "vitest";
+import { glanceOf } from "./marking";
 import { glanceScene } from "./model";
 import type { Analysis, Position } from "./rules";
 
@@ -37,5 +38,27 @@ describe("glanceScene", () => {
     expect(glanceScene(position, analysis, { kind: "place", x: 0.75, y: 0.5 }).last).toEqual({ x: 0.75, y: 0.5, c: "W" });
     expect(glanceScene(position, analysis, { kind: "pass" }).last).toBeNull();
     expect(glanceScene(position, analysis, { kind: "place", x: 0.1, y: 0.1 }).last).toBeNull();
+  });
+});
+
+describe("glanceOf", () => {
+  /** Rules whose analysis gives the whole board to the first stone left. */
+  const rules = {
+    analyze: (p: Position) =>
+      ({ cells: p.stones.map((_, i) => ({ polygon: i === 0 ? [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }] : [] })) }) as unknown as Analysis,
+  };
+
+  it("draws stones marked dead crossed, with their land worked out without them", () => {
+    const scene = glanceOf(rules, position, null, [0]);
+    expect(scene.stones).toEqual([position.stones[1]]);
+    expect(scene.dead).toEqual([position.stones[0]]);
+    expect(scene.land.W).toHaveLength(1);
+    expect(scene.land.B).toEqual([]);
+  });
+
+  it("is the plain glance with none marked", () => {
+    const scene = glanceOf(rules, position, null);
+    expect(scene.stones).toEqual(position.stones);
+    expect(scene.dead).toBeUndefined();
   });
 });

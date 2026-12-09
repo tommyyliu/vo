@@ -17,6 +17,11 @@ played: number, position: ShownPosition,
  */
 last: Move | null, 
 /**
+ * While two passes have stopped play to mark dead stones, the stones marked so far, as
+ * indices into `position`'s stones: see `rooms::marking`. Empty otherwise.
+ */
+dead: Array<number>, 
+/**
  * A rated game's ratings, as they stood when it began.
  */
 ratings: GameRatings | null, };

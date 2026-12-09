@@ -23,7 +23,7 @@
 	import { sizeAsked } from '#lib/board/sizes.ts';
 	import { LEVEL_NAME, LEVELS } from '#lib/bot/levels.ts';
 	import { loadRules } from '#lib/board/load.ts';
-	import { glanceScene } from '#lib/board/model.ts';
+	import { glanceOf } from '#lib/board/marking.ts';
 	import SampleGlance from '#lib/board/SampleGlance.svelte';
 	import GameCard from '#lib/live/GameCard.svelte';
 	import PlayOnline from '#lib/live/PlayOnline.svelte';
@@ -77,7 +77,7 @@
 		const stopRefreshing = games.start();
 		// The boards wait for the rules, which work out each one's land.
 		loadRules().then((rules) =>
-			games.drawWith({ game: ({ position, last }) => glanceScene(position, rules.analyze(position), last) })
+			games.drawWith({ game: ({ position, last, dead }) => glanceOf(rules, position, last, dead) })
 		);
 		// Leaving Play ends this tab's search.
 		return () => {

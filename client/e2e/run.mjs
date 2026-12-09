@@ -39,10 +39,10 @@ try {
 
 let server;
 
-async function startServer() {
+async function startServer(env = {}) {
   server = spawn(path.join(root, "target/debug/vo-server"), {
     cwd: root,
-    env: { ...process.env, DATABASE_URL: `postgres://localhost/${DB}`, VO_ADDR: `127.0.0.1:${PORT}`, RUST_LOG: "warn" },
+    env: { ...process.env, ...env, DATABASE_URL: `postgres://localhost/${DB}`, VO_ADDR: `127.0.0.1:${PORT}`, RUST_LOG: "warn" },
     stdio: ["ignore", "inherit", "inherit"],
   });
   for (let tries = 0; ; tries++) {
@@ -69,7 +69,7 @@ function run(test) {
     child.on("message", async (message) => {
       if (message.type !== "restart") return;
       await stopServer();
-      await startServer();
+      await startServer(message.env);
       child.send({ type: "restarted" });
     });
     child.on("exit", (code) => resolve(code === 0));

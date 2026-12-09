@@ -2,7 +2,7 @@
 	// A board drawn small and still, to glance at, such as a live game on Watch. The painter's SVG at
 	// a fixed size; it takes no input.
 	import type { Look } from './looks';
-	import { paintLand, paintLastMove, paintStones } from './paint';
+	import { paintDead, paintLand, paintLastMove, paintStones } from './paint';
 	import type { BoardScene } from './scene';
 
 	let { scene, look, px }: { scene: BoardScene; look: Look; px: number } = $props();
@@ -13,7 +13,7 @@
 	// Written as markup, as the full board is: the painter makes SVG text.
 	$effect(() => {
 		const view = { px, id };
-		layer.innerHTML = paintLand(scene, look, view) + paintStones(scene, look, view) + paintLastMove(scene, look, view);
+		layer.innerHTML = paintLand(scene, look, view) + paintStones(scene, look, view) + paintDead(scene, look, view) + paintLastMove(scene, look, view);
 	});
 </script>
 

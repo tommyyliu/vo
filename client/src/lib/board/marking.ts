@@ -5,8 +5,8 @@
 // crossed, so the board shows the count it would end with. Stones are named by their index in the
 // position's stones, as the server names them. See server/src/rooms/marking.rs.
 
-import { boardModel, boardScene } from "./model";
-import { boardOf, type Analysis, type Board, type Point, type Position, type Rules } from "./rules";
+import { boardModel, boardScene, glanceScene } from "./model";
+import { boardOf, type Analysis, type Board, type Move, type Point, type Position, type Rules } from "./rules";
 import type { BoardScene } from "./scene";
 
 /** `position` with the stones at these indices taken off. */
@@ -57,4 +57,17 @@ export function marked(rules: Pick<Rules, "analyze">, board: Board, dead: readon
     board: without,
     scene: { ...scene, dead: board.position.stones.filter((_, index) => gone.has(index)) },
   };
+}
+
+/**
+ * A board drawn small, to glance at (`glanceScene`), with the stones at `dead` marked dead: its land
+ * worked out without them, and they drawn crossed. As Watch draws a game being marked, or one that
+ * ended with stones agreed dead.
+ */
+export function glanceOf(rules: Pick<Rules, "analyze">, position: Position, last: Move | null, dead: readonly number[] = []): BoardScene {
+  const kept = withoutStones(position, dead);
+  const scene = glanceScene(kept, rules.analyze(kept), last);
+  if (dead.length === 0) return scene;
+  const gone = new Set(dead);
+  return { ...scene, dead: position.stones.filter((_, index) => gone.has(index)) };
 }

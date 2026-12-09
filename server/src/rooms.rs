@@ -829,6 +829,10 @@ impl Room {
             played: self.game.moves.len(),
             position: ShownPosition::of(&self.position),
             last: self.game.moves.last().map(|saved| saved.chosen),
+            dead: self
+                .marking_shown(Instant::now())
+                .map(|marking| marking.dead)
+                .unwrap_or_default(),
             ratings: self.game.ratings,
         })
     }
@@ -1027,6 +1031,7 @@ fn ended(game: &Game, position: &Position) -> Ended {
     Ended {
         position: ShownPosition::of(position),
         last: game.moves.last().map(|saved| saved.chosen),
+        dead: game.dead.clone(),
         ratings: game.ratings,
     }
 }

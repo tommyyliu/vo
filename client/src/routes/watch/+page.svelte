@@ -8,7 +8,7 @@
 	// this page draws it.
 	import { onMount } from 'svelte';
 	import { loadRules } from '#lib/board/load.ts';
-	import { glanceScene } from '#lib/board/model.ts';
+	import { glanceOf } from '#lib/board/marking.ts';
 	import GameCard from '#lib/live/GameCard.svelte';
 	import { WatchList } from '#lib/live/watchList.svelte.ts';
 	import type { WatchedReview } from '#lib/live/wire.ts';
@@ -31,7 +31,7 @@
 		// The boards wait for the rules, which work out each one's land.
 		loadRules().then((rules) =>
 			list.drawWith({
-				game: ({ position, last }) => glanceScene(position, rules.analyze(position), last),
+				game: ({ position, last, dead }) => glanceOf(rules, position, last, dead),
 				review: (review) => reviewGlance(rules, review)
 			})
 		);

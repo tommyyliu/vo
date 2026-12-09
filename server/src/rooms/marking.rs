@@ -30,6 +30,16 @@ use crate::wire::{self, Refusal, ToBrowser};
 /// How long the players have to agree on the marks before play resumes by itself.
 pub(super) const MARKING_TIME: Duration = Duration::from_secs(90);
 
+/// `MARKING_TIME`, unless a debug build is told otherwise by `VO_MARKING_SECONDS`, which the
+/// end-to-end tests set to see marking run out without waiting for it (client/e2e/marking.mjs).
+fn marking_time() -> Duration {
+    let asked = std::env::var("VO_MARKING_SECONDS").ok();
+    match asked.and_then(|seconds| seconds.parse().ok()) {
+        Some(seconds) if cfg!(debug_assertions) => Duration::from_secs(seconds),
+        _ => MARKING_TIME,
+    }
+}
+
 /// The marking of dead stones going on.
 pub(super) struct Marking {
     /// The stones marked dead, as indices into the position's stones: whole groups.
@@ -53,7 +63,7 @@ impl Marking {
                 black: false,
                 white: false,
             },
-            until: now + MARKING_TIME,
+            until: now + marking_time(),
             analysis: Analysis::new(position),
         }
     }

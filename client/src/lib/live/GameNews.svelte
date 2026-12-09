@@ -66,21 +66,21 @@
 		{#if game.reviewing}
 			<p>Being reviewed now · {game.reviewing.here} here. <a href="/review/{game.reviewing.review}">Join</a></p>
 		{/if}
-	{:else if game.marking}
-		{@const left = Math.ceil(game.markingLeft(now) / 1000)}
-		{@const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
-		{#if players.you}
-			<Decision>
-				<p>Both passed. Tap groups that are dead, then accept. Disagree? Resume play.</p>
-				<p class="quiet">
-					{game.opponentAccepted ? "They've accepted" : game.accepted ? 'Waiting for them' : 'Neither has accepted yet'} · {clock} left
-				</p>
-			</Decision>
-		{:else}
-			<p class="quiet">Both passed: the players are marking dead groups · {clock} left.</p>
-		{/if}
 	{:else}
-		{#if passEnds}
+		{#if game.marking}
+			{@const left = Math.ceil(game.markingLeft(now) / 1000)}
+			{@const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
+			{#if players.you}
+				<Decision>
+					<p>Both passed. Tap groups that are dead, then accept. Disagree? Resume play.</p>
+					<p class="quiet">
+						{game.opponentAccepted ? "They've accepted" : game.accepted ? 'Waiting for them' : 'Neither has accepted yet'} · {clock} left
+					</p>
+				</Decision>
+			{:else}
+				<p class="quiet">Both passed: the players are marking dead groups · {clock} left.</p>
+			{/if}
+		{:else if passEnds}
 			<Decision><p>{who(other)} passed.</p></Decision>
 		{:else if !players.you}
 			<p class="quiet">{who(toMove)} to play{#if passes > 0}, after {who(other)} passed{/if}.</p>
