@@ -141,6 +141,20 @@ describe("AnalysisBoard", () => {
     expect(AnalysisBoard.ofGame(rules, "7", record([at(0.1)])).sgf().text).not.toContain("VD[");
   });
 
+  it("shows a file's stones agreed dead crossed at the node they're noted on, and saves them again", () => {
+    const text = "(;GM[VO]RA[0.05];B[0.1,0.5];W[0.2,0.5];B[];W[]VD[0.2,0.5])";
+    const { board, problems } = AnalysisBoard.ofFile(rules, "dead.sgf", text);
+    expect(problems).toEqual([]);
+    // Drawing them takes the real rules: e2e/analysis.mjs sees them crossed.
+    expect(board.markedAt(board.current.parent!)).toBeNull();
+    expect(board.sgf().text).toContain(";W[]VD[0.2,0.5])");
+
+    const astray = AnalysisBoard.ofFile(rules, "astray.sgf", "(;GM[VO]RA[0.05];B[0.1,0.5];W[]VD[0.3,0.5])");
+    expect(astray.problems).toEqual(["Some of the stones it marks dead aren't on its board, so none are shown dead."]);
+    expect(astray.board.markedAt(astray.board.current)).toBeNull();
+    expect(astray.board.sgf().text).not.toContain("VD[");
+  });
+
   it("deletes what's said along with the moves", () => {
     const board = empty();
     board.play(at(0.1));

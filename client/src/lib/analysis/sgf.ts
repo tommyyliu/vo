@@ -133,6 +133,8 @@ export interface SgfRecord {
   readonly comment: string;
   /** The nodes after the first: the main line's, then any variations. */
   readonly children: readonly RecordNode[];
+  /** The stones its players agreed were dead, and how many nodes along its main line after the first they're noted: null for none. */
+  readonly dead: { readonly along: number; readonly stones: readonly Point[] } | null;
 }
 
 /** A node of a record after its first, as a tree node is: what it does, what's said of it, and what follows. */
@@ -226,11 +228,19 @@ export function readRecord(text: string): SgfRecord {
   // A result can be noted on any node of the main line: SGF says where the game ended.
   let result: string | undefined;
   for (let node: SgfNode | undefined = root; node && !result; node = node.children[0]) result = one(node.props, "RE");
+  // VD is noted where the game ended, which is on its main line.
+  let dead: SgfRecord["dead"] = null;
+  let along = 0;
+  for (let node: SgfNode | undefined = root; node && !dead; node = node.children[0], along++) {
+    const stones = node.props.get("VD");
+    if (stones?.length) dead = { along, stones: stones.map(point) };
+  }
   return {
     position: setup ? applySetup(start, setup) : start,
     info: { black: one(props, "PB") || undefined, white: one(props, "PW") || undefined, result: result || undefined },
     comment: one(props, "C") ?? "",
     children: root.children.map(recordNode),
+    dead,
   };
 }
 
@@ -381,7 +391,7 @@ export function gameLine(game: { radius: number; komi: number; moves: readonly M
     const color: Color = index % 2 === 0 ? "B" : "W";
     children = [{ action: { kind: "move", move: { ...game.moves[index]!, color } }, comment: "", children }];
   }
-  return { position: emptyPosition(game.radius, game.komi), info: {}, comment: "", children };
+  return { position: emptyPosition(game.radius, game.komi), info: {}, comment: "", children, dead: null };
 }
 
 /** A result in SGF's words, as Vo's own, or null for one Vo has no words for: "Void", "?". */

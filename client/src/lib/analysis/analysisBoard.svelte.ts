@@ -18,7 +18,7 @@ import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, t
 import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
 import { reconcile } from "./reconcile";
-import { gameLine, readRecord, replay, resultForRecord, SgfError, writeRecord, type DeadAt, type GameInfo } from "./sgf";
+import { gameLine, readRecord, replay, resultForRecord, SgfError, writeRecord, type DeadAt, type GameInfo, type SgfRecord } from "./sgf";
 import { MoveTree, endOfLine, everyNode, inTree, moveNumber, sibling, type NodeAction, type Spot, type TreeNode } from "./tree.svelte";
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
@@ -56,6 +56,8 @@ export class AnalysisBoard {
   readonly #rules: AnalysisRules;
   /** The review this board is shared in, if it is. */
   #sharing: Sharing | null = null;
+  /** A file's stones agreed dead, by their index on the board at the node they're noted on. */
+  #fileDead: { readonly at: TreeNode; readonly stones: readonly number[] } | null = null;
 
   /** An empty board this many stones across, with this radius and komi. */
   static empty(rules: AnalysisRules, radius: number, komi: number): AnalysisBoard {
@@ -89,6 +91,11 @@ export class AnalysisBoard {
     const board = new AnalysisBoard(rules, record.position, { kind: "file", name, info: record.info }, []);
     const problems = replay(board.tree, record);
     board.current = endOfLine(board.tree.root);
+    if (record.dead) {
+      const found = deadIn(board.tree.root, record.dead);
+      if (found) board.#fileDead = found;
+      else problems.push("Some of the stones it marks dead aren't on its board, so none are shown dead.");
+    }
     return { board, problems };
   }
 
@@ -141,6 +148,7 @@ export class AnalysisBoard {
    * other node.
    */
   markedAt(node: TreeNode): Marked | null {
+    if (this.#fileDead) return node === this.#fileDead.at ? marked(this.#rules, this.boardAt(node), this.#fileDead.stones) : null;
     if (this.origin.kind !== "game" && this.origin.kind !== "review") return null;
     const { dead, moves } = this.origin.record;
     if (dead.length === 0 || !this.#played.has(node) || moveNumber(node) !== moves.length) return null;
@@ -284,6 +292,11 @@ export class AnalysisBoard {
 
   /** Where the game ended with stones agreed dead, if it did: its last move, and those stones. */
   #deadAt(): DeadAt | undefined {
+    if (this.#fileDead) {
+      const { at, stones } = this.#fileDead;
+      if (!inTree(this.tree.root, at)) return undefined;
+      return { at, stones: stones.map((stone) => at.state.position.stones[stone]!) };
+    }
     if (this.origin.kind !== "game" && this.origin.kind !== "review") return undefined;
     const { dead, moves } = this.origin.record;
     const end = dead.length > 0 ? [...this.#played].find((node) => moveNumber(node) === moves.length) : undefined;
@@ -307,6 +320,19 @@ export class AnalysisBoard {
         return {};
     }
   }
+}
+
+/**
+ * The node a record's stones agreed dead are noted on, `along` nodes down the main line from
+ * `root`, and their indices on its board: null if that node didn't replay, or a stone isn't on it.
+ */
+function deadIn(root: TreeNode, dead: NonNullable<SgfRecord["dead"]>): { at: TreeNode; stones: number[] } | null {
+  let at: TreeNode | undefined = root;
+  for (let k = 0; k < dead.along && at; k++) at = at.children[0];
+  if (!at) return null;
+  const { stones } = at.state.position;
+  const indices = dead.stones.map(({ x, y }) => stones.findIndex((stone) => stone.x === x && stone.y === y));
+  return indices.every((index) => index >= 0) ? { at, stones: [...new Set(indices)] } : null;
 }
 
 /**

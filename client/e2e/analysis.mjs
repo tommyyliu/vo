@@ -153,6 +153,24 @@ async function place(page, x, y) {
   check(saved.text.includes(";AB[0.2,0.2]PL[W]C[Set up for White];W[0.8,0.8]"), "export keeps the setup and White's move");
 }
 
+// ---- A file's stones agreed dead, crossed at the end, and saved again ----
+{
+  const page = await newPage("dead reader");
+  await page.goto(`${SITE}/analysis`);
+  await page.getByRole("heading", { name: "The start" }).waitFor();
+  const text = "(;GM[VO]RA[0.05]RE[B+0.5];B[0.2,0.5];W[0.7,0.5];B[];W[]VD[0.7,0.5])";
+  await page.locator("input[type=file]").setInputFiles({ name: "dead.sgf", mimeType: "application/x-go-sgf", buffer: Buffer.from(text) });
+  await page.getByRole("heading", { name: "Move 4" }).waitFor();
+  const crossed = () => page.evaluate(() => document.querySelectorAll(".board svg circle[opacity]").length);
+  await page.waitForFunction(() => document.querySelectorAll(".board svg circle[opacity]").length > 0, null, { timeout: 3000 }).catch(() => {});
+  check((await crossed()) === 1, "a file's stone agreed dead shows crossed at the end");
+  await page.keyboard.press("ArrowUp");
+  await page.getByRole("heading", { name: "Move 3" }).waitFor();
+  check((await crossed()) === 0, "and nowhere before it");
+  const saved = await download(page);
+  check(saved.text.includes(";W[]VD[0.7,0.5])"), "saving it keeps the stones agreed dead");
+}
+
 // ---- Numbers on the tree: every fifth move of the main line, and the move shown ----
 {
   const page = await newPage("numbered lines");
