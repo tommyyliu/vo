@@ -23,6 +23,10 @@ KEEP=5
 WAIT_FOR_GAMES=$((30 * 60))
 
 main() {
+  # One deploy at a time: they share the checkout, the build and current.next.
+  exec 9>"$VO/deploy.lock"
+  flock -n 9 || { echo "another deploy is running" >&2; exit 1; }
+
   local now=false rollback=false ref=origin/main
   for arg in "$@"; do
     case $arg in
@@ -65,8 +69,12 @@ main() {
   mkdir -p "$release.part/client"
   cp target/release/vo-server "$release.part/"
   cp -a client/build "$release.part/client/build"
-  rm -rf "$release"
-  mv "$release.part" "$release"
+  # A release already there may be live, serving its files: it's moved aside, not deleted, until
+  # the new one is in its place.
+  rm -rf "$release.old"
+  [ -e "$release" ] && mv -T "$release" "$release.old"
+  mv -T "$release.part" "$release"
+  rm -rf "$release.old"
 
   local before
   before=$(live)
@@ -97,7 +105,7 @@ live() {
 # The release deployed just before `$1`, by when each was made.
 release_before() {
   # shellcheck disable=SC2010 # releases are named by commit: hex, nothing ls could mangle
-  ls -1t "$RELEASES" | grep -v '\.part$' | grep -A1 -x "$1" | sed -n 2p
+  ls -1t "$RELEASES" | grep -v '\.\(part\|old\)$' | grep -A1 -x "$1" | sed -n 2p
 }
 
 # Waits until no game is being played, or gives up after WAIT_FOR_GAMES and goes ahead.
@@ -117,18 +125,20 @@ wait_for_games() {
   done
 }
 
-# Points current at release `$1`, in one step, and restarts the server on it.
+# Points current at release `$1`, in one step, and restarts the server on it. A restart that fails
+# is left for `healthy` to find, so the deploy can still go back to the release before.
 go_live() {
   ln -sfn "releases/$1" "$VO/current.next"
   mv -T "$VO/current.next" "$VO/current"
-  sudo systemctl restart vo
+  sudo systemctl restart vo || echo "restarting on $1 failed" >&2
 }
 
 # Whether the server answers within 30 seconds: it migrates the database before it listens.
 healthy() {
   local _
   for _ in $(seq 60); do
-    curl -fsS -o /dev/null http://127.0.0.1:3000/ && return 0
+    # Quiet: it's refused until the server listens.
+    curl -fs -o /dev/null http://127.0.0.1:3000/ && return 0
     sleep 0.5
   done
   return 1
@@ -139,7 +149,7 @@ prune() {
   local current old
   current=$(live)
   # shellcheck disable=SC2010 # as in release_before
-  ls -1t "$RELEASES" | grep -v '\.part$' | tail -n +$((KEEP + 1)) | while read -r old; do
+  ls -1t "$RELEASES" | grep -v '\.\(part\|old\)$' | tail -n +$((KEEP + 1)) | while read -r old; do
     [ "$old" = "$current" ] || rm -rf "${RELEASES:?}/$old"
   done
 }

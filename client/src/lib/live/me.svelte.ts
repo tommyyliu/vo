@@ -22,10 +22,25 @@ export const me = $state<{
 const otherTabs = browser ? new BroadcastChannel("vo-player") : null;
 otherTabs?.addEventListener("message", () => void whoAmI());
 
-/** Asks the server who this browser plays as. */
+/** How long to wait before asking again, when the server didn't answer who this browser plays as. */
+const ASK_AGAIN_MS = 3000;
+
+/**
+ * Asks the server who this browser plays as. A 401 is nobody. Anything else that isn't an answer,
+ * such as the proxy's error while the server restarts, or no answer at all, leaves who it was as it
+ * was, and asks again a little later: it's never taken for signing out.
+ */
 export async function whoAmI(): Promise<void> {
-  const response = await fetch("/api/me");
-  const found: Me | null = response.ok ? await response.json() : null;
+  let found: Me | null;
+  try {
+    const response = await fetch("/api/me");
+    if (response.status === 401) found = null;
+    else if (response.ok) found = await response.json();
+    else throw new Error(`/api/me answered ${response.status}`);
+  } catch {
+    setTimeout(() => void whoAmI(), ASK_AGAIN_MS);
+    return;
+  }
   me.player = found && { name: found.name, guest: found.guest };
   me.unconfirmed = found?.unconfirmed ?? null;
   me.known = true;

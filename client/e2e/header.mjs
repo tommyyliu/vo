@@ -102,4 +102,24 @@ for (const width of [320, 375]) {
   await late;
 }
 
+// ---- A server restarting isn't signing out ----
+{
+  const page = await newPage("restarting");
+  await page.goto(`${SITE}/`);
+  const { me } = await becomeGuest(page);
+  await page.reload();
+  await page.getByRole("button", { name: `You: ${me.name}` }).waitFor();
+
+  // The proxy's answer while the server restarts, then the server again.
+  let failing = true;
+  await page.route("**/api/me", (route) => (failing ? route.fulfill({ status: 502, body: "Bad Gateway" }) : route.continue()));
+  await page.reload();
+  await page.waitForResponse("**/api/me");
+  await page.waitForTimeout(300);
+  check((await page.getByRole("button", { name: `You: ${me.name}` }).count()) === 1, "a page loaded while the server restarts keeps who you are");
+  failing = false;
+  const asked = await page.waitForResponse((r) => r.url().endsWith("/api/me") && r.status() === 200, { timeout: 5000 }).then(() => true, () => false);
+  check(asked, "and asks again once it's back");
+}
+
 await done();
