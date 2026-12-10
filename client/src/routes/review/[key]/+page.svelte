@@ -58,7 +58,7 @@
 	// The game, followed for a rematch, by its players alone.
 	let rematch = $state.raw<LiveGame | null>(null);
 	$effect(() => {
-		if (!played || !rules || !room) return;
+		if (!played || !rules || !room || room.game === null) return;
 		const game = new LiveGame(room.game, rules, { rematchStarted: (started) => goto(`/game/${started}`) });
 		game.connect();
 		rematch = game;
@@ -88,13 +88,12 @@
 		{stopped.text}
 		{#if stopped.reload}<button onclick={() => location.reload()}>Reload</button>{/if}
 	</p>
-{:else if !room || !board || !aiming || !room.record}
+{:else if !room || !board || !aiming}
 	<p>Loading the review…</p>
 {:else}
 	{@const live = room}
-	{@const record = room.record}
 	<AnalysisView {board} {aiming} notice={live.notice}>
-		{#snippet bar()}<ReviewBar room={live} {record} {rematch} ondownload={() => download(board)} />{/snippet}
+		{#snippet bar()}<ReviewBar room={live} record={live.record} info={board.info} {rematch} ondownload={() => download(board)} />{/snippet}
 		{#snippet lead(actions)}<ReviewStatus room={live} {actions} />{/snippet}
 		{#snippet talk()}
 			{#if live.public && !live.deleted}

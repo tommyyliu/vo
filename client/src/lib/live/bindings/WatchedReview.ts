@@ -7,7 +7,11 @@ import type { NodePath } from "./NodePath";
  * A review going on, as Watch shows it: the board where its leader is. The page works that out
  * from the tree, which only browsers read.
  */
-export type WatchedReview = { review: string, title: string, game: number, record: GameRecord, 
+export type WatchedReview = { review: string, title: string, 
+/**
+ * The game it goes over, and its record: None for a review of a tree alone.
+ */
+game: number | null, record: GameRecord | null, 
 /**
  * The tree, as SGF: None while it's the game's own moves.
  */

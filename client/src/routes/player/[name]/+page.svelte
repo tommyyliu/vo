@@ -259,7 +259,7 @@
 						<li>
 							<a href="/review/{review.review}">{review.title}</a>
 							{#if !review.public}<span class="tag">Private</span>{/if}
-							<span class="quiet">Size {review.size} · {date(review.changed)}</span>
+							<span class="quiet">{#if review.size}Size {review.size} · {/if}{date(review.changed)}</span>
 						</li>
 					{/each}
 				</ol>

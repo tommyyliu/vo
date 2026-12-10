@@ -4,11 +4,14 @@
 	// it at the table (#lib/Table.svelte), as a game online is seated, and turns presses into moves.
 	// Nothing reaches the server, and a refresh starts a new game. Two passes stop play to mark dead
 	// stones: a press marks or unmarks the group under it, and one Accept, for both players at this
-	// screen, ends the game scored without them. Save SGF saves the game so far as a file, to open on
+	// screen, ends the game scored without them. Once it's over, Save as review keeps it as a private
+	// review of the player's own, and goes there. Save SGF saves the game so far as a file, to open on
 	// the analysis board or in another program.
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
+	import { goto } from '$app/navigation';
 	import { saveFile } from '#lib/analysis/download.ts';
+	import { saveAsReview } from '#lib/review/saveAsReview.ts';
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
@@ -66,6 +69,26 @@
 	/** Saves the game so far as an SGF file, named for when, since a game here has no other name. */
 	function saveSgf(): void {
 		if (game) saveFile({ name: `vo-local-${stamp(new Date())}.sgf`, text: game.sgf() });
+	}
+
+	let saving = $state(false);
+	let saveFailed = $state('');
+
+	/** Keeps the finished game as a review, and goes to it. */
+	async function saveReview(): Promise<void> {
+		const playing = game;
+		if (!playing || saving) return;
+		saving = true;
+		saveFailed = '';
+		try {
+			const at = playing.played.map(() => 0);
+			const review = await saveAsReview(() => ({ title: 'Game on one device', tree: playing.sgf(), at }));
+			await goto(`/review/${review}`);
+		} catch (e) {
+			saveFailed = `Couldn't save it as a review: ${e instanceof Error ? e.message : e}`;
+		} finally {
+			saving = false;
+		}
 	}
 
 	/** A time as this browser tells it, for a file's name: 2026-12-09-1430. */
@@ -150,7 +173,9 @@
 		{#snippet moves()}
 			{#if finished}
 				<button class="primary" onclick={newGame}>New game</button>
-				<button class="plain save" onclick={saveSgf}>Save SGF</button>
+				<button class="save" disabled={saving} onclick={saveReview}>Save as review</button>
+				<button class="plain" onclick={saveSgf}>Save SGF</button>
+				{#if saveFailed}<p role="alert" class="failed">{saveFailed}</p>{/if}
 			{:else if marking}
 				<button class="primary" onclick={() => game?.accept()}>Accept</button>
 				<button onclick={() => game?.resume()}>Resume play</button>
@@ -167,5 +192,10 @@
 	/* Saving is set apart from the moves. */
 	.save {
 		margin-left: auto;
+	}
+
+	.failed {
+		flex-basis: 100%;
+		margin: 0;
 	}
 </style>

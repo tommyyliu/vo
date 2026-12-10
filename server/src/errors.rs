@@ -49,6 +49,10 @@ pub enum ApiError {
     NothingToConfirm,
     /// Another email was asked for too soon after the last.
     TooSoon,
+    /// A review's title isn't 1 to 80 characters.
+    BadTitle,
+    /// A tree to keep as a review isn't SGF, or is larger than a review may be.
+    BadTree,
     /// Something went wrong on the server. What, is in its log.
     Internal,
 }
@@ -56,9 +60,12 @@ pub enum ApiError {
 impl ApiError {
     fn status(self) -> StatusCode {
         match self {
-            ApiError::BadName | ApiError::BadEmail | ApiError::BadPassword | ApiError::BadSize => {
-                StatusCode::BAD_REQUEST
-            }
+            ApiError::BadName
+            | ApiError::BadEmail
+            | ApiError::BadPassword
+            | ApiError::BadSize
+            | ApiError::BadTitle
+            | ApiError::BadTree => StatusCode::BAD_REQUEST,
             ApiError::WrongLogin | ApiError::NotSignedIn => StatusCode::UNAUTHORIZED,
             ApiError::NoSuchChallenge
             | ApiError::NoSuchGame

@@ -3,7 +3,11 @@
 /**
  * A review as a profile lists it.
  */
-export type ReviewSummary = { review: string, title: string, game: number, size: number, public: boolean, 
+export type ReviewSummary = { review: string, title: string, 
+/**
+ * Its game, and the game's size: None for a review of a tree alone.
+ */
+game: number | null, size: number | null, public: boolean, 
 /**
  * When it last changed: milliseconds since 1970.
  */

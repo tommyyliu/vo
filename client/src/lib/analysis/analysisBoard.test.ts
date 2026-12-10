@@ -155,6 +155,32 @@ describe("AnalysisBoard", () => {
     expect(astray.board.sgf().text).not.toContain("VD[");
   });
 
+  it("opens a review with no game from its tree alone, and keeps what the tree says", () => {
+    const tree = "(;GM[VO]RA[0.05]KM[0.09]PB[Ann]PW[Ben]RE[B+0.5];B[0.1,0.5];W[0.2,0.5];B[];W[]VD[0.2,0.5])";
+    const board = AnalysisBoard.ofReview(rules, "k", null, null, tree);
+    expect(moveNumber(board.current), "shown at the end of its main line").toBe(4);
+    expect(board.canDelete, "none of its moves are a game's own").toBe(true);
+    expect(board.info).toEqual({ black: "Ann", white: "Ben", result: "B+0.5" });
+    expect(board.deadAt(board.current)).toEqual([1]);
+    const kept = board.reviewRecord();
+    expect(kept).toContain("PB[Ann]PW[Ben]RE[B+0.5]");
+    expect(kept, "the stones agreed dead stay in the tree it keeps").toContain(";W[]VD[0.2,0.5])");
+    expect(() => AnalysisBoard.ofReview(rules, "k", null, null, null)).toThrow(SgfError);
+  });
+
+  it("is kept as a review with its tree, at the node shown, titled for who played if it says", () => {
+    const board = empty();
+    board.play(at(0.1));
+    board.play(at(0.2));
+    board.back();
+    const kept = board.toReview(board.reviewTitle("Analysis"));
+    expect(kept.title).toBe("Analysis");
+    expect(kept.at).toEqual([0]);
+    expect(kept.tree).toContain(";B[0.1,0.5];W[0.2,0.5]");
+    const { board: file } = AnalysisBoard.ofFile(rules, "x.sgf", "(;GM[VO]RA[0.05]PB[Ann]PW[Ben];B[0.1,0.5])");
+    expect(file.reviewTitle("x")).toBe("Ann vs Ben");
+  });
+
   it("deletes what's said along with the moves", () => {
     const board = empty();
     board.play(at(0.1));

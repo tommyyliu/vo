@@ -45,9 +45,9 @@
 		};
 	});
 
-	/** A review's line: how many are in it, after its title when it's been given one. */
+	/** A review's line: how many are in it, after its title when it's been given one. A review with no game has only its title to go by. */
 	function reviewLine({ title, record, here }: WatchedReview): string {
-		const named = title !== `${record.black.name} vs ${record.white.name}`;
+		const named = !record || title !== `${record.black.name} vs ${record.white.name}`;
 		return `${named ? `${title} · ` : ''}${here.people.length} here`;
 	}
 </script>
@@ -95,6 +95,7 @@
 				{#each reviewing.slice(0, reviewingShown) as review (review.review)}
 					<GameCard
 						game={review.record}
+						title={review.title}
 						scene={list.reviewBoard(review.review)}
 						href="/review/{review.review}"
 						opens="Join the review of"

@@ -12,6 +12,7 @@ import { boardOf, isStep, type Board, type Color, type Position } from "../board
 import { verdict } from "../bot/endgame";
 import type { Answer, Budget } from "../bot/wire";
 import type { GameResult } from "../live/wire";
+import { resultForRecord } from "../analysis/sgf";
 import { LocalGame, type LocalRules } from "./localGame.svelte";
 
 /** What the game needs of the bot: its move on a position, searched within a budget, until the signal says it's not wanted. */
@@ -73,6 +74,17 @@ export class BotGame {
   }
 
   /** Whether the person may move: it's their turn, and the game goes on. */
+  /** How many moves have been played, passes too. */
+  get movesPlayed(): number {
+    return this.#game.played.length;
+  }
+
+  /** The game so far as an SGF record, the players named as `names` has them, with how it ended once it has. */
+  sgf(names: { readonly B: string; readonly W: string }): string {
+    const result = this.result ? resultForRecord(this.result) : undefined;
+    return this.#game.sgf({ black: names.B, white: names.W, result });
+  }
+
   get personToMove(): boolean {
     return !this.finished && this.position.toMove === this.person;
   }

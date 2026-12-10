@@ -48,11 +48,11 @@ const GRACE: Duration = Duration::from_secs(5);
 #[derive(Clone, Default)]
 pub struct ReviewRooms(Arc<SyncMutex<HashMap<String, Held>>>);
 
-/// A room, the game its review goes over, and how many hold it: tabs that have it open, and the
+/// A room, the game its review goes over if it has one, and how many hold it: tabs that have it open, and the
 /// waits for anyone on their way to it, or back.
 struct Held {
     room: Arc<Mutex<Room>>,
-    game: i64,
+    game: Option<i64>,
     holders: usize,
 }
 
@@ -67,13 +67,21 @@ impl ReviewRooms {
             return Ok(None);
         };
         // A review's game is over, so it has a record.
-        let Some(game) = games::load(db, review.game).await? else {
-            return Ok(None);
+        let game = match review.game {
+            Some(id) => match games::load(db, id).await? {
+                Some(game) => Some(game),
+                None => return Ok(None),
+            },
+            None => None,
         };
-        let Some(record) = GameRecord::of(&game) else {
-            return Ok(None);
+        let record = match &game {
+            Some(game) => match GameRecord::of(game) {
+                Some(record) => Some(record),
+                None => return Ok(None),
+            },
+            None => None,
         };
-        let chat = remarks::load(db, review.id, &game).await?;
+        let chat = remarks::load(db, review.id, game.as_ref()).await?;
         let removed = super::removed(db, review.id).await?;
         Ok(Some(
             self.hold_new(Room::new(review, record, chat, removed)),
@@ -157,7 +165,7 @@ impl ReviewRooms {
         let rooms = self.0.lock().expect("no panic while holding it");
         rooms
             .values()
-            .filter(|held| game.is_none_or(|game| held.game == game))
+            .filter(|held| game.is_none_or(|game| held.game == Some(game)))
             .map(|held| held.room.clone())
             .collect()
     }
@@ -245,8 +253,8 @@ async fn serve(app: App, key: String, player: Option<Player>, mut socket: WebSoc
 
 pub struct Room {
     review: Review,
-    /// The game it goes over.
-    record: GameRecord,
+    /// The game it goes over, or None for a review of a tree alone.
+    record: Option<GameRecord>,
     /// Everyone here, and who leads.
     company: Company,
     /// Everything said, the game's chat first.
@@ -263,7 +271,12 @@ pub struct Room {
 type Done = Result<(), ReviewRefusal>;
 
 impl Room {
-    fn new(review: Review, record: GameRecord, chat: Vec<Remark>, removed: HashSet<i64>) -> Self {
+    fn new(
+        review: Review,
+        record: Option<GameRecord>,
+        chat: Vec<Remark>,
+        removed: HashSet<i64>,
+    ) -> Self {
         Self {
             company: Company::new(review.host.id),
             review,

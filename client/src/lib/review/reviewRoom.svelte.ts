@@ -46,8 +46,8 @@ export class ReviewRoom implements Sharing {
   title = $state("");
   host = $state.raw<PlayerName | null>(null);
   public = $state(true);
-  /** The game it goes over, and its record. */
-  game = $state(0);
+  /** The game it goes over, and its record: null for a review of a tree alone, such as a file's. */
+  game = $state<number | null>(null);
   record = $state.raw<GameRecord | null>(null);
   here = $state.raw<Here>({ people: [], leader: null });
   /** Who this page is, or null for nobody: it can follow, but not talk or lead. */

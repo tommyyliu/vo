@@ -71,9 +71,10 @@ pub struct WatchedGame {
 pub struct WatchedReview {
     pub review: String,
     pub title: String,
-    #[ts(type = "number")]
-    pub game: i64,
-    pub record: GameRecord,
+    /// The game it goes over, and its record: None for a review of a tree alone.
+    #[ts(type = "number | null")]
+    pub game: Option<i64>,
+    pub record: Option<GameRecord>,
     /// The tree, as SGF: None while it's the game's own moves.
     pub tree: Option<String>,
     /// Where the leader is, or last was.

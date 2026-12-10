@@ -66,6 +66,15 @@ async function answered(page, before) {
   check((await play.locator(".table").innerText()).includes("Size 11 · Against the bot"), "and any size between 9 and 19 will do");
   check(await answered(play, 0), "the bot, with Black, makes the first move itself");
   check((await play.locator(".seat.lit").getAttribute("aria-label")) === "White: You", "and then it's yours");
+
+  // Over, it can be kept as a review, its player named in it.
+  play.on("dialog", (dialog) => dialog.accept());
+  await play.getByRole("button", { name: "Resign" }).click();
+  await play.getByRole("button", { name: "Save as review" }).click();
+  await play.waitForURL((url) => url.pathname.startsWith("/review/"));
+  await play.getByText("Private", { exact: true }).waitFor();
+  const bar = (await play.locator(".bar").innerText()).replaceAll("\n", " ");
+  check(/^The bot vs .+/.test((await play.locator("main h1").innerText()).trim()) && bar.includes("The bot won by resignation"), `a game against the bot is saved as a private review: "${bar}"`);
 }
 
 // ---- The Play page's bot line gives way to a search ----

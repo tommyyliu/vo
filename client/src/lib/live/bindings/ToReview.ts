@@ -9,7 +9,12 @@ import type { ReviewRefusal } from "./ReviewRefusal";
 /**
  * To a tab on a review's page.
  */
-export type ToReview = { "type": "review", title: string, host: PlayerName, public: boolean, game: number, record: GameRecord, tree: string | null, at: NodePath, here: Here, 
+export type ToReview = { "type": "review", title: string, host: PlayerName, public: boolean, 
+/**
+ * The game it goes over, and its record: None for a review of a tree alone, such as a
+ * file's, whose tree says everything.
+ */
+game: number | null, record: GameRecord | null, tree: string | null, at: NodePath, here: Here, 
 /**
  * Who this tab is, or None for nobody: it can follow, but not talk or lead.
  */

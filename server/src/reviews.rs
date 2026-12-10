@@ -21,14 +21,69 @@ pub mod room;
 
 use std::collections::HashSet;
 
-use serde::Serialize;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use ts_rs::TS;
 
-use crate::auth::Player;
+use crate::App;
+use crate::auth::{self, Player};
+use crate::errors::{ApiError, ApiResult, internal};
 use crate::games::Game;
 use crate::random;
 use crate::wire::{NodePath, ReviewRefusal};
+
+pub fn routes() -> Router<App> {
+    Router::new().route("/reviews", post(save_as_review))
+}
+
+/// A tree to keep as a review of its own, with no game: an SGF file's, moves tried on an empty
+/// board, or a game played on one device or against the bot, as the browser writes it.
+#[derive(Deserialize, TS)]
+#[ts(export)]
+pub struct TreeToReview {
+    pub title: String,
+    /// The tree, as SGF.
+    pub tree: String,
+    /// Where it opens.
+    pub at: NodePath,
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct SavedReview {
+    /// Its key: it's at /review/<key>.
+    pub review: String,
+}
+
+/// Keeps a tree as a review of the player's own, private, so only they can open it until they
+/// make it public, and answers its key. The server doesn't read the tree, as for any review: the
+/// browser that opens it does, with the rules.
+async fn save_as_review(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(body): Json<TreeToReview>,
+) -> ApiResult<(StatusCode, Json<SavedReview>)> {
+    let player = auth::require_player(&app.db, &headers).await?;
+    let title = checked_title(&body.title).map_err(|_| ApiError::BadTitle)?;
+    let tree = body.tree.trim();
+    if !tree.starts_with('(') || tree.len() > LARGEST_TREE {
+        return Err(ApiError::BadTree);
+    }
+    let new = NewReview {
+        game: None,
+        host: player.id,
+        title,
+        public: false,
+        tree: Some(tree),
+        at: &body.at,
+    };
+    let review = create(&app.db, new).await.map_err(internal)?;
+    Ok((StatusCode::CREATED, Json(SavedReview { review })))
+}
 
 /// The most a tree may hold, in bytes: 256 KiB, some 6,000 moves, ten times what even a long game
 /// gone over closely comes to. Whoever leads sends all of it to everyone after each change.
@@ -42,7 +97,8 @@ pub struct Review {
     pub id: i64,
     /// Its address: /review/<key>.
     pub key: String,
-    pub game: i64,
+    /// The game it goes over: None for a review of a tree alone, such as an SGF file's.
+    pub game: Option<i64>,
     pub host: Player,
     pub title: String,
     pub public: bool,
@@ -53,14 +109,15 @@ pub struct Review {
 }
 
 /// A review as a profile lists it.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, sqlx::FromRow)]
 #[ts(export)]
 pub struct ReviewSummary {
     pub review: String,
     pub title: String,
-    #[ts(type = "number")]
-    pub game: i64,
-    pub size: i32,
+    /// Its game, and the game's size: None for a review of a tree alone.
+    #[ts(type = "number | null")]
+    pub game: Option<i64>,
+    pub size: Option<i32>,
     pub public: bool,
     /// When it last changed: milliseconds since 1970.
     #[ts(type = "number")]
@@ -104,7 +161,7 @@ fn from_column(steps: Vec<i32>) -> NodePath {
 struct Row {
     id: i64,
     key: String,
-    game: i64,
+    game: Option<i64>,
     host_id: i64,
     host_name: String,
     host_guest: bool,
@@ -167,7 +224,8 @@ pub async fn latest_of(
 
 /// What a new review starts as.
 pub struct NewReview<'a> {
-    pub game: i64,
+    /// None for a review of a tree alone, which then must have one.
+    pub game: Option<i64>,
     pub host: i64,
     pub title: &'a str,
     pub public: bool,
@@ -270,10 +328,10 @@ pub async fn remove(db: &PgPool, review: i64, player: i64) -> sqlx::Result<()> {
 
 /// The reviews `host` started, the latest changed first: their private ones too when `private`.
 pub async fn hosted_by(db: &PgPool, host: i64, private: bool) -> sqlx::Result<Vec<ReviewSummary>> {
-    let rows: Vec<(String, String, i64, i32, bool, i64)> = sqlx::query_as(
-        "select review.key, review.title, review.game, game.size, review.public,
-                (extract(epoch from review.changed) * 1000)::bigint
-         from review join game on game.id = review.game
+    sqlx::query_as(
+        "select review.key as review, review.title, review.game, game.size, review.public,
+                (extract(epoch from review.changed) * 1000)::bigint as changed
+         from review left join game on game.id = review.game
          where review.host = $1 and (review.public or $2)
          order by review.changed desc
          limit 100",
@@ -281,20 +339,7 @@ pub async fn hosted_by(db: &PgPool, host: i64, private: bool) -> sqlx::Result<Ve
     .bind(host)
     .bind(private)
     .fetch_all(db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(review, title, game, size, public, changed)| ReviewSummary {
-                review,
-                title,
-                game,
-                size,
-                public,
-                changed,
-            },
-        )
-        .collect())
+    .await
 }
 
 #[cfg(test)]

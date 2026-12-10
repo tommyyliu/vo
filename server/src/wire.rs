@@ -401,9 +401,11 @@ pub enum ToReview {
         title: String,
         host: PlayerName,
         public: bool,
-        #[ts(type = "number")]
-        game: i64,
-        record: GameRecord,
+        /// The game it goes over, and its record: None for a review of a tree alone, such as a
+        /// file's, whose tree says everything.
+        #[ts(type = "number | null")]
+        game: Option<i64>,
+        record: Option<GameRecord>,
         tree: Option<String>,
         at: NodePath,
         here: Here,

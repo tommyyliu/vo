@@ -6,7 +6,8 @@
 	// file opened in its place, by the button or by dropping it on the page. What the analysis is and
 	// does is AnalysisBoard's (#lib/analysis/analysisBoard.svelte.ts), and AnalysisView draws it; this
 	// page opens it, with what's being gone over in a bar above (AnalysisBar), and does what needs the
-	// browser: the address, files, and asking first.
+	// browser: the address, files, and asking first. Save as review keeps the whole tree as a private
+	// review of the player's own, and goes there, to go on with it, and share it once it's public.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import SizeSlider from '#lib/SizeSlider.svelte';
@@ -21,6 +22,7 @@
 	import type { Rules } from '#lib/board/rules.ts';
 	import { call } from '#lib/live/api.ts';
 	import type { GameRecord } from '#lib/live/wire.ts';
+	import { saveAsReview } from '#lib/review/saveAsReview.ts';
 
 	let rules: Rules;
 	/** Made once the rules are loaded. */
@@ -89,6 +91,25 @@
 		goto('/analysis', { replace: true, shallow: true });
 	}
 
+	let saving = $state(false);
+
+	/** Keeps the whole tree as a review, named for who played if it says, or for its file, and goes to it. */
+	async function saveReview(): Promise<void> {
+		const shown = board;
+		if (!shown || saving) return;
+		saving = true;
+		try {
+			const origin = shown.origin;
+			const otherwise = origin.kind === 'file' ? origin.name.replace(/\.sgf$/i, '') || 'Analysis' : 'Analysis';
+			const review = await saveAsReview(() => shown.toReview(shown.reviewTitle(otherwise).slice(0, 80)));
+			await goto(`/review/${review}`);
+		} catch (e) {
+			opening = `Couldn't save it as a review: ${e instanceof Error ? e.message : e}`;
+		} finally {
+			saving = false;
+		}
+	}
+
 	function onpick(event: Event & { currentTarget: HTMLInputElement }): void {
 		const chosen = event.currentTarget.files?.[0];
 		// Cleared, so picking the same file again opens it again.
@@ -116,8 +137,9 @@
 
 <svelte:window {ondragover} {ondrop} />
 
-<!-- Download and Open: in the bar above on a wide screen, and last on a phone. -->
+<!-- Save as review, Download and Open: in the bar above on a wide screen, and last on a phone. -->
 {#snippet files()}
+	<button class="link" disabled={saving} onclick={saveReview}>Save as review</button>
 	<button class="link" onclick={() => board && download(board)}>Download SGF</button>
 	<button class="link" onclick={() => filePicker?.click()}>Open SGF…</button>
 {/snippet}

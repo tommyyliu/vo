@@ -19,11 +19,13 @@
 		opens,
 		px,
 		line,
+		title = '',
 		toPlay,
 		winner
 	}: {
-		/** Who played it, and their ratings if it's rated. */
-		game: { black: PlayerName; white: PlayerName; ratings: GameRatings | null };
+		/** Who played it, and their ratings if it's rated: null for a review with no game, shown by its `title`. */
+		game: { black: PlayerName; white: PlayerName; ratings: GameRatings | null } | null;
+		title?: string;
 		scene: BoardScene | undefined;
 		/** Where the board leads: the game, or its review. */
 		href: string;
@@ -43,24 +45,28 @@
 </script>
 
 <li>
-	<a class="board" {href} aria-label="{opens} {game.black.name} and {game.white.name}">
+	<a class="board" {href} aria-label="{opens} {game ? `${game.black.name} and ${game.white.name}` : title}">
 		{#if scene}
 			<BoardGlance {scene} look={look.current} {px} />
 		{:else}
 			<div class="no-board"></div>
 		{/if}
 	</a>
-	{#each ['B', 'W'] as const as side (side)}
-		{@const player = side === 'B' ? game.black : game.white}
-		{@const sideRating = game.ratings && (side === 'B' ? game.ratings.black : game.ratings.white)}
-		<p class="player" class:lost={winner && winner !== side}>
-			<Stone {side} toPlay={toPlay === side} />
-			<Name {player} link />
-			{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
-			{#if toPlay === side}<span class="visually-hidden">to play</span>{/if}
-			{#if winner === side}<span class="visually-hidden">won</span>{/if}
-		</p>
-	{/each}
+	{#if !game}
+		<p class="player">{title}</p>
+	{:else}
+		{#each ['B', 'W'] as const as side (side)}
+			{@const player = side === 'B' ? game.black : game.white}
+			{@const sideRating = game.ratings && (side === 'B' ? game.ratings.black : game.ratings.white)}
+			<p class="player" class:lost={winner && winner !== side}>
+				<Stone {side} toPlay={toPlay === side} />
+				<Name {player} link />
+				{#if sideRating}<span class="quiet">{rating(sideRating.before)}</span>{/if}
+				{#if toPlay === side}<span class="visually-hidden">to play</span>{/if}
+				{#if winner === side}<span class="visually-hidden">won</span>{/if}
+			</p>
+		{/each}
+	{/if}
 	<p class="quiet line">{line}</p>
 </li>
 

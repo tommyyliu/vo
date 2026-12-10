@@ -5,11 +5,16 @@
 	// players have Rematch, so going over the game doesn't cost them one; and the menu has New review
 	// from here for anyone but whoever leads, Download SGF for anyone, and for the host Rename, Make
 	// public while it's private, and Delete.
+	//
+	// A review with no game, of a tree alone such as an SGF file's, has no way back and no rematch:
+	// its title, then who played and how it ended, as far as its tree says.
 	import Menu, { type MenuItem } from '../Menu.svelte';
 	import Stone from '../Stone.svelte';
 	import Name from '../live/Name.svelte';
 	import Rematch from '../live/Rematch.svelte';
 	import type { LiveGame } from '../live/liveGame.svelte';
+	import type { GameInfo } from '../analysis/sgf';
+	import { readResult } from '../analysis/sgf';
 	import type { GameRecord } from '../live/wire';
 	import { ending } from '../words';
 	import type { ReviewRoom } from './reviewRoom.svelte';
@@ -17,18 +22,22 @@
 	let {
 		room,
 		record,
+		info,
 		rematch,
 		ondownload
 	}: {
 		room: ReviewRoom;
-		record: GameRecord;
+		/** The game's record: null for a review with no game. */
+		record: GameRecord | null;
+		/** Who played and how it ended, as the tree says, for a review with no game. */
+		info: GameInfo;
 		/** The review's game, followed for a rematch, when this page's player played in it. */
 		rematch: LiveGame | null;
 		ondownload: () => void;
 	} = $props();
 
 	/** The title a review is given, and keeps until renamed: server/src/reviews.rs's title. */
-	const given = $derived(`${record.black.name} vs ${record.white.name}`);
+	const given = $derived(record ? `${record.black.name} vs ${record.white.name}` : null);
 
 	const items = $derived.by((): MenuItem[] => {
 		const yours: MenuItem[] =
@@ -44,7 +53,16 @@
 		];
 	});
 
-	const about = $derived(`Size ${record.size} · ${ending(record.result, { B: record.black.name, W: record.white.name })}`);
+	const about = $derived(record ? `Size ${record.size} · ${ending(record.result, { B: record.black.name, W: record.white.name })}` : treeAbout(info, room.title));
+
+	/** Who played and how it ended, as a tree with no game says, as far as it does: who played only if the title doesn't say. */
+	function treeAbout({ black, white, result }: GameInfo, title: string): string {
+		const named = black || white ? `${black ?? 'Black'} vs ${white ?? 'White'}` : '';
+		const players = named === title ? '' : named;
+		const read = result ? readResult(result) : null;
+		const ended = read ? ending(read, { B: black ?? 'Black', W: white ?? 'White' }) : '';
+		return [players, ended].filter(Boolean).join(' · ');
+	}
 
 	function rename(): void {
 		const title = prompt('Rename this review', room.title);
@@ -60,15 +78,18 @@
 	{#each ['B', 'W'] as const as side, i (side)}
 		<span class="player">
 			{#if i}<span class="quiet">vs</span>{/if}
-			<Stone {side} /><Name player={side === 'B' ? record.black : record.white} link />
+			<Stone {side} /><Name player={side === 'B' ? record!.black : record!.white} link />
 		</span>
 	{/each}
 {/snippet}
 
 <div class="bar">
-	<a class="button back" href="/game/{room.game}">← The game</a>
+	{#if room.game !== null}<a class="button back" href="/game/{room.game}">← The game</a>{/if}
 	<div class="what">
-		{#if room.title === given}
+		{#if !record}
+			<h1>{room.title}</h1>
+			{#if about}<p class="quiet">{about}</p>{/if}
+		{:else if room.title === given}
 			<h1 class="players">{@render players()}</h1>
 			<p class="quiet">{about}</p>
 		{:else}

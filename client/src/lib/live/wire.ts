@@ -35,6 +35,8 @@ export type { Rematch } from "./bindings/Rematch";
 export type { Reviewing } from "./bindings/Reviewing";
 export type { ReviewRefusal } from "./bindings/ReviewRefusal";
 export type { ReviewSummary } from "./bindings/ReviewSummary";
+export type { SavedReview } from "./bindings/SavedReview";
+export type { TreeToReview } from "./bindings/TreeToReview";
 export type { Rung } from "./bindings/Rung";
 export type { Said } from "./bindings/Said";
 export type { Searching } from "./bindings/Searching";

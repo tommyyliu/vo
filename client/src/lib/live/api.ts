@@ -27,6 +27,8 @@ export const API_ERRORS: Record<ApiError, string> = {
   badLink: "This link has been used or has expired.",
   nothingToConfirm: "Your email address is confirmed already.",
   tooSoon: "An email went a moment ago. Wait a minute before asking for another.",
+  badTitle: "A review's title is 1 to 80 characters.",
+  badTree: "This is too large to keep as a review.",
   internal: "Something went wrong on the server. Try again.",
 };
 

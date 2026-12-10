@@ -3,7 +3,9 @@
 	// address (/play/bot?level=hard&size=13&side=W; Normal, 9 and drawn at random each game when it
 	// names none). What the game is is BotGame's (#lib/local/botGame.svelte.ts); this page seats it at the
 	// table (#lib/Table.svelte) as a game online is seated, the person at the bottom, and turns presses
-	// into moves. The bot loads when the page opens and serves every game until the page goes.
+	// into moves. The bot loads when the page opens and serves every game until the page goes. Once a
+	// game's over, Save as review keeps it as a private review of the player's own, and goes there.
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
 	import Balance from '#lib/board/Balance.svelte';
@@ -20,6 +22,7 @@
 	import { BotGame, type Opponent } from '#lib/local/botGame.svelte.ts';
 	import Seat from '#lib/Seat.svelte';
 	import Table from '#lib/Table.svelte';
+	import { saveAsReview } from '#lib/review/saveAsReview.ts';
 	import { ending } from '#lib/words.ts';
 
 	let rules: Rules;
@@ -117,6 +120,29 @@
 		if (confirm('Resign this game?')) game?.resign();
 	}
 
+	let saving = $state(false);
+	let saveFailed = $state('');
+
+	/** Keeps the finished game as a review, the player named in it, and goes to it. */
+	async function saveReview(): Promise<void> {
+		const playing = game;
+		if (!playing || saving) return;
+		saving = true;
+		saveFailed = '';
+		try {
+			const review = await saveAsReview((me) => {
+				const names = playing.person === 'B' ? { B: me.name, W: 'The bot' } : { B: 'The bot', W: me.name };
+				const at = Array.from({ length: playing.movesPlayed }, () => 0);
+				return { title: `${names.B} vs ${names.W}`, tree: playing.sgf(names), at };
+			});
+			await goto(`/review/${review}`);
+		} catch (e) {
+			saveFailed = `Couldn't save it as a review: ${e instanceof Error ? e.message : e}`;
+		} finally {
+			saving = false;
+		}
+	}
+
 </script>
 
 <svelte:head>
@@ -186,6 +212,8 @@
 		{#snippet moves()}
 			{#if result}
 				<button class="primary" onclick={newGame}>New game</button>
+				<button class="save" disabled={saving} onclick={saveReview}>Save as review</button>
+				{#if saveFailed}<p role="alert" class="failed">{saveFailed}</p>{/if}
 			{:else}
 				<!-- Always all three, so nothing moves as the moves go back and forth. -->
 				<button class:final={passEnds} disabled={!personToMove} onclick={() => game?.pass()}>{passEnds ? 'Pass and end' : 'Pass'}</button>
@@ -197,8 +225,14 @@
 {/if}
 
 <style>
-	/* Resigning, set apart from the moves. */
-	.resign {
+	/* Resigning, and saving, set apart from the moves. */
+	.resign,
+	.save {
 		margin-left: auto;
+	}
+
+	.failed {
+		flex-basis: 100%;
+		margin: 0;
 	}
 </style>

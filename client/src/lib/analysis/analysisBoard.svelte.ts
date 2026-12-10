@@ -19,7 +19,7 @@ import { applySetup } from "../board/setup";
 import type { GameRecord } from "../live/wire";
 import { reconcile } from "./reconcile";
 import { gameLine, readRecord, replay, resultForRecord, SgfError, writeRecord, type DeadAt, type GameInfo, type SgfRecord } from "./sgf";
-import { MoveTree, endOfLine, everyNode, inTree, moveNumber, sibling, type NodeAction, type Spot, type TreeNode } from "./tree.svelte";
+import { MoveTree, endOfLine, everyNode, inTree, moveNumber, pathTo, sibling, type NodeAction, type Spot, type TreeNode } from "./tree.svelte";
 
 /** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
 export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
@@ -27,9 +27,17 @@ export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
 /** What an analysis was opened from. */
 export type Origin =
   | { readonly kind: "game"; readonly id: string; readonly record: GameRecord }
-  | { readonly kind: "review"; readonly key: string; readonly game: number; readonly record: GameRecord }
+  | ReviewOrigin
   | { readonly kind: "file"; readonly name: string; readonly info: GameInfo }
   | { readonly kind: "empty" };
+
+/**
+ * A review: of a finished game, whose record it has, or of a tree alone, such as an SGF file's,
+ * whose players and result its tree says (`info`).
+ */
+export type ReviewOrigin =
+  | { readonly kind: "review"; readonly key: string; readonly game: number; readonly record: GameRecord }
+  | { readonly kind: "review"; readonly key: string; readonly game: null; readonly record: null; readonly info: GameInfo };
 
 /**
  * How a review's board is shared: whether it leads, and what to tell the review when it moves or
@@ -76,8 +84,22 @@ export class AnalysisBoard {
    * A review of a finished game: the game's moves, its main line, and `tree`, the review's tree as
    * SGF, or null while it's the game's own moves. Shown at the game's last move. Throws if the rules
    * here won't replay the game, or SgfError if the tree can't be read.
+   *
+   * A review with no game, of a tree alone, has only `tree`: it starts from the board the tree
+   * starts from, nothing in it is the game's own, and it's shown at the end of its main line, with
+   * the stones its tree notes as agreed dead.
    */
-  static ofReview(rules: AnalysisRules, key: string, game: number, record: GameRecord, tree: string | null): AnalysisBoard {
+  static ofReview(rules: AnalysisRules, key: string, game: number | null, record: GameRecord | null, tree: string | null): AnalysisBoard {
+    if (game === null || record === null) {
+      if (tree === null) throw new SgfError("A review with no game has no tree");
+      const read = readRecord(tree);
+      if (!rules.analyze(read.position).playable) throw new SgfError("Its starting position isn't playable");
+      const board = new AnalysisBoard(rules, read.position, { kind: "review", key, game: null, record: null, info: read.info }, []);
+      board.takeShared(tree);
+      board.current = endOfLine(board.tree.root);
+      if (read.dead) board.#dead = deadIn(board.tree.root, read.dead);
+      return board;
+    }
     const origin: Origin = { kind: "review", key, game, record };
     const board = new AnalysisBoard(rules, emptyPosition(record.radius, record.komi), origin, record.moves);
     board.takeShared(tree);
@@ -115,7 +137,7 @@ export class AnalysisBoard {
       along.add(node);
     }
     this.#played = along;
-    const dead = origin.kind === "game" || origin.kind === "review" ? origin.record.dead : [];
+    const dead = origin.kind === "game" || origin.kind === "review" ? (origin.record?.dead ?? []) : [];
     this.#dead = dead.length > 0 ? { at: node, stones: dead } : null;
     this.current = $state.raw(node);
   }
@@ -271,16 +293,36 @@ export class AnalysisBoard {
    */
   takeShared(tree: string | null): void {
     if (this.origin.kind !== "review") throw new Error("only a review's board is shared");
-    const record = tree === null ? gameLine(this.origin.record) : readRecord(tree);
+    if (tree === null && !this.origin.record) throw new SgfError("A review with no game has no tree");
+    const record = tree === null ? gameLine(this.origin.record!) : readRecord(tree);
     reconcile(this.tree, record);
     let shown = this.current;
     while (!inTree(this.tree.root, shown) && shown.parent) shown = shown.parent;
     this.current = shown;
   }
 
-  /** The review's tree as SGF, as the room keeps it. */
+  /**
+   * The review's tree as SGF, as the room keeps it. A review with no game keeps the stones agreed
+   * dead in its tree, which is all it has; a game's review has them in the game's record.
+   */
   reviewRecord(): string {
-    return writeRecord(this.tree.root, this.#info(), this.#rules.version);
+    const origin = this.origin;
+    const dead = origin.kind === "review" && !origin.record ? this.#deadAt() : undefined;
+    return writeRecord(this.tree.root, this.#info(), this.#rules.version, dead);
+  }
+
+  /**
+   * What to keep as a review of its own, with no game: a title, the whole tree as SGF, and the
+   * node it opens on, the one shown, as the steps to it from the start.
+   */
+  toReview(title: string): { title: string; tree: string; at: number[] } {
+    return { title, tree: this.sgf().text, at: pathTo(this.current) };
+  }
+
+  /** A title for this analysis kept as a review: who played, if it says, or else `otherwise`. */
+  reviewTitle(otherwise: string): string {
+    const { black, white } = this.#info();
+    return black && white ? `${black} vs ${white}` : otherwise;
   }
 
   /** The whole tree as an SGF file: its name, and what it says, players and result included. */
@@ -305,12 +347,18 @@ export class AnalysisBoard {
     return { at: dead.at, stones: dead.stones.map((stone) => stones[stone]!) };
   }
 
+  /** Who played, and how it ended, as far as this analysis says: a game's record, or its tree's. */
+  get info(): GameInfo {
+    return this.#info();
+  }
+
   /** What a record of this analysis says of its game: its players and result, for a game or a review of one. */
   #info(): GameInfo {
     const origin = this.origin;
     switch (origin.kind) {
-      case "game":
-      case "review": {
+      case "review":
+      case "game": {
+        if (!origin.record) return origin.info;
         const { black, white, result } = origin.record;
         return { black: black.name, white: white.name, result: resultForRecord(result) };
       }

@@ -136,7 +136,8 @@ async fn main() {
                 .merge(games::routes())
                 .merge(players::routes())
                 .merge(watch::routes())
-                .merge(ladder::routes()),
+                .merge(ladder::routes())
+                .merge(reviews::routes()),
         )
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))

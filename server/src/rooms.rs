@@ -704,7 +704,7 @@ impl Room {
             return Ok(review);
         }
         let new = NewReview {
-            game: self.game.id,
+            game: Some(self.game.id),
             host: player,
             title: &reviews::first_title(&self.game),
             public,

@@ -44,10 +44,14 @@ impl From<Row> for Remark {
     }
 }
 
-/// Everything said in a review of `game`: the game's chat, then the review's own remarks.
-pub async fn load(db: &PgPool, review: i64, game: &Game) -> sqlx::Result<Vec<Remark>> {
-    let mut remarks: Vec<Remark> = chat::load(db, game)
-        .await?
+/// Everything said in a review of `game`: the game's chat, then the review's own remarks. A review
+/// without a game has only its own.
+pub async fn load(db: &PgPool, review: i64, game: Option<&Game>) -> sqlx::Result<Vec<Remark>> {
+    let said = match game {
+        Some(game) => chat::load(db, game).await?,
+        None => Vec::new(),
+    };
+    let mut remarks: Vec<Remark> = said
         .into_iter()
         .map(|said| Remark {
             by: said.by,
