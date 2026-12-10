@@ -100,8 +100,10 @@
 		saving = true;
 		try {
 			const origin = shown.origin;
-			const otherwise = origin.kind === 'file' ? origin.name.replace(/\.sgf$/i, '') || 'Analysis' : 'Analysis';
-			const review = await saveAsReview(() => shown.toReview(shown.reviewTitle(otherwise).slice(0, 80)));
+			const otherwise = (origin.kind === 'file' && origin.name.replace(/\.sgf$/i, '').trim()) || 'Analysis';
+			// A title is at most 80 characters, counted as the server counts them: whole ones, not halves of an emoji.
+			const title = Array.from(shown.reviewTitle(otherwise).trim()).slice(0, 80).join('') || 'Analysis';
+			const review = await saveAsReview(() => shown.toReview(title));
 			await goto(`/review/${review}`);
 		} catch (e) {
 			opening = `Couldn't save it as a review: ${e instanceof Error ? e.message : e}`;
