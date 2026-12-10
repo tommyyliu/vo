@@ -61,6 +61,12 @@ impl Challenge {
     }
 }
 
+/// Who made the challenge with this id, and at what size: for its link's preview.
+pub async fn maker(db: &PgPool, id: &str) -> sqlx::Result<Option<(String, i32)>> {
+    let challenge = Challenge::find(db, id, false).await?;
+    Ok(challenge.map(|c| (c.challenger_name, c.size)))
+}
+
 #[derive(Deserialize)]
 struct NewChallenge {
     size: i32,

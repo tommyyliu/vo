@@ -8,6 +8,7 @@ mod lobby;
 mod mail;
 mod names;
 mod players;
+mod previews;
 mod random;
 mod ratings;
 mod resetting;
@@ -22,16 +23,18 @@ use axum::extract::{FromRef, Request};
 use axum::http::{HeaderValue, header};
 use axum::middleware::{Next, from_fn, map_request};
 use axum::response::Response;
-use axum::routing::{get, get_service};
+use axum::routing::get;
 use axum::serve::ListenerExt;
 use sqlx::PgPool;
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::compression::CompressionLayer;
+use tower_http::services::ServeDir;
 use tracing_subscriber::EnvFilter;
 
 /// The client's build: SvelteKit's prerendered pages and their assets.
 const CLIENT: &str = "client/build";
 /// The page that boots the client for a path no page was prerendered for, such as a game's,
-/// whose id is only known once someone plays it. See client/vite.config.ts.
+/// whose id is only known once someone plays it. See client/vite.config.ts, and previews.rs,
+/// which serves it.
 const CLIENT_FALLBACK: &str = "client/build/200.html";
 
 /// What every request handler can reach.
@@ -43,6 +46,7 @@ pub struct App {
     pub finished_boards: watch::FinishedBoards,
     pub lobby: lobby::Lobby,
     pub mail: mail::Mail,
+    pub previews: previews::Previews,
 }
 
 impl FromRef<App> for PgPool {
@@ -108,16 +112,22 @@ async fn main() {
         finished_boards: watch::FinishedBoards::default(),
         lobby: lobby::Lobby::default(),
         mail: mail::Mail::from_env(),
+        previews: previews::Previews::default(),
     };
 
     // The client's build: its pages and their files, and for a path no page was prerendered for,
     // the page that boots the client. Each file goes compressed to a browser that takes it, from
     // the copies the build wrote beside it (client/scripts/compress.mjs).
+    // A page about something, a challenge, a game, a player or a review, has the page that boots
+    // the client, with tags for a link to it to be previewed by (previews.rs).
     let pages = Router::new()
-        .route("/c/{id}", get_service(boot_page()))
-        .route("/game/{id}", get_service(boot_page()))
-        .route("/player/{name}", get_service(boot_page()))
-        .route("/review/{key}", get_service(boot_page()))
+        .route("/c/{id}", get(previews::challenge_page))
+        .route("/game/{id}", get(previews::game_page))
+        .route("/player/{name}", get(previews::player_page))
+        .route("/review/{key}", get(previews::review_page))
+        // Written as it's served, so compressed as it goes, as the build's own pages are ahead.
+        .layer(CompressionLayer::new())
+        .with_state(app.clone())
         .fallback_service(
             ServeDir::new(CLIENT)
                 .precompressed_br()
@@ -138,6 +148,7 @@ async fn main() {
                 .merge(watch::routes())
                 .merge(ladder::routes()),
         )
+        .merge(previews::routes())
         .route("/ws/lobby", get(lobby::play_socket))
         .route("/ws/link/{id}", get(lobby::link_socket))
         .route("/ws/game/{id}", get(rooms::socket))
@@ -160,14 +171,6 @@ async fn main() {
         });
     tracing::info!("Vo is on http://{addr}");
     axum::serve(listener, routes).await.unwrap();
-}
-
-/// The page that boots the client, for a path that has no page of its own to prerender: a
-/// challenge's, a game's, a player's or a review's, which only exist once someone makes them.
-fn boot_page() -> ServeFile {
-    ServeFile::new(CLIENT_FALLBACK)
-        .precompressed_br()
-        .precompressed_gzip()
 }
 
 /// How long a browser may keep what the client's build sends. A file whose name changes whenever
