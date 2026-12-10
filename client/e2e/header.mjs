@@ -57,6 +57,16 @@ for (const width of [320, 375]) {
   check(!(await isOpen(page)), "going to another page closes it");
 }
 
+// ---- Nobody yet: a circle, as round under the pointer ----
+{
+  const page = await newPage("nobody");
+  await page.goto(`${SITE}/`);
+  const nobody = page.getByRole("button", { name: "You", exact: true });
+  await nobody.hover();
+  const box = await nobody.boundingBox();
+  check(box !== null && Math.abs(box.width - box.height) < 1, `with no name, the button is a circle (${box?.width} by ${box?.height})`);
+}
+
 // ---- Your cells and name lead to your profile ----
 {
   const page = await newPage("visitor");

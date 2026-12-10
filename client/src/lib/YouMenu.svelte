@@ -83,6 +83,7 @@
 	<button
 		bind:this={button}
 		class="plain"
+		class:named={!!name}
 		aria-expanded={open}
 		aria-controls={panelId}
 		aria-label={name ? `You: ${name}` : 'You'}
@@ -134,11 +135,15 @@
 		margin-left: auto;
 	}
 
-	/* The button: a pill round the name and cells, filled under the pointer. */
+	/* The button: a circle round the cells, filled under the pointer; with a name beside them, a pill. */
 	.you > button {
 		gap: var(--space-2);
 		min-height: 0;
-		padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+		padding: var(--space-1);
+	}
+
+	.you > button.named {
+		padding-left: var(--space-3);
 	}
 
 	.you > button[aria-expanded='true'] {
@@ -168,8 +173,8 @@
 
 	/* On a phone the button is the cells alone: the pages need the row. */
 	@media (max-width: 40rem) {
-		.you > button {
-			padding: var(--space-1);
+		.you > button.named {
+			padding-left: var(--space-1);
 		}
 
 		.name {
