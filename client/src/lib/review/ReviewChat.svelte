@@ -1,11 +1,19 @@
 <script lang="ts">
 	// A review's chat: its game's chat carried on, then what's said in the review, each line after
-	// the move the review was on, named where it changes from the line before. Whoever leads can press
-	// that move to take everyone there; to anyone else it's only a number. A line can also be a link:
+	// the position the review was on, numbered as the analysis page's headings are, where it changes
+	// from the line before; a line tried is numbered in italics. Whoever leads can press that number
+	// to take everyone there; to anyone else it's only a number. A line can also be a link:
 	// someone started a review of their own from here. It takes whatever height the room leaves it.
 	import Chat from '../live/Chat.svelte';
 	import Name from '../live/Name.svelte';
 	import type { ReviewRoom } from './reviewRoom.svelte';
+	import type { Remark } from '../live/wire';
+	import { saidAt } from '../words';
+
+	/** Whether two lines were said at the same node. */
+	const sameNode = (a: Remark, b: Remark) => a.at.length === b.at.length && a.at.every((step, i) => step === b.at[i]);
+	/** Whether a line was said off the line played: its way there takes a variation. */
+	const offLine = (remark: Remark) => remark.at.some((step) => step > 0);
 
 	let { room, onjoin }: { room: ReviewRoom; onjoin: () => void } = $props();
 </script>
@@ -13,12 +21,14 @@
 <div class="review-chat">
 	<Chat lines={room.chat} named={!!room.you} connected={room.connected} onsay={(text) => room.say(text)} {onjoin} fill>
 		{#snippet line(remark, index)}
-			{#if index > 0 && room.chat[index - 1].moves === remark.moves}
+			{@const tried = offLine(remark)}
+			{@const at = saidAt(remark.moves, tried)}
+			{#if index > 0 && sameNode(room.chat[index - 1], remark)}
 				<span class="at"></span>
 			{:else if room.leading}
-				<button class="at link" title="Go to move {remark.moves}" onclick={() => room.goTo(remark)}>{remark.moves}</button>
+				<button class="at link" class:tried title="{at.words}: go there" onclick={() => room.goTo(remark)}>{at.mark}</button>
 			{:else}
-				<span class="at">{remark.moves}</span>
+				<span class="at" class:tried title={at.words}>{at.mark}</span>
 			{/if}
 			<strong><Name player={remark.by} /></strong>
 			{#if remark.what.kind === 'said'}
@@ -33,7 +43,7 @@
 <style>
 	.review-chat {
 		/* The column the moves the lines were said at take. */
-		--moves: 2rem;
+		--moves: 2.5rem;
 		display: flex;
 		flex-direction: column;
 		flex: 1;
@@ -57,6 +67,10 @@
 		font-size: 0.8rem;
 		font-variant-numeric: tabular-nums;
 		text-align: left;
+	}
+
+	.at.tried {
+		font-style: italic;
 	}
 
 	.quiet {

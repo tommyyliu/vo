@@ -3,15 +3,16 @@
 	// the board, with the shares as a tall bar beside it; then the move shown in big type, in words
 	// and numbers (./words.ts), and the moves as a tree, the control: it runs down, and the keys
 	// follow it, named in a quiet line until they've been used once. On a phone, where there are no
-	// keys, it runs across, under back and forward (StepButtons). Then Pass and Delete from here (the
-	// Delete key too), and a note on the position. What the analysis is and does is AnalysisBoard's
+	// keys, it runs across, under back and forward (StepButtons). Then Pass, Delete from here (the
+	// Delete key too) and Set up, and a note on the position. Set up turns presses on the board into
+	// stones put on and taken off by hand, and whose turn it is, kept in one setup node, until Done
+	// (or Escape). What the analysis is and does is AnalysisBoard's
 	// (./analysisBoard.svelte.ts); a page that shows one adds its bar, and anything else it has.
 	//
 	// A review is a room: its page gives the panel who's here and the chat, its talk, and the panel is
-	// as tall as the board, the talk taking what's left of it. So there's less else: the move is named only to
-	// a screen reader, as the tree rings it and the board marks it, the shares are left to their bar,
-	// the tree runs across, a line or two high, with the keys following it that way too, Pass, Delete
-	// from here and Note go on the page's line of who leads, so the panel keeps its shape whoever
+	// as tall as the board, the talk taking what's left of it. So there's less else: the move is named
+	// small, over the tree, the shares are left to their bar, the tree is several lines high, Pass,
+	// Delete from here, Set up and Note go on the page's line of who leads, so the panel keeps its shape whoever
 	// does, and the note is written only once Note is pressed. A board
 	// that follows someone else's is only to look at: the board, the tree and the keys take no
 	// presses, and there's no Pass, Delete or note to write, only the note to read.
@@ -25,7 +26,7 @@
 	import type { Point } from '../board/rules';
 	import { siteLook } from '../board/siteLook.svelte';
 	import { SIDE_NAME, ending, percent } from '../words';
-	import type { AnalysisBoard } from './analysisBoard.svelte';
+	import type { AnalysisBoard, SetupPress, SetupTool } from './analysisBoard.svelte';
 	import StepButtons from './StepButtons.svelte';
 	import TreeView from './TreeView.svelte';
 	import type { TreeNode } from './tree.svelte';
@@ -70,8 +71,12 @@
 	let keysUsed = $state(true);
 	/** A review's room, with talk: see above. */
 	const room = $derived(talk !== undefined);
-	/** Whether the tree runs across, so its moves go left and right, and its lines up and down. */
-	const across = $derived(narrow.current || room);
+	/** Whether the tree runs across, so its moves go left and right, and its lines up and down: on a phone. */
+	const across = $derived(narrow.current);
+	/** While the board is being set up, what a press puts on it; null while presses play moves. */
+	let tool = $state<SetupTool | null>(null);
+	/** Where the pointer is while setting up, and what a press there would do, on the node it was over. */
+	let setupAimed = $state.raw<{ readonly on: TreeNode; readonly press: SetupPress } | null>(null);
 	/** In a room, the position whose note is being written, from Note pressed there. */
 	let noting = $state.raw<TreeNode | null>(null);
 
@@ -82,10 +87,30 @@
 	const { position, analysis } = $derived(model);
 	const scene = $derived(marked ? marked.scene : boardScene(model));
 	const over = $derived(board.over);
-	/** Whether the board takes no presses: the game's over at the move shown, or it follows someone else's. */
-	const still = $derived(over || board.following);
-	const aimed = $derived(aiming.drawnOn(model) ?? null);
+	/**
+	 * Whether the board takes no presses: it follows someone else's, or the game's over at the move
+	 * shown and it isn't being set up.
+	 */
+	const still = $derived(board.following || (over && tool === null));
+	/** What a press setting up the board would do where the pointer is, and the board it would leave. */
+	const setupShown = $derived.by(() => {
+		if (tool === null || setupAimed?.on !== current || 'refused' in setupAimed.press) return null;
+		const { board: after, stone, off } = setupAimed.press;
+		const afterModel = boardModel(after);
+		return {
+			board: afterModel,
+			drawing: {
+				after: boardScene(afterModel),
+				marks: { at: stone, color: stone.c, takes: off ? [stone] : [], frontMoved: [], last: null }
+			}
+		};
+	});
+	const aimed = $derived(tool === null ? (aiming.drawnOn(model) ?? null) : setupShown);
 	const aim = $derived(aimed?.drawing ?? null);
+	// Following someone else's board, there's nothing to set up.
+	$effect(() => {
+		if (board.following) tool = null;
+	});
 	/** Whether the note box shows: always, but in a room only once Note is pressed, or with a note to show. */
 	const noted = $derived(!room || noting === current || current.comment.trim() !== '');
 	/** The latest thing to tell the player over the board: the page's, or why a press on it played nothing. */
@@ -101,11 +126,23 @@
 	});
 
 	function onaim(at: Point | null): void {
-		if (!still) aiming.aimAt(model, at);
+		if (still) return;
+		if (tool === null) aiming.aimAt(model, at);
+		else {
+			const press = at && board.setupPress(tool, at);
+			setupAimed = press ? { on: current, press } : null;
+		}
 	}
 
 	function onplay(at: Point): void {
 		if (still) return;
+		if (tool !== null) {
+			const press = board.setupPress(tool, at);
+			setupAimed = null;
+			if (press && 'refused' in press) told = { text: press.refused };
+			else if (press) board.setUp(press.edit);
+			return;
+		}
 		aiming.play(
 			model,
 			at,
@@ -125,6 +162,10 @@
 	function onkey(event: KeyboardEvent): void {
 		// Keys typed into the comment, or the chat, are words, not moves.
 		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || board.following) return;
+		if (event.key === 'Escape' && tool !== null) {
+			tool = null;
+			return;
+		}
 		// They follow the tree as it runs: along its moves, and from line to line.
 		const [back, on, before, after] = across
 			? ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
@@ -163,7 +204,7 @@
 				look={look.current}
 				{aim}
 				notice={told}
-				turn={still ? null : position.toMove}
+				turn={still || over ? null : position.toMove}
 				onaim={still ? undefined : onaim}
 				onplay={still ? undefined : onplay}
 			/>
@@ -178,8 +219,7 @@
 	</div>
 
 	<div class="panel">
-		{#if room}<h2 class="visually-hidden">{title(current)}</h2>{/if}
-		<!-- A room's heading only a screen reader's, a board that follows has nothing here. -->
+		<!-- A room names the position over its tree instead; a board that follows has nothing here. -->
 		{#if !room || !board.following}
 			<div class="heading">
 				{#if !board.following}
@@ -207,8 +247,13 @@
 
 		{@render status?.()}
 
-		<section class="moves" class:boxed={!room} class:following={board.following} aria-label="Moves">
-			{#if !room}
+		<section class="moves boxed" class:following={board.following} aria-label="Moves">
+			{#if room}
+				<header>
+					<h2 class="named">{title(current)}</h2>
+					<span class="quiet">{counted(board)}</span>
+				</header>
+			{:else}
 				<header>
 					<h3>Moves</h3>
 					<span class="quiet">{counted(board)}</span>
@@ -221,6 +266,25 @@
 		</section>
 
 		{#snippet actions()}
+			{#if tool !== null}
+				<span class="choice">
+					<span class="label quiet" id="place-label">Place</span>
+					<span class="tools" role="group" aria-labelledby="place-label">
+						{#each [['B', 'Black'], ['W', 'White'], ['erase', 'Erase']] as const as [which, name] (which)}
+							<button class:small={room} aria-pressed={tool === which} onclick={() => (tool = which)}>{name}</button>
+						{/each}
+					</span>
+				</span>
+				<span class="choice">
+					<span class="label quiet" id="turn-label">Turn</span>
+					<span class="tools" role="group" aria-labelledby="turn-label">
+						{#each [['B', 'Black'], ['W', 'White']] as const as [side, name] (side)}
+							<button class:small={room} aria-pressed={position.toMove === side} onclick={() => board.setTurn(side)}>{name}</button>
+						{/each}
+					</span>
+				</span>
+				<button class="primary" class:small={room} onclick={() => (tool = null)}>Done</button>
+			{:else}
 			<button class:small={room} onclick={() => board.play({ kind: 'pass' })} disabled={over}>Pass</button>
 			<!-- Only the start, and the game's own moves, can't be deleted: the game's say why. -->
 			<button
@@ -229,7 +293,9 @@
 				disabled={!board.canDelete}
 				title={!board.canDelete && current.action ? 'Part of the game' : undefined}>Delete from here</button
 			>
+			<button class:small={room} onclick={() => (tool = 'B')} title="Put stones on and take them off by hand">Set up</button>
 			{#if room && !noted}<button class="small" onclick={() => (noting = current)}>Note</button>{/if}
+			{/if}
 		{/snippet}
 
 		{#if lead}
@@ -318,11 +384,10 @@
 		color: var(--ink-quiet);
 	}
 
-	/* On the line of who leads, quiet beside it. */
+	/* On the line of who leads: buttons still, but small beside it. */
 	.small {
 		min-height: 2rem;
-		padding-inline: var(--space-2);
-		background: none;
+		padding-inline: var(--space-3);
 		font-size: 0.875rem;
 	}
 
@@ -330,9 +395,44 @@
 		font-size: 0.875rem;
 	}
 
-	/* A line or two of lines tried, then it scrolls. */
+	/* A room's moves: a box as the analysis page's, tighter, its heading the position shown. */
+	.room .moves {
+		padding: var(--space-2) var(--space-3);
+	}
+
+	.named {
+		font: 700 1rem/1.2 var(--display);
+		letter-spacing: normal;
+	}
+
+	/* Several moves, then it scrolls, leaving the talk the rest. */
 	.room .moves :global(.tree) {
-		max-height: 7rem;
+		max-height: 13rem;
+	}
+
+	/* Each choice of the setup's kept together, named, its buttons touching. */
+	.choice {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+
+	.tools {
+		display: inline-flex;
+	}
+
+	.tools button:not(:first-child) {
+		margin-left: -1px;
+	}
+
+	.label {
+		font-size: 0.875rem;
+		font-weight: 600;
+	}
+
+	.tools button[aria-pressed='true'] {
+		background: var(--ink);
+		color: var(--page);
 	}
 
 	.talk {
@@ -406,7 +506,7 @@
 			order: -2;
 		}
 
-		.moves header,
+		.analysis:not(.room) .moves header,
 		.keys {
 			display: none;
 		}
@@ -457,12 +557,13 @@
 			contain: size;
 			margin: calc(-1 * var(--space-1));
 			padding: var(--space-1);
+			overflow-x: hidden;
 			overflow-y: auto;
 		}
 
 		.room .talk {
 			flex: 1 1 0;
-			min-height: 14rem;
+			min-height: 12rem;
 		}
 
 		/* With back and forward gone for the keys, a room's heading holds nothing, and takes no room. */

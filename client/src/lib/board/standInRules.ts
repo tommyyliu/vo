@@ -1,16 +1,17 @@
 // Rules to stand in for the real ones in tests of what plays moves without judging them: a stone
 // goes where it's asked, nothing is ever taken, and the sides take turns. A move taken back takes
-// its stone off. A position has no analysis, and its fingerprint is its stones and side to move.
+// its stone off. A stone fits wherever it's put. A position has no analysis, and its fingerprint is its stones and side to move.
 // Only stones at `refusedX`, if it's given, are refused.
 
 import type { Analysis, Rules, Step } from "./rules";
 
 const NO_ANALYSIS = { playable: true } as Analysis;
 
-export function standInRules(refusedX?: number): Pick<Rules, "version" | "analyze" | "play" | "unplay" | "fingerprint"> {
+export function standInRules(refusedX?: number): Pick<Rules, "version" | "analyze" | "snap" | "play" | "unplay" | "fingerprint"> {
   return {
     version: "stand-in",
     analyze: () => NO_ANALYSIS,
+    snap: (_, at) => at,
     play: (position, move) => {
       if (move.kind === "place" && move.x === refusedX) return { refused: "illegal-placement" };
       const color = position.toMove;

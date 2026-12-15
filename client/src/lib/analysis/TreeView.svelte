@@ -1,8 +1,9 @@
 <script lang="ts">
 	// The moves as a tree: each line its own lane, a dot for a move, a square for a setup or the
 	// start, and a small dot for a note. On a wide screen it runs down, the keys following it; on a
-	// phone it runs across. Every fifth move carries its number, and so does the one shown, which is
-	// ringed, and, running down, sits on a band across the tree. Pressing a node shows it.
+	// phone it runs across. Every fifth move of the line played carries its number, and so does the
+	// move shown, by its own stone; that one's ringed and, running down, sits on a band across the
+	// tree. Pressing a node shows it.
 	import { smallRim } from '../board/looks';
 	import { siteLook } from '../board/siteLook.svelte';
 	import { layout, type TreeNode } from './tree.svelte';
@@ -28,6 +29,8 @@
 	/** Room for the numbers: beside the tree running down, above it running across. */
 	const NUMBERS = 36;
 	const NUMBERS_ABOVE = 12;
+	/** Room, running down, after the last lane, for a number after a stone in it. */
+	const NUMBERS_AFTER = 20;
 
 	const look = siteLook();
 
@@ -38,7 +41,7 @@
 		const { placed, rows, columns } = layout(root);
 		const where = new Map(placed.map((p) => [p.node, p]));
 		const along = NUMBERS / 2 + columns * ALONG;
-		const aside = lanes + rows * ASIDE;
+		const aside = lanes + rows * ASIDE + (across ? 0 : NUMBERS_AFTER);
 		return { placed, where, width: across ? along : aside, height: across ? aside : along };
 	});
 
@@ -59,21 +62,34 @@
 		return `${bend}L${cx} ${cy}`;
 	}
 
-	/** Where a node's number goes: beside the tree, level with it, or above its lane. */
-	function numberAt(depth: number, lane: number): [number, number] {
+	/**
+	 * Where a node's number goes, always by the node itself: above it, running across; running down,
+	 * in the column of numbers beside the line played, or just after a line tried's own stone, away
+	 * from the line played, so it's never read as the number of the stone level with it there.
+	 */
+	function numberAt(depth: number, lane: number): { x: number; y: number; after: boolean } {
 		const [x, y] = at(depth, lane);
-		return across ? [x, y - 14] : [NUMBERS - 10, y];
+		if (across) return { x, y: y - 14, after: false };
+		return lane === 0 ? { x: NUMBERS - 10, y, after: false } : { x: x + DOT + 8, y, after: true };
 	}
 
-	let ringed = $state<SVGCircleElement>();
-	// Keeps the move shown in sight as it changes.
+	/** The tree's own box, which scrolls: the only thing that does as the move shown changes. */
+	let box = $state<HTMLDivElement>();
+	/** How much of the tree the move shown keeps in sight beyond it, scrolled. */
+	const MARGIN = 48;
+	// Keeps the move shown in sight as it changes, scrolling the tree's box alone: scrollIntoView would
+	// scroll the page and the panel round it too.
 	$effect(() => {
-		void current;
-		ringed?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		const shown = drawn.where.get(current);
+		if (!box || !shown) return;
+		const [x, y] = at(shown.column, shown.row);
+		const into = (from: number, size: number, to: number) =>
+			to - MARGIN < from ? to - MARGIN : to + MARGIN > from + size ? to + MARGIN - size : from;
+		box.scrollTo({ left: into(box.scrollLeft, box.clientWidth, x), top: into(box.scrollTop, box.clientHeight, y) });
 	});
 </script>
 
-<div class="tree" class:across>
+<div class="tree" class:across bind:this={box}>
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the page's keys move through the tree) -->
 	<svg width={drawn.width} height={drawn.height} role="img" aria-label="The moves, as a tree">
 		{#if !across}
@@ -94,10 +110,10 @@
 				<!-- A larger target than the dot, for a finger. -->
 				<circle class="target" {cx} {cy} r={ALONG / 2} />
 				{#if isMove && (node === current || (row === 0 && moveNumber % 5 === 0))}
-					{@const [nx, ny] = numberAt(column, row)}
-					<text class="number" class:shown={node === current} x={nx} y={ny}>{moveNumber}</text>
+					{@const n = numberAt(column, row)}
+					<text class="number" class:shown={node === current} class:after={n.after} x={n.x} y={n.y}>{moveNumber}</text>
 				{/if}
-				{#if node === current}<circle class="current" bind:this={ringed} {cx} {cy} r={DOT + 3.5} />{/if}
+				{#if node === current}<circle class="current" {cx} {cy} r={DOT + 3.5} />{/if}
 				{#if !node.action || node.action.kind === 'setup'}
 					<rect class="start" x={cx - DOT} y={cy - DOT} width={2 * DOT} height={2 * DOT} rx="2" />
 				{:else if node.action.kind === 'note'}
@@ -123,11 +139,12 @@
 </div>
 
 <style>
-	/* Scrolled, the move shown keeps a couple of moves in sight beyond it. */
+	/* The tree scrolls in its own box, and a scroll that reaches its end stops there rather than
+	   moving whatever holds it. */
 	.tree {
 		max-height: 22rem;
 		overflow: auto;
-		scroll-padding: 3rem;
+		overscroll-behavior: contain;
 	}
 
 	.tree.across {
@@ -152,6 +169,15 @@
 	.number.shown {
 		fill: var(--ink);
 		font-weight: 600;
+	}
+
+	/* After a line tried's stone, ringed in the band's colour, to stay clear over a link or a stone. */
+	.number.after {
+		text-anchor: start;
+		stroke: var(--panel);
+		stroke-width: 3px;
+		stroke-linejoin: round;
+		paint-order: stroke;
 	}
 
 	.link {

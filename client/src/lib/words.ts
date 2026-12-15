@@ -1,5 +1,5 @@
 // The site's words for a game, said the same way on every page: the sides, a share of the board,
-// how a game ended, and ratings. Nothing here knows the rules, so any page or module can use it.
+// how a game ended, ratings, and where in a game something was said. Nothing here knows the rules, so any page or module can use it.
 
 import type { Estimate, GameResult, Side, SideRating } from "./live/wire";
 
@@ -104,4 +104,14 @@ export function ratingAt({ before, after }: SideRating): string {
   const change = Math.round(after.rating) - Math.round(before.rating);
   const moved = change > 0 ? `+${change}` : change < 0 ? `−${-change}` : "±0";
   return `${rating(after)} ${moved}`;
+}
+
+/**
+ * Where in a game a chat line was said, `moves` moves in, and whether off the line played (a
+ * review's line tried): as a mark for beside it, "14" or "Start", and in words, "Said after move
+ * 14, tried". The number counts as the analysis page's headings do: moves played, passes too.
+ */
+export function saidAt(moves: number, tried = false): { mark: string; words: string } {
+  const where = moves ? `Said after move ${moves}` : "Said at the start";
+  return { mark: moves ? String(moves) : "Start", words: tried ? `${where}, tried` : where };
 }

@@ -6,6 +6,7 @@
 	import Chat from './Chat.svelte';
 	import Name from './Name.svelte';
 	import type { Said } from './wire';
+	import { saidAt } from '../words';
 
 	let {
 		chat,
@@ -30,7 +31,8 @@
 <div class="game-chat">
 	<Chat lines={chat} {named} {connected} {onsay} {onjoin}>
 		{#snippet line(said)}
-			<span class="at" title="After move {said.afterMoves}">{said.afterMoves}</span>
+			{@const at = saidAt(said.afterMoves)}
+			<span class="at" title={at.words}>{at.mark}</span>
 			<strong><Name player={said.by} /></strong>{#if over && !said.side}<span class="watching"> watching</span>{/if}:
 			{said.text}
 		{/snippet}

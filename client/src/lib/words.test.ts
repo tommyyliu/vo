@@ -1,8 +1,8 @@
-// How a game's end is said. See ./words.ts.
+// How a game's end, and where in it something was said, are said. See ./words.ts.
 
 import { describe, expect, it } from "vitest";
 import type { GameResult } from "./live/wire";
-import { endedHow, ending, outcome, percent, rating, ratingAt, seatResult } from "./words";
+import { endedHow, ending, outcome, percent, rating, ratingAt, saidAt, seatResult } from "./words";
 
 const NAMES = { B: "Odd Otter", W: "Bold Bee" };
 const won = (endedBy: GameResult["endedBy"], margin: number | null = null): GameResult => ({ endedBy, winner: "B", margin });
@@ -78,5 +78,13 @@ describe("ratings", () => {
     expect(ratingAt({ before: settled(1612), after: settled(1603) })).toBe("1603 −9");
     expect(ratingAt({ before: settled(1612), after: settled(1612.3) })).toBe("1612 ±0");
     expect(ratingAt({ before: settled(1612), after: null })).toBe("1612");
+  });
+});
+
+describe("saidAt", () => {
+  it("counts moves as the analysis page's headings do, and names the start and a line tried", () => {
+    expect(saidAt(14)).toEqual({ mark: "14", words: "Said after move 14" });
+    expect(saidAt(14, true)).toEqual({ mark: "14", words: "Said after move 14, tried" });
+    expect(saidAt(0)).toEqual({ mark: "Start", words: "Said at the start" });
   });
 });

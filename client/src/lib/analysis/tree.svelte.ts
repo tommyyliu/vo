@@ -78,6 +78,21 @@ export class MoveTree {
     return node;
   }
 
+  /**
+   * Puts a node for `action` in `node`'s place among the moves tried from its parent, keeping what's
+   * said of it, and answers it: null when the rules don't allow it. `node` has nothing after it.
+   */
+  replace(node: TreeNode, action: NodeAction): TreeNode | null {
+    const parent = node.parent;
+    if (!parent || node.children.length > 0) throw new Error("only a node with nothing after it can be replaced");
+    const state = this.step(parent.state, action);
+    if (state === null) return null;
+    const fresh = new TreeNode(parent, action, state);
+    fresh.comment = node.comment;
+    parent.children[parent.children.indexOf(node)] = fresh;
+    return fresh;
+  }
+
   /** Takes `node` and everything after it out of the tree, and answers the node before it. */
   remove(node: TreeNode): TreeNode {
     const parent = node.parent;

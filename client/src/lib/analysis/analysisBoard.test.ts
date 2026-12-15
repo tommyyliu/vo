@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Color, Move } from "../board/rules";
 import { standInRules } from "../board/standInRules";
 import type { GameRecord } from "../live/wire";
-import { AnalysisBoard } from "./analysisBoard.svelte";
+import { AnalysisBoard, type SetupTool } from "./analysisBoard.svelte";
 import { SgfError } from "./sgf";
 import { everyNode, moveNumber } from "./tree.svelte";
 
@@ -210,5 +210,92 @@ describe("AnalysisBoard", () => {
     expect(board.changed).toBe(false);
     expect(board.sgf().name).toBe("mine.sgf");
     expect(() => AnalysisBoard.ofFile(rules, "go.sgf", "(;GM[1])")).toThrow(SgfError);
+  });
+  describe("setting the board up", () => {
+    /** Presses with `tool` at (x, 0.5) on the board shown, as the page does. */
+    const press = (board: AnalysisBoard, tool: SetupTool, x: number) => {
+      const pressed = board.setupPress(tool, { x, y: 0.5 });
+      if (pressed && !("refused" in pressed)) board.setUp(pressed.edit);
+      return pressed;
+    };
+    const stones = (board: AnalysisBoard) => board.current.state.position.stones;
+
+    it("keeps every change made in a row in one setup node after the move shown", () => {
+      const board = empty();
+      board.play(at(0.1));
+      const move = board.current;
+      press(board, "B", 0.3);
+      press(board, "W", 0.6);
+      board.setTurn("B");
+      expect(move.children).toHaveLength(1);
+      expect(board.current.parent).toBe(move);
+      expect(board.current.action).toEqual({
+        kind: "setup",
+        edit: { add: [{ x: 0.3, y: 0.5, c: "B" }, { x: 0.6, y: 0.5, c: "W" }], remove: [], toMove: "B" },
+      });
+      expect(stones(board)).toHaveLength(3);
+      expect(moveNumber(board.current), "a setup isn't a move").toBe(1);
+      expect(board.changed).toBe(true);
+    });
+
+    it("turns a stone over with the other side, and takes it off with its own or the eraser", () => {
+      const board = empty();
+      board.play(at(0.1));
+      board.play(at(0.2));
+      press(board, "B", 0.2);
+      expect(stones(board).find((s) => s.x === 0.2)?.c, "turned over").toBe("B");
+      press(board, "W", 0.1);
+      press(board, "W", 0.1);
+      expect(stones(board).some((s) => s.x === 0.1), "turned over, then taken off").toBe(false);
+      expect(board.setupPress("erase", { x: 0.8, y: 0.5 }), "nothing to erase").toBeNull();
+      if (board.current.action?.kind !== "setup") throw new Error("not a setup");
+      expect(board.current.action.edit).toEqual({ add: [{ x: 0.2, y: 0.5, c: "B" }], remove: [{ x: 0.1, y: 0.5 }], toMove: "B" });
+    });
+
+    it("goes away once put back as it was, and starts again after a move played from it", () => {
+      const board = empty();
+      board.play(at(0.1));
+      const move = board.current;
+      press(board, "W", 0.4);
+      press(board, "erase", 0.4);
+      expect(board.current).toBe(move);
+      expect(move.children).toHaveLength(0);
+      press(board, "W", 0.4);
+      const setup = board.current;
+      board.play(at(0.5));
+      press(board, "B", 0.7);
+      expect(board.current.parent?.parent, "a new setup after the move").toBe(setup);
+    });
+
+    it("is written to SGF and read back exactly as it was made, whose turn it is included", () => {
+      const board = empty();
+      press(board, "B", 0.3);
+      board.play(at(0.6));
+      const { board: read } = AnalysisBoard.ofFile(rules, "set.sgf", board.sgf().text);
+      expect(read.current.state.position.stones).toEqual(board.current.state.position.stones);
+      expect(read.current.parent?.action).toEqual(board.current.parent?.action);
+    });
+
+    it("stays as a note when put back as it was with something said of it", () => {
+      const board = empty();
+      board.play(at(0.1));
+      press(board, "W", 0.4);
+      board.comment("worth a look");
+      press(board, "erase", 0.4);
+      expect(board.current.action).toEqual({ kind: "note" });
+      expect(board.current.comment).toBe("worth a look");
+      board.setTurn("W");
+      expect(board.current.action?.kind, "a turn set the way it was changes nothing").toBe("note");
+      board.setTurn("B");
+      expect(board.current.parent?.action, "a new setup after the note").toEqual({ kind: "note" });
+    });
+
+    it("does nothing on a board that follows someone else's", () => {
+      const board = AnalysisBoard.ofReview(rules, "k", 1, record([at(0.1)]), null);
+      board.share({ leading: false, moved() {}, edited() {} });
+      expect(board.setupPress("B", { x: 0.3, y: 0.5 })).toBeNull();
+      board.setTurn("B");
+      expect(board.current.children).toHaveLength(0);
+    });
   });
 });

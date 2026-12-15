@@ -76,14 +76,14 @@ check(
 check((await watcher.getByRole("button", { name: "Join the chat as a guest" }).count()) === 1, "a watcher with no name follows, and is offered the chat as a guest");
 
 // ---- Following, and only following ----
-// A review's tree runs across, so its keys do: left and right along the moves.
-await black.keyboard.press("ArrowLeft");
+// A review's tree runs down, as an analysis's does, so its keys do: up and down along the moves.
+await black.keyboard.press("ArrowUp");
 await headingSoon(white, "Move 2");
 check(true, "a follower goes wherever the leader steps");
 await place(black, 0.2, 0.8);
 await headingSoon(white, "Move 3, tried");
 check((await dots(white)) === 5, "and gets whatever the leader tries");
-await white.keyboard.press("ArrowLeft");
+await white.keyboard.press("ArrowUp");
 await clickBoard(white, 0.8, 0.8);
 await white.locator(".tree .move").first().click();
 check((await heading(white)) === "Move 3, tried" && (await dots(white)) === 5, "a follower's own presses, keys and board alike, do nothing");
@@ -151,7 +151,7 @@ await white.locator(".notice", { hasText: "You lead" }).waitFor();
 await leadingSoon(white);
 await statusSoon(black, `${whiteName} leads`);
 check(true, "who hands the lead on, and the new leader's board says so");
-await white.keyboard.press("ArrowLeft");
+await white.keyboard.press("ArrowUp");
 await headingSoon(black, "Move 2");
 check(true, "and follows the new leader");
 await black.getByRole("button", { name: "Take the lead" }).click();
@@ -258,8 +258,8 @@ await watcher.getByRole("link", { name: "The opening, gone over" }).waitFor();
 check((await watcher.getByText("Private", { exact: true }).count()) === 0, "nor see it on the profile");
 
 // ---- Resumed: where the leader last stepped is kept once their review's room has gone ----
-await own.keyboard.press("ArrowLeft");
-await own.keyboard.press("ArrowLeft");
+await own.keyboard.press("ArrowUp");
+await own.keyboard.press("ArrowUp");
 await headingSoon(own, "Move 1");
 await own.close();
 // Long enough for the room to go: its leader gone, it's held for them a while (GRACE, in

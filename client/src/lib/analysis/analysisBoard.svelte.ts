@@ -14,15 +14,15 @@
 // for in the tests. Opening something else makes a new AnalysisBoard.
 
 import { marked, type Marked } from "../board/marking";
-import { boardOf, emptyPosition, isStep, type Board, type Move, type Position, type Rules, type Step } from "../board/rules";
-import { applySetup } from "../board/setup";
+import { boardOf, emptyPosition, isStep, type Board, type Color, type Move, type Point, type Position, type Rules, type Step, type Stone } from "../board/rules";
+import { applySetup, setPoint, type SetupEdit } from "../board/setup";
 import type { GameRecord } from "../live/wire";
 import { reconcile } from "./reconcile";
 import { gameLine, readRecord, replay, resultForRecord, SgfError, writeRecord, type DeadAt, type GameInfo, type SgfRecord } from "./sgf";
 import { MoveTree, endOfLine, everyNode, inTree, moveNumber, pathTo, sibling, type NodeAction, type Spot, type TreeNode } from "./tree.svelte";
 
-/** What an analysis uses of the rules: to play moves, and to say which rules wrote a record. */
-export type AnalysisRules = Pick<Rules, "version" | "analyze" | "play">;
+/** What an analysis uses of the rules: to play moves, to find where a stone set up fits, and to say which rules wrote a record. */
+export type AnalysisRules = Pick<Rules, "version" | "analyze" | "snap" | "play">;
 
 /** What an analysis was opened from. */
 export type Origin =
@@ -38,6 +38,17 @@ export type Origin =
 export type ReviewOrigin =
   | { readonly kind: "review"; readonly key: string; readonly game: number; readonly record: GameRecord }
   | { readonly kind: "review"; readonly key: string; readonly game: null; readonly record: null; readonly info: GameInfo };
+
+/** What a press puts on the board while it's being set up: a stone of either side, or nothing. */
+export type SetupTool = Color | "erase";
+
+/**
+ * What a press setting up the board would do: the setup it would make, the board that leaves, and
+ * the stone it changes, `off` when it takes it away. Or, in words, why it can't.
+ */
+export type SetupPress =
+  | { readonly edit: SetupEdit; readonly board: Board; readonly stone: Stone; readonly off: boolean }
+  | { readonly refused: string };
 
 /**
  * How a review's board is shared: whether it leads, and what to tell the review when it moves or
@@ -259,6 +270,94 @@ export class AnalysisBoard {
     return true;
   }
 
+  // ---- Setting the board up ----
+  //
+  // Stones put on and taken off by hand, and whose turn it is, go into one setup node, as in Sabaki:
+  // the one shown, while it's a setup with nothing after it, or else a new one after the node shown.
+  // A setup that's put back as it was goes away. One made here always says whose turn it is (PL), so
+  // it reads back from SGF exactly as it was made: without it, a reader takes the turn from the next
+  // move, and a review's other pages would hold a setup that isn't the same as the leader's.
+
+  /** The setup the node shown holds, if it can still be changed where it is: it has nothing after it. */
+  #setupHere(): SetupEdit | null {
+    const { action, children } = this.current;
+    return action?.kind === "setup" && children.length === 0 ? action.edit : null;
+  }
+
+  /** The setup a change starts from: the one shown, if it can be changed in place, saying whose turn it is; or one that changes nothing. */
+  #setupBase(): SetupEdit {
+    const from = this.#setupFrom();
+    const edit = this.#setupHere() ?? { add: [], remove: [], toMove: null };
+    return { ...edit, toMove: edit.toMove ?? from.toMove };
+  }
+
+  /** The board a setup changes: the one before the node shown when that's changed in place, or else its own. */
+  #setupFrom(): Position {
+    return this.#setupHere() ? this.current.parent!.state.position : this.current.state.position;
+  }
+
+  /**
+   * What a press with `tool` at `at` would do to the board shown. On a stone, its own side or the
+   * eraser takes it off, and the other side turns it over, as in Sabaki and CGoban; elsewhere a stone
+   * goes on the point nearest that it fits. Null when it would do nothing: erasing where there's no stone.
+   */
+  setupPress(tool: SetupTool, at: Point): SetupPress | null {
+    if (this.following) return null;
+    const now = this.current.state.position;
+    const edit = this.#setupBase();
+    const from = this.#setupFrom();
+    const hit = stoneUnder(now, at);
+    let stone: Stone;
+    let off: boolean;
+    if (hit) {
+      off = tool === "erase" || tool === hit.c;
+      stone = off ? hit : { ...hit, c: tool as Color };
+    } else {
+      if (tool === "erase") return null;
+      const spot = this.#rules.snap({ ...now, toMove: tool }, at);
+      if (!spot) return { refused: "No stone fits there." };
+      stone = { x: spot.x, y: spot.y, c: tool };
+      off = false;
+    }
+    const next = setPoint(edit, from, stone, off ? null : stone);
+    const position = applySetup(from, next);
+    const analysis = this.#rules.analyze(position);
+    if (!analysis.playable) return { refused: "The board couldn't be played on set up like that." };
+    return { edit: next, board: { position, analysis, last: null }, stone, off };
+  }
+
+  /** Makes it `color`'s turn on the board shown, setting it up. */
+  setTurn(color: Color): void {
+    this.setUp({ ...this.#setupBase(), toMove: color });
+  }
+
+  /**
+   * Sets the board shown up by `edit`, a setup of the board it changes, from `setupPress`: in place,
+   * or as a new node after it. False if the rules don't allow it.
+   */
+  setUp(edit: SetupEdit): boolean {
+    if (this.following) return false;
+    // Whether it leaves the board as it was.
+    const same = edit.add.length === 0 && edit.remove.length === 0 && (edit.toMove ?? this.#setupFrom().toMove) === this.#setupFrom().toMove;
+    let node: TreeNode | null;
+    if (this.#setupHere()) {
+      // Put back as it was, it goes, unless something's said of it: then it stays, as a note.
+      node = !same
+        ? this.tree.replace(this.current, { kind: "setup", edit })
+        : this.current.comment.trim()
+          ? this.tree.replace(this.current, { kind: "note" })
+          : this.tree.remove(this.current);
+    } else {
+      if (same) return true;
+      node = this.tree.append(this.current, { kind: "setup", edit });
+    }
+    if (!node) return false;
+    this.current = node;
+    this.changed = true;
+    this.#sharing?.edited(false);
+    return true;
+  }
+
   /** Deletes the move shown, and everything after it, from the tree, and shows the move before it. */
   deleteFromHere(): void {
     if (!this.canDelete) return;
@@ -405,6 +504,20 @@ export function stepWith(rules: AnalysisRules): (spot: Spot, action: NodeAction)
         return spot;
     }
   };
+}
+
+/** The stone whose disc holds `at`, the nearest if more than one does: null if none does. */
+function stoneUnder(position: Position, at: Point): Stone | null {
+  let found: Stone | null = null;
+  let nearest = position.radius;
+  for (const stone of position.stones) {
+    const distance = Math.hypot(stone.x - at.x, stone.y - at.y);
+    if (distance <= nearest) {
+      nearest = distance;
+      found = stone;
+    }
+  }
+  return found;
 }
 
 /** The spot a move led to. */

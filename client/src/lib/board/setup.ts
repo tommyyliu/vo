@@ -17,6 +17,24 @@ export interface SetupEdit {
 /** A point as a key: two points are the same exactly when their keys are. */
 export const pointKey = ({ x, y }: Point) => `${x},${y}`;
 
+/**
+ * `edit`, setting up `from`, changed so `point` ends with `stone` on it, or with nothing when
+ * `stone` is null. It lists the point only as far as it has to: not at all when `from` had that
+ * already, so a stone put on and taken off again leaves no trace.
+ */
+export function setPoint(edit: SetupEdit, from: Position, point: Point, stone: Stone | null): SetupEdit {
+  const key = pointKey(point);
+  const add = edit.add.filter((s) => pointKey(s) !== key);
+  const remove = edit.remove.filter((p) => pointKey(p) !== key);
+  const before = from.stones.find((s) => pointKey(s) === key);
+  if (stone) {
+    if (before?.c !== stone.c) add.push(stone);
+  } else if (before) {
+    remove.push({ x: point.x, y: point.y });
+  }
+  return { add, remove, toMove: edit.toMove };
+}
+
 /** `before`, set up by `edit`. A board set up starts its count of passes again. */
 export function applySetup(before: Position, { add, remove, toMove }: SetupEdit): Position {
   const changed = new Set([...add, ...remove].map(pointKey));
