@@ -199,11 +199,11 @@ systemctl list-timers vo-backup  # when the last and next backups are
 
 ## HTTPS on your phone, while developing
 
-`./dev.sh` is plain HTTP, which phones on your Wi-Fi don't treat as secure, so a few features (the
+`./dev-mac.sh` and `./dev-linux.sh` are plain HTTP, which phones on your Wi-Fi don't treat as secure, so a few features (the
 clipboard) don't work there. Caddy can put HTTPS in front of it with a certificate of its own:
 
 ```sh
-VO_ADDR=0.0.0.0:3000 ./dev.sh
+VO_ADDR=0.0.0.0:3000 ./dev-mac.sh   # or ./dev-linux.sh
 caddy reverse-proxy --from <your machine's LAN address> --to localhost:3000 --internal-certs
 ```
 
