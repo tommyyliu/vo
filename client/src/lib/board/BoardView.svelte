@@ -2,7 +2,15 @@
 	// The board: the painter's SVG at whatever size the board is given, and the pointer. It draws a
 	// scene, or a move being aimed over the scene of the board after it. It knows no rules: it reports
 	// points in board units, and the page asks the rules.
+	//
+	// Experimental, when chosen in the You menu (./boardSettings.svelte.ts): the board zooms. It shows
+	// a window onto the board, the SVG's viewBox, and every point on screen is read through it. Its
+	// mouse wheel, or a pinch, on a phone or a trackpad, zooms it about the pointer or the fingers; two
+	// fingers dragged, on a phone, or sideways on a trackpad, move about. Scrolled out all the way,
+	// the wheel scrolls the page again. Buttons in its corner zoom in and out, and fit it back. Zoomed
+	// or not, a press plays just as it did.
 	import { onMount } from 'svelte';
+	import { boardSettings } from './boardSettings.svelte';
 	import { side, type Look } from './looks';
 	import { paintAim, paintBoard, paintLastMove, paintRemoved } from './paint';
 	import type { AimMarks, BoardScene, Color, Point } from './scene';
@@ -52,9 +60,134 @@
 		return () => clearTimeout(timer);
 	});
 
+	// ---- Zooming ----
+
+	/** How far in the board zooms. */
+	const MAX_ZOOM = 4;
+	/** How much each press of the buttons zooms. */
+	const ZOOM_STEP = 1.5;
+	const zoomable = $derived(boardSettings.zoomable);
+	/** The part of the board in view: its top left corner, in board units, and how far in it's zoomed. */
+	let shownPart = $state({ scale: 1, x: 0, y: 0 });
+	$effect(() => {
+		if (!zoomable) shownPart = { scale: 1, x: 0, y: 0 };
+	});
+	const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+	/** Shows the board `scale` times as big, with (x, y) at the top left, kept on the board. */
+	function showPart(scale: number, x: number, y: number): void {
+		const s = clamp(scale, 1, MAX_ZOOM);
+		const span = 1 / s;
+		shownPart = { scale: s, x: clamp(x, 0, 1 - span), y: clamp(y, 0, 1 - span) };
+	}
+
+	/** Zooms to `scale`, keeping the point at (fx, fy) of the board's box, as fractions of it, where it is. */
+	function zoomAround(scale: number, fx: number, fy: number): void {
+		const { scale: s, x, y } = shownPart;
+		const s2 = clamp(scale, 1, MAX_ZOOM);
+		showPart(s2, x + fx / s - fx / s2, y + fy / s - fy / s2);
+	}
+
+	/** Where a place on screen falls in the board's box, as fractions of it across and down. */
+	function inBox(clientX: number, clientY: number): [number, number] {
+		const box = host.getBoundingClientRect();
+		return [(clientX - box.left) / box.width, (clientY - box.top) / box.height];
+	}
+
+	/**
+	 * A wheel, or a trackpad: up and down, or a pinch (which comes with Ctrl held), zooms about the
+	 * pointer; sideways moves about, zoomed in. Scrolled out at the board's full size, it's the page's
+	 * again, so the page still scrolls past a board.
+	 */
+	function onwheel(e: WheelEvent): void {
+		if (!zoomable) return;
+		const box = host.getBoundingClientRect();
+		const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? box.height : 1;
+		const pinch = e.ctrlKey || e.metaKey;
+		const sideways = !pinch && Math.abs(e.deltaX) > Math.abs(e.deltaY);
+		if (sideways) {
+			if (shownPart.scale === 1) return;
+			e.preventDefault();
+			const { scale, x, y } = shownPart;
+			showPart(scale, x + (e.deltaX * unit) / box.width / scale, y);
+			return;
+		}
+		if (!pinch && e.deltaY > 0 && shownPart.scale === 1) return;
+		e.preventDefault();
+		// A trackpad's pinch comes in small steps; a mouse wheel's notch, a big one, kept to a gentle zoom.
+		const step = clamp(e.deltaY * unit, -25, 25);
+		zoomAround(shownPart.scale * Math.exp(-step * 0.01), ...inBox(e.clientX, e.clientY));
+	}
+
+	/** The fingers on the board, by pointer, where they are now, while the board zooms. */
+	const touches = new Map<number, { x: number; y: number }>();
+	/** Two fingers pinching: how far apart they started, the zoom then, and the board point between them. */
+	let pinch: { distance: number; scale: number; at: Point } | null = null;
+	/** Whether the fingers on the board pinched, so lifting the last of them plays nothing. */
+	let pinched = false;
+
+	/** The two fingers on the board: how far apart they are, and the point between them, on screen. */
+	function twoFingers(): { distance: number; x: number; y: number } {
+		const [a, b] = [...touches.values()];
+		return { distance: Math.hypot(a!.x - b!.x, a!.y - b!.y), x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
+	}
+
+	function startPinch(): void {
+		letGo();
+		pinched = true;
+		const { distance, x, y } = twoFingers();
+		const [fx, fy] = inBox(x, y);
+		const { scale, x: left, y: top } = shownPart;
+		pinch = { distance: Math.max(distance, 1), scale, at: { x: left + fx / scale, y: top + fy / scale } };
+	}
+
+	/** Zooms by how far the fingers have spread, and keeps the point between them under them. */
+	function movePinch(): void {
+		if (!pinch) return;
+		const { distance, x, y } = twoFingers();
+		const [fx, fy] = inBox(x, y);
+		const scale = clamp((pinch.scale * distance) / pinch.distance, 1, MAX_ZOOM);
+		showPart(scale, pinch.at.x - fx / scale, pinch.at.y - fy / scale);
+	}
+
+	/** A finger down while the board zooms: the second starts a pinch. True when the board's own play should ignore it. */
+	function touchDown(e: PointerEvent): boolean {
+		if (!zoomable || e.pointerType !== 'touch') return false;
+		touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (touches.size === 2) {
+			startPinch();
+			try {
+				host.setPointerCapture(e.pointerId);
+			} catch {
+				// A pointer that is already gone has nothing to capture.
+			}
+		}
+		return touches.size > 1 || pinched;
+	}
+
+	/** A finger moving while the board zooms. True when it's pinching, so the board's own play ignores it. */
+	function touchMove(e: PointerEvent): boolean {
+		const touch = touches.get(e.pointerId);
+		if (!touch) return false;
+		touch.x = e.clientX;
+		touch.y = e.clientY;
+		if (pinch) movePinch();
+		return pinched;
+	}
+
+	/** A finger lifted or lost while the board zooms. True when it was part of a pinch, so it plays nothing. */
+	function touchUp(e: PointerEvent): boolean {
+		if (!touches.delete(e.pointerId)) return false;
+		if (touches.size < 2) pinch = null;
+		const was = pinched;
+		if (touches.size === 0) pinched = false;
+		return was;
+	}
+
 	$effect(() => {
 		if (!px) return;
-		const view = { px, id };
+		// Zoomed in, lines are drawn for the board's size as if it were all on screen, so they keep their width.
+		const view = { px: px * shownPart.scale, id };
 		if (aim) {
 			layer.innerHTML = paintAim(aim.after, aim.marks, look, view);
 			return;
@@ -94,12 +227,12 @@
 		}
 	}
 
-	/** The board point at a place on screen, or null off the board. */
+	/** The board point at a place on screen, through the part of the board in view, or null off the board. */
 	function boardPoint(clientX: number, clientY: number): Point | null {
-		const box = host.getBoundingClientRect();
-		const x = (clientX - box.left) / box.width;
-		const y = (clientY - box.top) / box.height;
-		return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+		const [fx, fy] = inBox(clientX, clientY);
+		if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return null;
+		const { scale, x, y } = shownPart;
+		return { x: x + fx / scale, y: y + fy / scale };
 	}
 
 	/** Where a lifted finger aims. */
@@ -119,6 +252,7 @@
 	}
 
 	function onpointerdown(e: PointerEvent): void {
+		if (touchDown(e)) return;
 		if (!onplay || e.pointerType !== 'touch' || finger) return;
 		finger = { id: e.pointerId, fromX: e.clientX, fromY: e.clientY, x: e.clientX, y: e.clientY };
 		lifted = false;
@@ -131,6 +265,7 @@
 	}
 
 	function onpointermove(e: PointerEvent): void {
+		if (touchMove(e)) return;
 		if (!onplay) return;
 		if (e.pointerType !== 'touch') {
 			aimAt(boardPoint(e.clientX, e.clientY));
@@ -148,6 +283,7 @@
 	}
 
 	function onpointerup(e: PointerEvent): void {
+		if (touchUp(e)) return;
 		if (!onplay) return;
 		if (e.pointerType !== 'touch') {
 			const at = boardPoint(e.clientX, e.clientY);
@@ -161,13 +297,17 @@
 	}
 
 	function onpointercancel(e: PointerEvent): void {
+		touchUp(e);
 		if (e.pointerId === finger?.id) letGo();
 	}
 
 	onMount(() => {
 		const resize = new ResizeObserver(() => (px = host.clientWidth));
 		resize.observe(host);
+		// Not passive, so a scroll that zooms or moves the board doesn't scroll the page as well.
+		host.addEventListener('wheel', onwheel, { passive: false });
 		return () => {
+			host.removeEventListener('wheel', onwheel);
 			resize.disconnect();
 			cancelAnimationFrame(frame);
 			clearTimeout(hold);
@@ -179,6 +319,7 @@
 <div
 	class="board"
 	class:playable={!!onplay}
+	class:zoomable
 	class:turn={ring === 'side' && turn !== null}
 	class:yours={ring === 'yours'}
 	style:--turn={ring === 'side' && turn !== null ? side(look, turn).settled : null}
@@ -191,7 +332,26 @@
 	{onpointerup}
 	{onpointercancel}
 >
-	<svg viewBox="0 0 1 1" aria-hidden="true"><g bind:this={layer}></g></svg>
+	<svg viewBox="{shownPart.x} {shownPart.y} {1 / shownPart.scale} {1 / shownPart.scale}" aria-hidden="true"
+		><g bind:this={layer}></g></svg
+	>
+	{#if zoomable}
+		<!-- A press on these is theirs, not a move on the board under them. -->
+		<div
+			class="zoom"
+			role="group"
+			aria-label="Zoom"
+			onpointerdown={(e) => e.stopPropagation()}
+			onpointerup={(e) => e.stopPropagation()}
+			onpointermove={(e) => e.stopPropagation()}
+		>
+			<button aria-label="Zoom in" disabled={shownPart.scale >= MAX_ZOOM} onclick={() => zoomAround(shownPart.scale * ZOOM_STEP, 0.5, 0.5)}>+</button>
+			<button aria-label="Zoom out" disabled={shownPart.scale <= 1} onclick={() => zoomAround(shownPart.scale / ZOOM_STEP, 0.5, 0.5)}>−</button>
+			{#if shownPart.scale > 1}
+				<button class="fit" onclick={() => showPart(1, 0, 0)}>{shownPart.scale.toFixed(1)}× · Fit</button>
+			{/if}
+		</div>
+	{/if}
 	{#key showing}
 		{#if showing}
 			<p class="notice" role="status">{showing.text}</p>
@@ -233,6 +393,36 @@
 
 	.board.yours {
 		--ring: var(--ink);
+	}
+
+	/* Zoomable, two fingers are the board's, to pinch, not the page's. */
+	.board.zoomable {
+		touch-action: none;
+	}
+
+	/* The zoom's buttons, small and quiet in the board's top right corner. */
+	.zoom {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		display: flex;
+		gap: 4px;
+		cursor: default;
+	}
+
+	.zoom button {
+		min-width: 2rem;
+		min-height: 2rem;
+		padding: 0 0.5rem;
+		border-radius: 999px;
+		background: rgb(20 20 24 / 0.7);
+		color: #fff;
+		font-size: 0.875rem;
+		line-height: 1;
+	}
+
+	.zoom button:disabled {
+		opacity: 0.4;
 	}
 
 	svg {

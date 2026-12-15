@@ -2,7 +2,8 @@
 	// The header's button for you, and what it opens. The button is your cells (./Cells.svelte), with
 	// your name beside them on a wide screen. It opens on your cells and name, the name a link to your
 	// profile; then, for an account, Log out at the end of that row, or for a guest, Sign up and Log
-	// in below it; then the colours.
+	// in below it; then the colours; then experiments, such as a board that zooms
+	// (./board/boardSettings.svelte.ts).
 	//
 	// The button shows the name this browser last played as until the server says who it is now, so
 	// the name doesn't pop in a moment after every page. Only the button does: everything else waits
@@ -18,6 +19,7 @@
 	import PlayerBanner from './live/PlayerBanner.svelte';
 	import { logOut, me } from './live/me.svelte';
 	import { signInLink } from './live/signingIn';
+	import { boardSettings } from './board/boardSettings.svelte';
 	import { SCHEME_CHOICES, scheme, type SchemeChoice } from './scheme.svelte';
 
 	const CHOICE_NAME: Record<SchemeChoice, string> = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -125,6 +127,14 @@
 					</label>
 				{/each}
 			</div>
+		</fieldset>
+		<fieldset class="experimental">
+			<legend>Experimental</legend>
+			<label class="switch">
+				<span>Zoomable board</span>
+				<input type="checkbox" role="switch" checked={boardSettings.zoomable} onchange={(e) => boardSettings.setZoomable(e.currentTarget.checked)} />
+			</label>
+			<p class="hint">Scroll the mouse wheel over a board, or pinch it, to zoom in about that spot; drag two fingers to move about.</p>
 		</fieldset>
 	</div>
 </div>
@@ -239,6 +249,41 @@
 		float: left;
 		padding: 0;
 		font-weight: 500;
+	}
+
+	/* Experiments: a heading, then each as a switch on a row, with what it does under it. */
+	.experimental {
+		display: grid;
+		gap: var(--space-2);
+		margin: var(--space-3) 0 0;
+		padding: var(--space-3) 0 0;
+		border: 0;
+		border-top: 1px solid var(--line);
+	}
+
+	.experimental legend {
+		float: left;
+		padding: 0;
+		font-weight: 500;
+	}
+
+	.switch {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-3);
+	}
+
+	.switch input {
+		width: 1.125rem;
+		height: 1.125rem;
+		accent-color: var(--ink);
+	}
+
+	.hint {
+		margin: 0;
+		color: var(--ink-quiet);
+		font-size: 0.8125rem;
 	}
 
 	.colours .segments label {
