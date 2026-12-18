@@ -24,7 +24,7 @@
 		{ href: '/watch', label: 'Watch', routes: ['/watch'] },
 		{ href: '/ladder', label: 'Ladder', routes: ['/ladder'] },
 		{ href: '/analysis', label: 'Analysis', routes: ['/analysis'] },
-		{ href: '/lessons', label: 'Lessons', routes: ['/lessons', '/lessons/rules/[step]'] }
+		{ href: '/lessons', label: 'Lessons', routes: ['/lessons', '/lessons/rules/[step]', '/lessons/problems/[number]'] }
 	];
 
 	/**
@@ -36,7 +36,8 @@
 		'/play/local',
 		'/play/bot',
 		'/review/[key]',
-		'/lessons/rules/[step]'
+		'/lessons/rules/[step]',
+		'/lessons/problems/[number]'
 	];
 	const wide = $derived(page.route.id !== null && WIDE.includes(page.route.id));
 
