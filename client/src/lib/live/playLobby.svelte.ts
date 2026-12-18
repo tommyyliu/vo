@@ -39,6 +39,7 @@ export const REFUSED: Record<LobbyRefusal, string> = {
   notSignedIn: "You weren't signed in, so nothing was searched for. Reload and try again.",
   badSize: "A board is 9 to 19 stones across.",
   ratedNeedsAccount: "Rated games are for players with an account. Log in or sign up first.",
+  ratedNeedsLadderSize: "Games at a custom size are casual for now. Search for a casual game, or go back to the standard size.",
   gone: "The connection to the server was lost. Try again.",
   noLongerWaiting: "They aren't waiting any more.",
   notSaved: "The server couldn't start the game. Try again.",

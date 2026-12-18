@@ -4,7 +4,7 @@
 // Easy, the quickest level, searches at most 4 seconds a move, Normal 8; the first move waits on
 // loading the bot's 40 MB too.
 
-import { SITE, check, clickBoard, done, lookFor, person, sizeSlider, stones } from "./lib.mjs";
+import { SITE, check, clickBoard, done, chooseSize, lookFor, person, stones } from "./lib.mjs";
 
 /** How long the bot may take to move: loading it, and a search on a slow machine without a GPU. */
 const PATIENCE = 120_000;
@@ -21,7 +21,7 @@ async function answered(page, before) {
 // ---- With Black, from the Play page ----
 {
   const play = await person("black");
-  await sizeSlider(play).fill("13");
+  await chooseSize(play, 13);
   await play.getByRole("link", { name: "Easy", exact: true }).click();
   await play.waitForURL(`${SITE}/play/bot?level=easy&size=13`);
   await play.locator(".board").waitFor();

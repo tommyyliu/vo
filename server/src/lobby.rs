@@ -3,8 +3,9 @@
 //!
 //! Play online is automatch. A search pairs with the oldest search that fits it, on the same size
 //! of board and asking for the same kind of game, rated or casual (only an account may ask for
-//! rated); or it waits until one does. Sides are drawn when the game starts. Nobody else sees a
-//! search: a page is told only about its own.
+//! rated, and only at one of the ladder's sizes: a custom game is casual); or it waits until one
+//! does. Sides are drawn when the game starts. Nobody else sees a search: a page is told only
+//! about its own.
 //!
 //! You wait on the page that shows you're waiting. A search lives in memory, tied to the
 //! connection of the Play page that made it, and goes the moment that page does: leaving it,
@@ -38,7 +39,7 @@ use crate::App;
 use crate::auth::{self, Player};
 use crate::challenges::{self, Acceptance, LinkState};
 use crate::errors::{ApiResult, internal};
-use crate::games::{self, Clock, EndedBy};
+use crate::games::{self, Clock, EndedBy, LADDER_SIZES};
 use crate::ratings::{Estimate, store};
 use crate::rooms;
 use crate::sockets::{self, Connection};
@@ -380,6 +381,10 @@ impl Waiting {
                 if rated && !player.may_play_rated() {
                     return Err(LobbyRefusal::RatedNeedsAccount);
                 }
+                // A custom game is casual for now: only the ladder's sizes, at the one clock, are rated.
+                if rated && !LADDER_SIZES.contains(&size) {
+                    return Err(LobbyRefusal::RatedNeedsLadderSize);
+                }
                 let search = Search {
                     size,
                     rated,
@@ -563,7 +568,7 @@ mod tests {
     use serde_json::Value;
     use tokio::sync::mpsc::UnboundedReceiver;
 
-    use super::{Decision, Estimate, Waiting};
+    use super::{Decision, Estimate, LADDER_SIZES, Waiting};
     use crate::auth::Player;
     use crate::sockets::test_connection;
     use crate::wire::{FromPlay, LobbyRefusal};
@@ -636,7 +641,13 @@ mod tests {
         page: &Page,
         rated: bool,
     ) -> Result<Decision, LobbyRefusal> {
-        lobby.handle_message(page.id, FromPlay::Search { size: 9, rated })
+        lobby.handle_message(
+            page.id,
+            FromPlay::Search {
+                size: LADDER_SIZES[0],
+                rated,
+            },
+        )
     }
 
     /// A guest's search, which is for a casual game: only an account may ask for a rated one.
@@ -839,7 +850,7 @@ mod tests {
             name: "ann".to_owned(),
             guest: false,
         };
-        let ratings = vec![(9, at(1612.0)), (13, at(1700.0))];
+        let ratings = vec![(9, at(1612.0)), (LADDER_SIZES[0], at(1700.0))];
         lobby.arrive(connection, Some("a".to_owned()), Some(account), ratings);
         let mut ben = arrive(&mut lobby, "b", Some(2));
 
@@ -847,7 +858,7 @@ mod tests {
             .handle_message(
                 ann,
                 FromPlay::Search {
-                    size: 13,
+                    size: LADDER_SIZES[0],
                     rated: true,
                 },
             )
@@ -858,7 +869,7 @@ mod tests {
                 ann,
                 FromPlay::Search {
                     size: 11,
-                    rated: true,
+                    rated: false,
                 },
             )
             .unwrap();
@@ -972,7 +983,7 @@ mod tests {
         let casual = Decision::Pair {
             waiter: index(&lobby, &ben),
             taker: index(&lobby, &cal),
-            size: 9,
+            size: LADDER_SIZES[0],
             rated: false,
         };
         assert_eq!(
@@ -980,6 +991,27 @@ mod tests {
             Ok(casual),
             "casual meets casual"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_custom_size_is_casual() {
+        let mut lobby = Waiting::default();
+        let ann = arrive_account(&mut lobby, "a", 1);
+        let custom = (9..=19).find(|size| !LADDER_SIZES.contains(size)).unwrap();
+        let ask = |lobby: &mut Waiting, rated| {
+            lobby.handle_message(
+                ann.id,
+                FromPlay::Search {
+                    size: custom,
+                    rated,
+                },
+            )
+        };
+        assert_eq!(
+            ask(&mut lobby, true),
+            Err(LobbyRefusal::RatedNeedsLadderSize)
+        );
+        assert_eq!(ask(&mut lobby, false), Ok(Decision::Done));
     }
 
     #[tokio::test(start_paused = true)]

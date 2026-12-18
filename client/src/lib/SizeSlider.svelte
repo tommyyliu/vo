@@ -1,9 +1,9 @@
 <script lang="ts">
 	// A board size, from the smallest a board can have to the largest. A range input, so the keyboard
-	// and screen readers work as for any, drawn as a line with the ladder's sizes marked at their
-	// true places and a stone for its knob. The stone shrinks as the board grows, as a board's stones
+	// and screen readers work as for any, drawn as a line with its ends and the standard size marked
+	// at their true places and a stone for its knob. The stone shrinks as the board grows, as a board's stones
 	// do, but never below what a finger can hold.
-	import { LADDER_SIZES, LARGEST, SMALLEST } from '#lib/board/sizes.ts';
+	import { LARGEST, SMALLEST, STANDARD_SIZE } from '#lib/board/sizes.ts';
 
 	let {
 		size = $bindable(),
@@ -22,7 +22,7 @@
 <div class="slider" style:--stone="{stone}px">
 	<input type="range" min={SMALLEST} max={LARGEST} step="1" aria-label="Board size" bind:value={size} {disabled} {onchange} />
 	<ol aria-hidden="true">
-		{#each LADDER_SIZES as mark (mark)}
+		{#each [SMALLEST, STANDARD_SIZE, LARGEST] as mark (mark)}
 			<li style:--along={along(mark)}>{mark}</li>
 		{/each}
 	</ol>

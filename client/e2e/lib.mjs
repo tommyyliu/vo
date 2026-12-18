@@ -17,9 +17,12 @@ export const PORT = Number(new URL(SITE).port);
  */
 export const ELSEWHERE = `http://vo.test:${PORT}`;
 
-/** The Chrome installed on this machine, so there's no browser to download. */
+/**
+ * The Chrome installed on this machine, so there's no browser to download; or, on a machine without
+ * it, the Chrome or Chromium at E2E_CHROME.
+ */
 export const browser = await chromium.launch({
-  channel: "chrome",
+  ...(process.env.E2E_CHROME ? { executablePath: process.env.E2E_CHROME } : { channel: "chrome" }),
   headless: true,
   args: ["--host-resolver-rules=MAP vo.test 127.0.0.1"],
 });
@@ -72,9 +75,28 @@ export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** The size slider on a page, on Play or analysis. */
 export const sizeSlider = (page) => page.getByRole("slider", { name: "Board size" });
 
+/** The dial a board's size is chosen behind: Game settings on Play, Change the board size on an analysis. */
+export const settingsDial = (page) => page.getByRole("button", { name: /^(Game settings|Change the board size)$/ });
+
+/** Picks a board size from behind the settings dial, and closes it again. */
+export async function chooseSize(page, size) {
+  const dial = settingsDial(page);
+  if ((await dial.getAttribute("aria-expanded")) !== "true") await dial.click();
+  await sizeSlider(page).fill(String(size));
+  await page.keyboard.press("Escape");
+}
+
+/** The board size chosen behind the settings dial, as the slider says it. */
+export async function sizeOf(page) {
+  await settingsDial(page).click();
+  const size = await sizeSlider(page).inputValue();
+  await page.keyboard.press("Escape");
+  return size;
+}
+
 /** Picks a board size, and presses Play online. */
 export async function play(page, size) {
-  await sizeSlider(page).fill(String(size));
+  await chooseSize(page, size);
   await page.getByRole("button", { name: "Play online" }).click();
 }
 
@@ -220,8 +242,8 @@ export async function guestGame() {
 
 
 /**
- * A rated game between two new accounts, found online on size 9, with both on the game's page and
- * Black to move.
+ * A rated game between two new accounts, found online on the ladder's size, 12, with both on the
+ * game's page and Black to move.
  */
 export async function accountGame() {
   const one = await person("one"), other = await person("other");
@@ -230,8 +252,8 @@ export async function accountGame() {
   // Reloaded, so each Play page knows it's an account's and offers a rated game, its default.
   await one.reload();
   await other.reload();
-  await lookFor(one, 9);
-  await play(other, 9);
+  await lookFor(one, 12);
+  await play(other, 12);
   await other.waitForURL(/\/game\/\d+$/);
   await one.waitForURL(other.url());
   const [black, white] = await bySide(gameOf(other), one, other);

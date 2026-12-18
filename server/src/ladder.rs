@@ -19,7 +19,7 @@ pub fn routes() -> Router<App> {
 }
 
 /// The size a ladder ranks at when none is asked for.
-const FIRST_SIZE: i32 = 13;
+const FIRST_SIZE: i32 = LADDER_SIZES[0];
 /// How many are shown.
 const SHOWN: i64 = 100;
 

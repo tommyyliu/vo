@@ -2,10 +2,12 @@
 	// Playing whoever's around: Play online, with an account's choice of a rated game or a casual one
 	// beside it, and the page's other ways to start a game under it, all giving way to the search
 	// while there is one: a box outlined in ink, with what it's for, the time, and Cancel. A guest's
-	// games are casual, and the page says how to play rated ones. The lobby does the talking (see
+	// games are casual, and the page says how to play rated ones. So is a game at a custom size, off
+	// the ladder, for now: in place of the choice, the page says so. The lobby does the talking (see
 	// ./playLobby.svelte.ts); the page keeps it, as it lists who else is waiting too.
 	import { page } from '$app/state';
 	import { onMount, type Snippet } from 'svelte';
+	import { LADDER_SIZES } from '../board/sizes';
 	import { primeChime } from './chime';
 	import { me } from './me.svelte';
 	import type { PlayLobby } from './playLobby.svelte';
@@ -23,13 +25,16 @@
 	/** Whether an account would rather play rated or casual. */
 	let wantsRated = $state(true);
 	const account = $derived(!!me.player && !me.player.guest);
-	/** Rated games are for accounts: a guest's are always casual. */
-	const rated = $derived(account && wantsRated);
+	/** Whether the size is one of the ladder's: a game at any other is casual for now. */
+	const ladderSize = $derived(LADDER_SIZES.includes(size));
+	/** Rated games are for accounts, at the ladder's sizes: a guest's are always casual. */
+	const rated = $derived(account && ladderSize && wantsRated);
 
 	// The choice follows a search however it began, such as one Play again started, so that once
-	// it's cancelled, searching again asks for the same.
+	// it's cancelled, searching again asks for the same. Not a custom size's, which is casual
+	// whatever was chosen: back at the ladder's size, the choice is as it was.
 	$effect(() => {
-		if (lobby.yours && account) wantsRated = lobby.yours.rated;
+		if (lobby.yours && account && LADDER_SIZES.includes(lobby.yours.size)) wantsRated = lobby.yours.rated;
 	});
 
 	let now = $state(Date.now());
@@ -70,7 +75,9 @@
 		<button class="primary" onclick={playOnline} disabled={lobby.busy}>
 			{lobby.joining ? 'Joining…' : 'Play online'}
 		</button>
-		{#if account}
+		{#if account && !ladderSize}
+			<p class="quiet">Custom games are casual for now.</p>
+		{:else if account}
 			<fieldset class="choices" disabled={lobby.busy}>
 				<legend class="visually-hidden">Rated or casual</legend>
 				<div class="segments">

@@ -5,7 +5,7 @@
 // search that should have gone is checked by someone else searching the same and being left to
 // wait.
 
-import { check, done, lookFor, nameOf, pathOf, person, play, sizeSlider, stillLooking, text, yourMenu } from "./lib.mjs";
+import { check, done, lookFor, nameOf, pathOf, person, play, settingsDial, stillLooking, text, yourMenu } from "./lib.mjs";
 
 /** A page's list of who's waiting. */
 const waitingList = (page) => page.getByRole("region", { name: /^Waiting now/ });
@@ -21,7 +21,7 @@ async function toMove(page) {
   const ann = await person("ann"), ben = await person("ben");
   await lookFor(ann, 9);
   check(/Looking for a size 9 game\s·\s\d:\d\d/.test(await text(ann)), "the first to press waits");
-  check(await sizeSlider(ann).isDisabled(), "while she waits, the size she's looking for can't be changed");
+  check(await settingsDial(ann).isDisabled(), "while she waits, the size she's looking for can't be changed");
   await play(ben, 9);
   await ben.waitForURL(/\/game\/\d+$/);
   await ann.waitForURL(ben.url(), { timeout: 5000 });

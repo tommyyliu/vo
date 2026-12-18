@@ -3,10 +3,10 @@
 	// size, and the time. Below it the ways: online with whoever's around, the one to press first;
 	// then against the bot at a level, and with a friend sent a link or at this screen. Nobody chooses
 	// a side: it's drawn when the game starts. A game with a friend is casual; online, an account
-	// chooses a rated game or a casual one (see PlayOnline). The size starts at 9, unless the address
-	// asks for another (/?size=19), as the ladder's offer of a game at its size does. Play again, at
-	// the end of a game found online, comes here searching for another like it at once
-	// (/?size=13&search=casual).
+	// chooses a rated game or a casual one (see PlayOnline). The size is the standard one, 12, unless
+	// it's changed from the game settings dial beside it, which says the one clock too, or the
+	// address asks for another (/?size=19). Play again, at the end of a game found online, comes
+	// here searching for another like it at once (/?size=12&search=casual).
 	//
 	// A link's maker waits for their friend here, in place of the ways to play, the address saying
 	// which link (/?link=…) so a reload keeps waiting. A link found closed when it was opened brings
@@ -19,8 +19,8 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import SizeSlider from '#lib/SizeSlider.svelte';
-	import { sizeAsked } from '#lib/board/sizes.ts';
+	import GameSettings from '#lib/GameSettings.svelte';
+	import { LADDER_SIZES, sizeAsked, STANDARD_SIZE } from '#lib/board/sizes.ts';
 	import { LEVEL_NAME, LEVELS } from '#lib/bot/levels.ts';
 	import { loadRules } from '#lib/board/load.ts';
 	import { glanceOf } from '#lib/board/marking.ts';
@@ -41,7 +41,7 @@
 	/** How many games show under the choosing. */
 	const GAMES_SHOWN = 3;
 
-	let size = $state(9);
+	let size = $state(STANDARD_SIZE);
 	let making = $state(false);
 	const lobby = new PlayLobby({
 		// This page's game has begun: it goes there, with a sound if nobody's looking.
@@ -71,7 +71,8 @@
 		if (asked) resume(asked);
 		const search = address.get('search');
 		if (search === 'rated' || search === 'casual') {
-			lobby.playOnline(size, search === 'rated');
+			// A rated game from before its size left the ladder is played again casual.
+			lobby.playOnline(size, search === 'rated' && LADDER_SIZES.includes(size));
 			goto('/', { replace: true, shallow: true });
 		}
 		const stopRefreshing = games.start();
@@ -189,9 +190,10 @@
 			{/if}
 
 			<div class="shared" class:faded={searching || link !== null}>
-				<!-- The slider says the size to a screen reader. -->
-				<p class="size" aria-hidden="true">Size {size}</p>
-				<SizeSlider bind:size disabled={searching || link !== null} />
+				<div class="size-row">
+					<p class="size">Size {size}</p>
+					<GameSettings bind:size disabled={searching || link !== null} />
+				</div>
 				<p class="quiet">{STANDARD_CLOCK}</p>
 			</div>
 
@@ -368,18 +370,25 @@
 		max-width: var(--text-width);
 	}
 
-	/* While waiting, the choices fade: they say what's waited for. The slider fades itself. */
+	/* While waiting, the choices fade: they say what's waited for. The settings dial greys itself. */
 	.shared > .quiet {
 		margin-top: var(--space-3);
 	}
 
-	.faded > .size,
+	.faded .size,
 	.faded > .quiet {
 		opacity: 0.5;
 	}
 
+	/* The size, and beside it the dial for the settings. */
+	.size-row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+
 	.size {
-		margin: 0 0 var(--space-2);
+		margin: 0;
 		font: 700 clamp(3.5rem, 2rem + 6vw, 4.5rem) / 1 var(--display);
 		letter-spacing: -0.04em;
 	}

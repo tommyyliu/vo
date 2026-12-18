@@ -73,9 +73,16 @@ impl GameRecord {
 /// sizes the rating model was made for (ratings/MODEL.md).
 pub const SIZES: RangeInclusive<i32> = 9..=19;
 
-/// The sizes ratings are kept at and ranked at, on the ladder and on profiles. A game at any size
-/// moves a player's ratings at all of them (ratings/MODEL.md).
-pub const LADDER_SIZES: [i32; 3] = [9, 13, 19];
+/// The size every way of playing starts at, and the one most games are played at, so that
+/// whoever's around finds a game like theirs. Any other is a custom size.
+pub const STANDARD_SIZE: i32 = 12;
+
+/// The sizes ratings are kept at and ranked at, on the ladder and on profiles: one for now, the
+/// standard size, while there are few enough players for one ladder. A game at any size moves a
+/// player's ratings at all of them (ratings/MODEL.md), so more can be added at any time: the
+/// server rates every game again when it starts with a list other than the one kept
+/// (store::outdated). Only these sizes are rated (lobby.rs).
+pub const LADDER_SIZES: [i32; 1] = [STANDARD_SIZE];
 
 /// The stone radius on a board `size` stones across. The rules measure in a unit square.
 pub fn radius(size: i32) -> f64 {
@@ -605,12 +612,43 @@ pub async fn interrupt_unfinished(db: &PgPool) -> sqlx::Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{draw_sides, komi};
+    use super::{LADDER_SIZES, SIZES, STANDARD_SIZE, draw_sides, komi};
+
+    /// Writes the sizes for the client, beside the wire types ts-rs writes (.cargo/config.toml), so
+    /// the client's sizes are these and nothing keeps two copies in step.
+    #[test]
+    fn writes_the_sizes_for_the_client() {
+        let list = |sizes: &[i32]| {
+            sizes
+                .iter()
+                .map(i32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let text = format!(
+            "// The server's board sizes, written by `cargo test` from server/src/games.rs: edit them there.\n\n\
+             /** The smallest board a game can have. Any whole size from it to the largest will do. */\n\
+             export const SMALLEST = {};\n\
+             /** The largest board a game can have. */\n\
+             export const LARGEST = {};\n\
+             /** The size every way of playing starts at, and most games are played at: any other is custom. */\n\
+             export const STANDARD_SIZE = {};\n\
+             /** The sizes ratings are kept and ranked at: only games at these are rated. */\n\
+             export const LADDER_SIZES: readonly number[] = [{}];\n",
+            SIZES.start(),
+            SIZES.end(),
+            STANDARD_SIZE,
+            list(&LADDER_SIZES),
+        );
+        let dir = std::env::var("TS_RS_EXPORT_DIR")
+            .expect("TS_RS_EXPORT_DIR is set in .cargo/config.toml");
+        std::fs::write(std::path::Path::new(&dir).join("sizes.ts"), text).unwrap();
+    }
 
     #[test]
     fn komi_is_a_whole_percent_of_the_board() {
-        let komis: Vec<f64> = [9, 11, 13, 19].into_iter().map(komi).collect();
-        assert_eq!(komis, [0.09, 0.06, 0.04, 0.02]);
+        let komis: Vec<f64> = [9, 11, 12, 13, 19].into_iter().map(komi).collect();
+        assert_eq!(komis, [0.09, 0.06, 0.05, 0.04, 0.02]);
     }
 
     #[test]

@@ -3,8 +3,9 @@
 	// sizes. A rating still provisional, or unsettled again by time away, isn't on it, and nothing is
 	// said of it: a player's own rating is on their profile.
 	//
-	// On a wide screen the sizes stand side by side; on a phone, one at a time, chosen by tabs, size
-	// 13 unless the address asks for another (/ladder?size=9). Each shows its first ten, the top three
+	// There's one ladder for now, at the standard size (LADDER_SIZES). With more, on a wide screen the
+	// sizes stand side by side; on a phone, one at a time, chosen by tabs, the first unless the address
+	// asks for another (/ladder?size=19). Each shows its first ten, the top three
 	// larger, then All to show the rest, or the top hundred when there are more than the server sends.
 	// Each player's row has their cells (#lib/Cells.svelte). Your own row is outlined, as your seat is
 	// at the board, and says "you" only to a screen reader.
@@ -28,7 +29,7 @@
 	/** The sizes showing all their players, not only the first ten. */
 	let showingAll = $state<number[]>([]);
 	/** The size a phone shows. */
-	let chosen = $state(13);
+	let chosen = $state(LADDER_SIZES[0]!);
 	/** Why a size's ladder didn't come, by size. */
 	let failed = $state<Partial<Record<number, string>>>({});
 
@@ -60,13 +61,15 @@
 
 <h1>Ladder</h1>
 
-<div class="tabs" role="group" aria-label="Board size">
-	{#each LADDER_SIZES as size (size)}
-		<button aria-pressed={chosen === size} aria-controls="size-{size}" onclick={() => choose(size)}>Size {size}</button>
-	{/each}
-</div>
+{#if LADDER_SIZES.length > 1}
+	<div class="tabs" role="group" aria-label="Board size">
+		{#each LADDER_SIZES as size (size)}
+			<button aria-pressed={chosen === size} aria-controls="size-{size}" onclick={() => choose(size)}>Size {size}</button>
+		{/each}
+	</div>
+{/if}
 
-<div class="ladders">
+<div class="ladders" class:one={LADDER_SIZES.length === 1} style:--ladders={LADDER_SIZES.length}>
 	{#each LADDER_SIZES as size (size)}
 		{@const ladder = ladders[size]}
 		<section id="size-{size}" class:chosen={chosen === size} aria-labelledby="size-{size}-name">
@@ -107,11 +110,16 @@
 </div>
 
 <style>
-	/* Three columns side by side, with room for each to read; on a phone, tabs and one column. */
+	/* A column a size side by side, with room for each to read; on a phone, tabs and one column. One
+	   ladder alone is as wide as a column of text. */
 	.ladders {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(var(--ladders), minmax(0, 1fr));
 		gap: var(--space-5) var(--space-4);
+	}
+
+	.ladders.one {
+		max-width: var(--text-width);
 	}
 
 	.tabs {
@@ -154,13 +162,13 @@
 			display: none;
 		}
 
-		/* The tabs' line heads the list. */
-		.ladders ol {
+		/* The tabs' line heads the list, when there are tabs. */
+		.ladders:not(.one) ol {
 			border-top: 0;
 		}
 
 		/* The tab names the size. */
-		h2 {
+		.ladders:not(.one) h2 {
 			position: absolute;
 			width: 1px;
 			height: 1px;

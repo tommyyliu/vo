@@ -3,7 +3,7 @@
 // and forty guests accepting one link at the same moment, which once stalled the whole server.
 
 import { execFileSync } from "node:child_process";
-import { DB, SITE, api, becomeGuest, check, done, host, person, refusal, sendALink, sizeSlider } from "./lib.mjs";
+import { DB, SITE, api, becomeGuest, check, done, host, person, refusal, sendALink, settingsDial } from "./lib.mjs";
 
 const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select count(*) from player"]).toString().trim());
 
@@ -59,7 +59,7 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
   await maker.goto(`${SITE}/c/${made.id}`);
   await maker.waitForURL(`${SITE}/?link=${made.id}`);
   await maker.getByText("Waiting for your friend").waitFor();
-  check((await sizeSlider(maker).inputValue()) === "13" && (await sizeSlider(maker).isDisabled()), "the maker opening their link waits on Play, at its size");
+  check((await maker.getByText("Size 13", { exact: true }).first().isVisible()) && (await settingsDial(maker).isDisabled()), "the maker opening their link waits on Play, at its size");
   await maker.reload();
   await maker.getByText("Waiting for your friend").waitFor();
   check(true, "and still waits after a reload");

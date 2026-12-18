@@ -7,7 +7,7 @@
 
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { DB, SITE, accountGame, api, check, clickBoard, done, guestGame, newPage, person, play, sendALink, signUp, sizeSlider } from "./lib.mjs";
+import { DB, SITE, accountGame, api, check, chooseSize, clickBoard, done, guestGame, newPage, person, play, sendALink, signUp } from "./lib.mjs";
 
 const profileOf = async (page, name) => JSON.parse((await api(page, "GET", `/players/${encodeURIComponent(name)}`)).text);
 /** A page's text with no-break spaces as plain ones. */
@@ -32,12 +32,11 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
 
   const won = await profileOf(black, blackName);
   const at = (size) => won.ratings.find((r) => r.size === size).rating.rating;
-  check(at(9) > 1500 && at(13) > 1500 && at(19) > 1500, "the winner's profile rises at every size");
-  check(at(9) > at(13) && at(13) > at(19), "most at the size played, less the further from it");
+  check(won.ratings.length === 1 && at(12) > 1500, "the winner's profile rises at the ladder's one size");
   check(won.ratings.every((r) => r.rating.provisional), "still provisional after one game");
 
   await black.getByRole("link", { name: "Play again" }).click();
-  await black.getByText("Looking for a size 9 game").waitFor();
+  await black.getByText("Looking for a size 12 game").waitFor();
   check(new URL(black.url()).search === "", "Play again looks for another rated game at once, and the address says no more of it");
   const played = white.url();
   await white.getByRole("link", { name: "Play again" }).click();
@@ -90,23 +89,34 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   // Online: two accounts both asking for a casual game meet, and it isn't rated.
   const one = await account("one"), two = await account("two");
   for (const { page } of [one, two]) await page.getByLabel("Casual", { exact: true }).check();
-  await play(one.page, 19);
-  await one.page.getByText("Looking for a casual size 19 game").waitFor();
-  await play(two.page, 19);
+  await play(one.page, 12);
+  await one.page.getByText("Looking for a casual size 12 game").waitFor();
+  await play(two.page, 12);
   await two.page.waitForURL(/\/game\/\d+$/);
   await one.page.waitForURL(two.page.url());
   await two.page.getByText(/Your move|Waiting for/).waitFor();
   check(!(await said(two.page, ".table")).includes("1500"), "nor does a casual game found online");
-  const rating19 = (await profileOf(two.page, two.account)).ratings.find((r) => r.size === 19).rating;
-  check(rating19.rating === 1500 && rating19.provisional, "and neither moves a rating");
+  const rating12 = (await profileOf(two.page, two.account)).ratings.find((r) => r.size === 12).rating;
+  check(rating12.rating === 1500 && rating12.provisional, "and neither moves a rating");
 
   // Play again, after it, looks for a casual game too, and stays casual once cancelled.
   two.page.once("dialog", (dialog) => dialog.accept());
   await two.page.getByRole("button", { name: "Resign" }).click();
   await two.page.getByRole("link", { name: "Play again" }).click();
-  await two.page.getByText("Looking for a casual size 19 game").waitFor();
+  await two.page.getByText("Looking for a casual size 12 game").waitFor();
   await two.page.getByRole("button", { name: "Cancel" }).click();
   check(await two.page.getByLabel("Casual", { exact: true }).isChecked(), "Play again after a casual game looks for another casual one, and Casual stays chosen");
+
+  // A custom size, off the ladder, is casual for now: an account isn't offered a rated game there.
+  const custom = await account("custom");
+  await custom.page.getByLabel("Rated", { exact: true }).waitFor();
+  await chooseSize(custom.page, 19);
+  await custom.page.getByText("Custom games are casual for now.").waitFor();
+  check((await custom.page.getByLabel("Rated", { exact: true }).count()) === 0, "a custom size offers no rated game, and says so");
+  await custom.page.getByRole("button", { name: "Play online" }).click();
+  await custom.page.getByText("Looking for a casual size 19 game").waitFor();
+  check(true, "and Play online there looks for a casual game");
+  await custom.page.getByRole("button", { name: "Cancel" }).click();
 }
 
 // ---- The ladder ----
@@ -117,30 +127,31 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   const other = await newPage("weak");
   await other.goto(`${SITE}/`);
   const weak = await signUp(other);
-  // 30 finished rated games at size 13: the first player wins 22 of them.
+  // 30 finished rated games at size 12, the ladder's: the first player wins 22 of them.
   const quoted = (text) => `'${text.replaceAll("'", "''")}'`;
   execFileSync("psql", ["-d", DB, "-qc", `
     insert into game (black, white, size, komi, base_ms, increment_ms, rated, ended, ended_by, winner)
-    select s.id, w.id, 13, 0.04, 600000, 10000, true, now() - make_interval(mins => 60 - n), 'resignation',
+    select s.id, w.id, 12, 0.05, 600000, 10000, true, now() - make_interval(mins => 60 - n), 'resignation',
            case when n % 4 = 0 then 'W' else 'B' end
     from player s, player w, generate_series(1, 30) as n
     where s.name = ${quoted(strong)} and w.name = ${quoted(weak)}`]);
   execFileSync(fileURLToPath(new URL("../../target/debug/vo-server", import.meta.url)), ["rerate"], {
     env: { ...process.env, DATABASE_URL: `postgres://localhost/${DB}`, RUST_LOG: "warn" },
   });
-  // Earlier runs' players are settled at 13 too, more of them every run: the ladder this reads holds
+  // Earlier runs' players are settled at 12 too, more of them every run: the ladder this reads holds
   // only this run's two, however many runs came before.
   execFileSync("psql", ["-d", DB, "-qc", `
-    delete from rating where size = 13
+    delete from rating where size = 12
       and player not in (select id from player where name in (${quoted(strong)}, ${quoted(weak)}))`]);
-  const settled = (await profileOf(page, strong)).ratings.find((r) => r.size === 13).rating;
+  const settled = (await profileOf(page, strong)).ratings.find((r) => r.size === 12).rating;
   check(!settled.provisional, `rerate rates the games, and 30 settle a rating (${Math.round(settled.rating)} ± ${Math.round(settled.deviation)})`);
 
   await page.goto(`${SITE}/ladder`);
-  const thirteen = page.getByRole("region", { name: "Size 13" });
-  const rows = thirteen.getByRole("listitem");
+  const twelve = page.getByRole("region", { name: "Size 12" });
+  check((await page.getByRole("region").count()) === 1, "there's one ladder, at the standard size");
+  const rows = twelve.getByRole("listitem");
   await rows.first().waitFor();
-  const all = thirteen.getByRole("button", { name: /^All \d+$/ });
+  const all = twelve.getByRole("button", { name: /^All \d+$/ });
   if (await all.count()) await all.click();
   const names = await rows.evaluateAll((items) => items.map((item) => item.querySelector("a").innerText.trim()));
   const [strongAt, weakAt] = [names.indexOf(strong), names.indexOf(weak)];
@@ -160,16 +171,8 @@ const said = async (page, selector) => (await page.locator(selector).innerText()
   // Their place on the ladder, on their profile, opens the ladder at that size.
   await page.goto(`${SITE}/player/${encodeURIComponent(strong)}`);
   await page.getByRole("link", { name: "1st on the ladder" }).click();
-  await page.waitForURL(`${SITE}/ladder?size=13`);
+  await page.waitForURL(`${SITE}/ladder?size=12`);
   check(true, "a profile's place on the ladder opens the ladder at its size");
-
-  // Nobody's settled at 19: the ladder says so, and offers a game there.
-  await page.getByRole("button", { name: "Size 19" }).click();
-  await page.waitForURL(/size=19$/);
-  await page.getByRole("region", { name: "Size 19" }).getByRole("link", { name: "Play size 19" }).click();
-  await page.waitForURL(`${SITE}/?size=19`);
-  await page.getByText("Size 19", { exact: true }).waitFor();
-  check((await sizeSlider(page).inputValue()) === "19", "a size nobody's on yet offers a game at it, on Play at that size");
 }
 
 await done();

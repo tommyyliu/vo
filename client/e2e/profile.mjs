@@ -18,7 +18,7 @@ const rows = (page) =>
 /** Text with each run of spaces, of any kind, made one plain space. */
 const plain = (text) => text.replace(/\s+/g, " ").trim();
 /** The line under a profile's name. */
-const line = async (page) => plain(await page.locator("header p").innerText());
+const line = async (page) => plain(await page.locator("main header p").innerText());
 const profileOf = (name) => `${SITE}/player/${encodeURIComponent(name)}`;
 
 const { black, white, game, blackName, whiteName } = await guestGame();

@@ -8,9 +8,9 @@
 	// page opens it, with what's being gone over in a bar above (AnalysisBar), and does what needs the
 	// browser: the address, files, and asking first. Save as review keeps the whole tree as a private
 	// review of the player's own, and goes there, to go on with it, and share it once it's public.
-	import { goto } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import SizeSlider from '#lib/SizeSlider.svelte';
+	import GameSettings from '#lib/GameSettings.svelte';
 	import AnalysisBar from '#lib/analysis/AnalysisBar.svelte';
 	import AnalysisView from '#lib/analysis/AnalysisView.svelte';
 	import { AnalysisBoard } from '#lib/analysis/analysisBoard.svelte.ts';
@@ -18,7 +18,7 @@
 	import { SgfError } from '#lib/analysis/sgf.ts';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
-	import { komiForSize, radiusForSize, sizeAsked } from '#lib/board/sizes.ts';
+	import { komiForSize, radiusForSize, sizeAsked, STANDARD_SIZE } from '#lib/board/sizes.ts';
 	import type { Rules } from '#lib/board/rules.ts';
 	import { call } from '#lib/live/api.ts';
 	import type { GameRecord } from '#lib/live/wire.ts';
@@ -28,8 +28,8 @@
 	/** Made once the rules are loaded. */
 	let aiming = $state.raw<Aiming | null>(null);
 	let board = $state.raw<AnalysisBoard | null>(null);
-	/** The size of an empty board, which can change until a move is played on it. */
-	let size = $state(9);
+	/** The size of an empty board, the standard one unless changed, which it can be until a move is played on it. */
+	let size = $state(STANDARD_SIZE);
 	let failed = $state('');
 	/** What came of opening a file, when it wasn't all opened. */
 	let opening = $state('');
@@ -72,7 +72,8 @@
 		if (comment) resized.comment(comment);
 		board = resized;
 		opening = '';
-		goto(`?size=${size}`, { replace: true, shallow: true });
+		// Only the address changes, not the page, so the size dial stays open as the size is tried.
+		replaceState(`?size=${size}`, {});
 	}
 
 	/** Opens an SGF file in place of the board, after asking, if that would lose moves or comments. */
@@ -159,7 +160,7 @@
 		{#snippet bar()}<AnalysisBar {origin} {size} {files} />{/snippet}
 		{#snippet status()}
 			{#if origin.kind === 'empty' && board?.untouched}
-				<div class="size"><SizeSlider bind:size onchange={resize} /></div>
+				<div class="size"><GameSettings bind:size clock={false} onchange={resize} /><span class="quiet" aria-hidden="true">Board size</span></div>
 			{/if}
 		{/snippet}
 		{#snippet after()}
@@ -174,8 +175,17 @@
 		margin: 0;
 	}
 
+	/* The dial for an empty board's size, and its name. */
 	.size {
-		max-width: var(--text-width);
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+		margin-left: calc(-1 * var(--space-2));
+	}
+
+	.quiet {
+		color: var(--ink-quiet);
+		font-size: 0.875rem;
 	}
 
 	.files {

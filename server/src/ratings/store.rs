@@ -340,13 +340,35 @@ pub fn replay(games: &[Ended]) -> (Vec<(i64, GameRatings)>, HashMap<i64, Belief>
     (ratings, beliefs)
 }
 
-/// Whether anyone's belief is kept in a model other than this one, so every game must be rated
-/// again before a rated game can be made or end.
+/// Whether every game must be rated again before a rated game can be made or end: after a change
+/// to the model, or to LADDER_SIZES.
 pub async fn outdated(db: &PgPool) -> sqlx::Result<bool> {
+    Ok(model_changed(db).await? || ladder_changed(db).await?)
+}
+
+/// Whether anyone's belief is kept in a model other than this one.
+async fn model_changed(db: &PgPool) -> sqlx::Result<bool> {
     sqlx::query_scalar("select exists (select 1 from player where (strength->>'model')::int <> $1)")
         .bind(i64::from(MODEL))
         .fetch_one(db)
         .await
+}
+
+/// Whether the ratings kept aren't the ladder's: some at a size off it, or someone rated who has
+/// none kept at a size on it. Each rated player has one at each of the ladder's sizes (`keep`), so
+/// they're the ladder's exactly when there are that many and every one is at one of its sizes.
+async fn ladder_changed(db: &PgPool) -> sqlx::Result<bool> {
+    let off_ladder: bool =
+        sqlx::query_scalar("select exists (select 1 from rating where size <> all($1))")
+            .bind(&LADDER_SIZES[..])
+            .fetch_one(db)
+            .await?;
+    let (kept, rated): (i64, i64) = sqlx::query_as(
+        "select (select count(*) from rating), (select count(*) from player where strength is not null)",
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(off_ladder || kept != rated * LADDER_SIZES.len() as i64)
 }
 
 /// Rates every rated game again, in the order they ended, from everyone new: after a change to

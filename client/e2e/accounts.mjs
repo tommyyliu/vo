@@ -97,7 +97,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
 {
   const mine = await newPage("play tab");
   await mine.goto(`${SITE}/`);
-  await lookFor(mine, 13);
+  await lookFor(mine, 12);
 
   const name = `acct${Date.now() % 1e6}`;
   const signup = await newPage("sign-up tab", { context: mine.context() });
@@ -119,11 +119,11 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   );
   await mine.getByRole("button", { name: "Play online" }).waitFor();
   const other = await person("someone else");
-  await lookFor(other, 13);
+  await lookFor(other, 12);
   check(await stillLooking(other), "signing up ends the guest's search without starting one for the new account");
   // The other is a guest, whose games are casual: only a casual search meets theirs.
   await mine.getByLabel("Casual", { exact: true }).check();
-  await play(mine, 13);
+  await play(mine, 12);
   await mine.waitForURL(/\/game\/\d+$/);
   await other.waitForURL(mine.url(), { timeout: 5000 });
   check(true, "the new account searches once it presses Play online, and is paired");
@@ -132,7 +132,7 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
 // ---- Signing up comes back to the page it was asked from ----
 {
   const reader = await newPage("ladder reader");
-  await reader.goto(`${SITE}/ladder?size=9`);
+  await reader.goto(`${SITE}/ladder?size=12`);
   await (await yourMenu(reader)).getByRole("link", { name: "Log in" }).click();
   await reader.waitForURL(/\/login\?/);
   // No account yet: on to signing up, from the Log in page.
@@ -142,9 +142,9 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   await reader.getByLabel("Email").fill(`${name}@example.com`);
   await reader.getByLabel("Password").fill("a long password");
   await reader.getByRole("button", { name: "Sign up" }).click();
-  await reader.waitForURL(`${SITE}/ladder?size=9`);
+  await reader.waitForURL(`${SITE}/ladder?size=12`);
   await reader.getByRole("button", { name: `You: ${name}` }).waitFor();
-  check(true, "signing up from the ladder's header, by way of Log in, comes back to the ladder at 9");
+  check(true, "signing up from the ladder's header, by way of Log in, comes back to the ladder at 12");
 }
 
 await done();

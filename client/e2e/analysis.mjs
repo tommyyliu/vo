@@ -5,7 +5,7 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { SITE, api, check, clickBoard, done, guestGame, newPage, refusal, sizeSlider } from "./lib.mjs";
+import { SITE, api, check, clickBoard, done, guestGame, newPage, refusal, settingsDial, sizeOf, chooseSize } from "./lib.mjs";
 
 /**
  * The move a page's analysis board shows, as its heading names it and the words under it say what
@@ -209,17 +209,17 @@ async function download(page) {
   await page.goto(`${SITE}/analysis`);
   await page.getByRole("heading", { name: "The start" }).waitFor();
   await page.locator("textarea").fill("Opening notes.");
-  await sizeSlider(page).fill("19");
+  await chooseSize(page, 19);
   await page.waitForURL(/size=19$/);
   const komi = (await page.locator("main .panel").innerText()).includes("+ 2% komi");
   check(komi, "an empty board can change size, which the address keeps");
   check((await page.locator("textarea").inputValue()) === "Opening notes.", "changing size keeps the opening comment");
   await place(page, 0.5, 0.5);
-  check((await sizeSlider(page).count()) === 0, "and can't once a move is played on it");
+  check((await settingsDial(page).count()) === 0, "and can't once a move is played on it");
 
   await page.goto(`${SITE}/analysis?size=11`);
   await page.getByRole("heading", { name: "The start" }).waitFor();
-  check((await sizeSlider(page).inputValue()) === "11" && (await page.getByText("Size 11").isVisible()), "a link can ask for any size between");
+  check((await sizeOf(page)) === "11" && (await page.getByText("Size 11").first().isVisible()), "a link can ask for any size between");
 }
 
 // ---- A finished game, reviewed ----

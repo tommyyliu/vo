@@ -1,16 +1,13 @@
-// The sizes a board can have, in stones across, and the two settings its size decides. The same as
-// the server's, in server/src/games.rs.
+// The sizes a board can have, in stones across, and the two settings its size decides. The sizes
+// themselves are the server's (server/src/games.rs), written for the client by `cargo test`; the
+// settings follow the same rules as the server's.
 
-/** The smallest board a game can have. Any whole size from it to the largest will do. */
-export const SMALLEST = 9;
-/** The largest board a game can have. */
-export const LARGEST = 19;
+import { LARGEST, SMALLEST, STANDARD_SIZE } from "../live/bindings/sizes";
 
-/** The sizes ratings are kept and ranked at, the server's LADDER_SIZES, marked on a size slider. */
-export const LADDER_SIZES: readonly number[] = [9, 13, 19];
+export { LADDER_SIZES, LARGEST, SMALLEST, STANDARD_SIZE } from "../live/bindings/sizes";
 
 /** The size an address asks for (?size=11) when a board can have it, and `otherwise` when not. */
-export function sizeAsked(address: URLSearchParams, otherwise = 9): number {
+export function sizeAsked(address: URLSearchParams, otherwise = STANDARD_SIZE): number {
   const asked = Number(address.get("size"));
   return Number.isInteger(asked) && asked >= SMALLEST && asked <= LARGEST ? asked : otherwise;
 }

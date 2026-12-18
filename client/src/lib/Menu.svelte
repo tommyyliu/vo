@@ -21,7 +21,9 @@
 		label = 'More',
 		text = '⋯',
 		header,
-		align = 'end'
+		align = 'end',
+		disabled = false,
+		icon
 	}: {
 		items: readonly MenuItem[];
 		/** What the button is called, to a screen reader. */
@@ -32,6 +34,10 @@
 		header?: Snippet;
 		/** Which of its button's edges it lines up with: the right, `end`, or the left, `start`. */
 		align?: 'start' | 'end';
+		/** Whether it can't be opened for now. */
+		disabled?: boolean;
+		/** A drawing the button wears in place of its words, on no fill of its own until it's pointed at. */
+		icon?: Snippet;
 	} = $props();
 
 	const menuId = $props.id();
@@ -46,6 +52,11 @@
 	const GAP = 8;
 
 	afterNavigate(() => (open = false));
+
+	// Made unopenable while open, it closes.
+	$effect(() => {
+		if (disabled) open = false;
+	});
 
 	// Open, it follows its button as the page, or a list, scrolls, and as the window changes size.
 	$effect(() => {
@@ -100,11 +111,14 @@
 	<button
 		bind:this={button}
 		class="opener"
+		class:plain={!!icon}
+		class:icon={!!icon}
 		aria-label={label}
 		aria-haspopup="menu"
 		aria-expanded={open}
 		aria-controls={menuId}
-		onclick={toggle}>{text}</button
+		{disabled}
+		onclick={toggle}>{#if icon}{@render icon()}{:else}{text}{/if}</button
 	>
 	<div bind:this={list} class="items raised" id={menuId} role="menu" hidden={!open} style:top="{place.top}px" style:left="{place.left}px">
 		{#if header}<div class="header" class:alone={items.length === 0}>{@render header()}</div>{/if}
@@ -117,6 +131,19 @@
 <style>
 	.opener {
 		min-width: 2.75rem;
+	}
+
+	/* An icon's button: round, quiet until pointed at or open. */
+	.opener.icon {
+		width: 2.75rem;
+		padding: 0;
+		border-radius: 50%;
+		color: var(--ink-quiet);
+	}
+
+	.opener.icon:hover,
+	.opener.icon[aria-expanded='true'] {
+		color: var(--ink);
 	}
 
 	.items {

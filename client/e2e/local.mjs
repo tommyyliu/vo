@@ -2,7 +2,7 @@
 // Play page, and how fingers, pens and mice aim and play.
 
 import { readFileSync } from "node:fs";
-import { SITE, check, done, newPage, person, sizeSlider, stones } from "./lib.mjs";
+import { SITE, check, chooseSize, done, newPage, person, stones } from "./lib.mjs";
 
 /** How far above a finger a held or sliding touch aims, in pixels. */
 const LIFT = 44;
@@ -66,7 +66,7 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
 // ---- The board size comes from the Play page ----
 {
   const play = await person("player");
-  await sizeSlider(play).fill("13");
+  await chooseSize(play, 13);
   await play.getByRole("link", { name: "Same device" }).click();
   await play.waitForURL("**/play/local?size=13");
   // Black needs half the board, and half the komi more.
@@ -78,7 +78,7 @@ const show = (p) => (p ? `(${p.x.toFixed(3)}, ${p.y.toFixed(3)})` : "none");
   await play.goto(`${SITE}/play/local?size=11`);
   check((await blackNeeds()).includes("needs 53%"), "any size between 9 and 19 will do, with its own komi");
   await play.goto(`${SITE}/play/local?size=7`);
-  check((await blackNeeds()).includes("needs 54.5%"), "a size a board can't have falls back to 9");
+  check((await blackNeeds()).includes("needs 52.5%"), "a size a board can't have falls back to the standard 12, with 5% komi");
 }
 
 /** A local game in a fresh page, with helpers to watch what one gesture does to it. */

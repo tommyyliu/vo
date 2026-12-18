@@ -94,12 +94,15 @@ async fn main() {
     if interrupted > 0 {
         tracing::info!(interrupted, "ended unfinished games as interrupted");
     }
-    // After a change to the rating model, every rated game is rated again before anyone can
+    // After a change to the rating model, or to the ladder's sizes, every rated game is rated again before anyone can
     // play: a rated game can't be made or end while a player's belief is in the old model. Every
     // game has ended by now and none can start, so none ends partway through.
     if ratings::store::outdated(&db).await.unwrap() {
         let rated = ratings::store::rerate(&db).await.unwrap();
-        tracing::info!(rated, "the rating model changed: rated every game again");
+        tracing::info!(
+            rated,
+            "the rating model or the ladder changed: rated every game again"
+        );
     }
     let app = App {
         db,

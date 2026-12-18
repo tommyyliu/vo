@@ -603,6 +603,8 @@ pub enum LobbyRefusal {
     BadSize,
     /// A guest asked for a rated game: only an account may.
     RatedNeedsAccount,
+    /// A rated game was asked for at a size off the ladder: games at a custom size are casual.
+    RatedNeedsLadderSize,
     /// The page had already left the lobby, and whatever it asked went with it.
     Gone,
     /// The search the page asked to take had ended, or someone else had taken it.
