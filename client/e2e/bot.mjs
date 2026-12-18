@@ -1,5 +1,5 @@
 // Games against the bot, with its real files and its real search: started from the Play page at a
-// size, a move each, both taken back together, resigned and started again; the bot
+// size, a move each, both taken back together, resigned, gone over and started again; the bot
 // moving first for a person with White; and the Play page's bot line making way for a search.
 // Easy, the quickest level, searches at most 4 seconds a move, Normal 8; the first move waits on
 // loading the bot's 40 MB too.
@@ -46,10 +46,21 @@ async function answered(page, before) {
   await undo.click();
   check((await stones(play)) === 0 && (await you.count()) === 1 && (await undo.isDisabled()), "Undo takes back the bot's answer and your move with it");
 
+  // A move each again, to go over once it's over.
+  await clickBoard(play, 0.3, 0.6);
+  await answered(play, 1);
+  const atEnd = await stones(play);
   play.on("dialog", (dialog) => dialog.accept());
   await play.getByRole("button", { name: "Resign" }).click();
   const news = await play.locator(".news").innerText();
   check(news.includes("The bot won by resignation."), `resigning ends it: "${news}"`);
+  check(news.includes("Move 2 of 2"), `and the page is its record, at its end: "${news}"`);
+  await play.keyboard.press("ArrowLeft");
+  check((await stones(play)) === 1 && (await play.locator(".news").innerText()).includes("Move 1 of 2"), "the arrow keys step back through it");
+  await play.keyboard.press("Home");
+  check((await stones(play)) === 0 && (await play.locator(".news").innerText()).includes("The start"), "Home goes to the start");
+  await play.keyboard.press("End");
+  check((await stones(play)) === atEnd, "and End back to the end");
   await play.getByRole("button", { name: "New game" }).click();
   check(
     (await stones(play)) === 0 && (await you.getAttribute("aria-label")) === "Black: You" && (await undo.isDisabled()),
@@ -67,10 +78,10 @@ async function answered(page, before) {
   check(await answered(play, 0), "the bot, with Black, makes the first move itself");
   check((await play.locator(".seat.lit").getAttribute("aria-label")) === "White: You", "and then it's yours");
 
-  // Over, it can be kept as a review, its player named in it.
+  // Over, Review keeps it as a review, its player named in it, and goes there.
   play.on("dialog", (dialog) => dialog.accept());
   await play.getByRole("button", { name: "Resign" }).click();
-  await play.getByRole("button", { name: "Save as review" }).click();
+  await play.getByRole("button", { name: "Review", exact: true }).click();
   await play.waitForURL((url) => url.pathname.startsWith("/review/"));
   await play.getByText("Private", { exact: true }).waitFor();
   const bar = (await play.locator(".bar").innerText()).replaceAll("\n", " ");

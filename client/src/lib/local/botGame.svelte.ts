@@ -79,6 +79,11 @@ export class BotGame {
     return this.#game.played.length;
   }
 
+  /** The board after the first `moves` moves: for going over the game once it's over. */
+  boardAfter(moves: number): Board {
+    return this.#game.boardAfter(moves);
+  }
+
   /** The game so far as an SGF record, the players named as `names` has them, with how it ended once it has. */
   sgf(names: { readonly B: string; readonly W: string }): string {
     const result = this.result ? resultForRecord(this.result) : undefined;

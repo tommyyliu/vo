@@ -18,7 +18,7 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import Menu from '#lib/Menu.svelte';
-	import StepButtons from '#lib/analysis/StepButtons.svelte';
+	import GameRecord from '#lib/GameRecord.svelte';
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
@@ -74,11 +74,9 @@
 		// for a rematch or an undo asked for.
 		addEventListener('pointerdown', primeChime);
 		addEventListener('keydown', primeChime);
-		addEventListener('keydown', onkey);
 		return () => {
 			removeEventListener('pointerdown', primeChime);
 			removeEventListener('keydown', primeChime);
-			removeEventListener('keydown', onkey);
 		};
 	});
 
@@ -198,20 +196,6 @@
 		const kept = Math.max(0, Math.min(moves, played));
 		stepped = kept === played ? null : kept;
 	}
-
-	function onkey(event: KeyboardEvent): void {
-		if (!game?.result || event.target instanceof HTMLInputElement) return;
-		const steps: Record<string, () => void> = {
-			ArrowLeft: () => stepTo(showing - 1),
-			ArrowRight: () => stepTo(showing + 1),
-			Home: () => stepTo(0),
-			End: () => stepTo(game?.played ?? 0)
-		};
-		const step = steps[event.key];
-		if (!step) return;
-		event.preventDefault();
-		step();
-	}
 </script>
 
 <svelte:head>
@@ -274,10 +258,7 @@
 		{#snippet far()}{@render seat(farSide)}{/snippet}
 		{#snippet news()}
 			{#if result}
-				<div class="record">
-					<StepButtons onstep={(forward) => stepTo(showing + (forward ? 1 : -1))} onheld={(forward) => stepTo(forward ? live.played : 0)} />
-					<p>{showing === 0 ? 'The start' : `Move ${showing}`} <span class="quiet">of {live.played}</span></p>
-				</div>
+				<GameRecord {showing} played={live.played} onstep={stepTo} />
 			{/if}
 			<GameNews game={live} {now} {passEnds} />
 		{/snippet}
@@ -326,23 +307,5 @@
 	.resign,
 	.more {
 		margin-left: auto;
-	}
-
-	/* Back and forward through a finished game, and the move shown. */
-	.record {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-	}
-
-	.record p {
-		margin: 0;
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.quiet {
-		color: var(--ink-quiet);
-		font-weight: 400;
 	}
 </style>

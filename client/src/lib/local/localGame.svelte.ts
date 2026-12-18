@@ -90,6 +90,14 @@ export class LocalGame<Note = never> {
     return writeGame({ radius, komi, moves }, { ...info, result }, this.#rules.version, dead);
   }
 
+  /** The board after the first `moves` moves, as far as there are: for going over the game once it's over. */
+  boardAfter(moves: number): Board {
+    const kept = Math.max(0, Math.min(moves, this.#played.length));
+    let position = this.position;
+    for (let at = this.#played.length - 1; at >= kept; at--) position = this.#rules.unplay(position, this.#played[at]!.undo);
+    return kept === this.#played.length ? this.board : boardOf(this.#rules, position, this.#played[kept - 1] ?? null);
+  }
+
   /** Whether a move can be taken back: one has been played, and the game goes on. */
   get mayUndo(): boolean {
     return !this.#over && this.#played.length > 0;

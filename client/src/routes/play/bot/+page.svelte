@@ -4,10 +4,13 @@
 	// names none). What the game is is BotGame's (#lib/local/botGame.svelte.ts); this page seats it at the
 	// table (#lib/Table.svelte) as a game online is seated, the person at the bottom, and turns presses
 	// into moves. The bot loads when the page opens and serves every game until the page goes. Once a
-	// game's over, Save as review keeps it as a private review of the player's own, and goes there.
+	// game's over, the page is its record, as a game online's is: its moves can be stepped through, by
+	// back and forward or the arrow keys, and Review keeps it as a private review of the player's own,
+	// and goes there, to go over it further.
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
+	import GameRecord from '#lib/GameRecord.svelte';
 	import Balance from '#lib/board/Balance.svelte';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
@@ -36,6 +39,8 @@
 	let level = $state<Level>('normal');
 	let notice = $state.raw<{ text: string } | null>(null);
 	let failed = $state('');
+	/** How many of a finished game's moves are shown, stepping through it: null for all of them. */
+	let stepped = $state<number | null>(null);
 	const look = siteLook();
 
 	/** The bot as a game asks it: whichever bot the page has now. */
@@ -43,7 +48,11 @@
 		move: (position, budget, signal) => (bot ? bot.move(position, budget, signal) : Promise.reject(new Error('the bot is gone')))
 	};
 
-	const model = $derived(game && boardModel(game.board));
+	/** The board shown: as it stands, or once the game is over, after the moves stepped to. */
+	const shown = $derived(game && (game.result && stepped !== null ? game.boardAfter(stepped) : game.board));
+	/** How many of a finished game's moves are shown. */
+	const showing = $derived(stepped ?? game?.movesPlayed ?? 0);
+	const model = $derived(shown && boardModel(shown));
 	const scene = $derived(model && boardScene(model));
 	/** The move aimed at, as it would leave the board: only on the person's move. */
 	const aimDrawn = $derived(game?.personToMove && model ? aiming?.drawnOn(model) : null);
@@ -91,6 +100,7 @@
 		size = sizeAsked(asked);
 		level = isLevel(askedLevel) ? askedLevel : 'normal';
 		game?.close();
+		stepped = null;
 		const person: Color = askedSide === 'B' || askedSide === 'W' ? askedSide : Math.random() < 0.5 ? 'B' : 'W';
 		game = new BotGame(rules, radiusForSize(size), komiForSize(size), person, opponent, BUDGET[level]);
 	}
@@ -118,6 +128,14 @@
 
 	function resign(): void {
 		if (confirm('Resign this game?')) game?.resign();
+	}
+
+	/** Shows the finished game after `moves` of its moves, as far as there are: all of them at the end. */
+	function stepTo(moves: number): void {
+		if (!game?.result) return;
+		const played = game.movesPlayed;
+		const kept = Math.max(0, Math.min(moves, played));
+		stepped = kept === played ? null : kept;
 	}
 
 	let saving = $state(false);
@@ -157,7 +175,7 @@
 	<p>Loading the rules…</p>
 {:else}
 	{@const { position, analysis } = model}
-	{@const { person, bot: botSide, result, personToMove, passEnds, mayUndo } = game}
+	{@const { person, bot: botSide, result, personToMove, passEnds, mayUndo, movesPlayed } = game}
 	{@const names = person === 'B' ? { B: 'You', W: 'The bot' } : { B: 'The bot', W: 'You' }}
 	{#snippet seat(side: Color)}
 		{@const mine = side === person}
@@ -198,6 +216,7 @@
 		{#snippet far()}{@render seat(botSide)}{/snippet}
 		{#snippet news()}
 			{#if result}
+				<GameRecord {showing} played={movesPlayed} onstep={stepTo} />
 				<p><strong>{ending(result, names)}.</strong></p>
 			{:else if stuck}
 				<Decision>
@@ -211,8 +230,8 @@
 		{#snippet near()}{@render seat(person)}{/snippet}
 		{#snippet moves()}
 			{#if result}
-				<button class="primary" onclick={newGame}>New game</button>
-				<button class="save" disabled={saving} onclick={saveReview}>Save as review</button>
+				<button class="primary" disabled={saving} onclick={saveReview}>Review</button>
+				<button onclick={newGame}>New game</button>
 				{#if saveFailed}<p role="alert" class="failed">{saveFailed}</p>{/if}
 			{:else}
 				<!-- Always all three, so nothing moves as the moves go back and forth. -->
@@ -225,9 +244,8 @@
 {/if}
 
 <style>
-	/* Resigning, and saving, set apart from the moves. */
-	.resign,
-	.save {
+	/* Resigning, set apart from the moves. */
+	.resign {
 		margin-left: auto;
 	}
 

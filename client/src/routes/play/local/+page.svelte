@@ -4,11 +4,13 @@
 	// it at the table (#lib/Table.svelte), as a game online is seated, and turns presses into moves.
 	// Nothing reaches the server, and a refresh starts a new game. Two passes stop play to mark dead
 	// stones: a press marks or unmarks the group under it, and one Accept, for both players at this
-	// screen, ends the game scored without them. Once it's over, Save as review keeps it as a private
-	// review of the player's own, and goes there. Save SGF saves the game so far as a file, to open on
-	// the analysis board or in another program.
+	// screen, ends the game scored without them. Once it's over, the page is its record, as a game
+	// online's is: its moves can be stepped through, by back and forward or the arrow keys, and Review
+	// keeps it as a private review of the player's own, and goes there. Save SGF saves the game so far
+	// as a file, to open on the analysis board or in another program.
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
+	import GameRecord from '#lib/GameRecord.svelte';
 	import { goto } from '$app/navigation';
 	import { saveFile } from '#lib/analysis/download.ts';
 	import { saveAsReview } from '#lib/review/saveAsReview.ts';
@@ -33,12 +35,18 @@
 	let size = $state(9);
 	let notice = $state.raw<{ text: string } | null>(null);
 	let failed = $state('');
+	/** How many of a finished game's moves are shown, stepping through it: null for all of them. */
+	let stepped = $state<number | null>(null);
 	const look = siteLook();
 
-	/** The board without the stones marked dead, while marking or once over with some agreed. */
-	const marked = $derived(game?.marked ?? null);
+	/** The board shown: as it stands, or once the game is over, after the moves stepped to. */
+	const shown = $derived(game && (game.finished && stepped !== null ? game.boardAfter(stepped) : game.board));
+	/** How many of a finished game's moves are shown. */
+	const showing = $derived(stepped ?? game?.played.length ?? 0);
+	/** The board without the stones marked dead, while marking or once over with some agreed: at the end, not stepped back. */
+	const marked = $derived(stepped === null ? (game?.marked ?? null) : null);
 	/** The board the score is read from: without the stones marked dead, when some are. */
-	const model = $derived(game && boardModel(marked?.board ?? game.board));
+	const model = $derived(shown && boardModel(marked?.board ?? shown));
 	const scene = $derived(marked ? marked.scene : model && boardScene(model));
 	const marking = $derived(game?.marking ?? null);
 	/** The move aimed at, as it would leave the board. */
@@ -63,12 +71,21 @@
 	function newGame(): void {
 		// The size the front page chose, from the link: ?size=13.
 		size = sizeAsked(new URLSearchParams(location.search));
+		stepped = null;
 		game = new LocalGame(rules, radiusForSize(size), komiForSize(size), { markDead: true });
 	}
 
 	/** Saves the game so far as an SGF file, named for when, since a game here has no other name. */
 	function saveSgf(): void {
 		if (game) saveFile({ name: `vo-local-${stamp(new Date())}.sgf`, text: game.sgf() });
+	}
+
+	/** Shows the finished game after `moves` of its moves, as far as there are: all of them at the end. */
+	function stepTo(moves: number): void {
+		if (!game?.finished) return;
+		const played = game.played.length;
+		const kept = Math.max(0, Math.min(moves, played));
+		stepped = kept === played ? null : kept;
 	}
 
 	let saving = $state(false);
@@ -124,7 +141,7 @@
 	<p>Loading the rules…</p>
 {:else}
 	{@const { position, analysis } = model}
-	{@const { finished, mayUndo, result } = game}
+	{@const { finished, mayUndo, result, played } = game}
 	{@const toMove = position.toMove}
 	{@const other = toMove === 'B' ? 'W' : 'B'}
 	{#snippet seat(side: Color)}
@@ -162,6 +179,7 @@
 		{#snippet far()}{@render seat('W')}{/snippet}
 		{#snippet news()}
 			{#if result}
+				<GameRecord {showing} played={played.length} onstep={stepTo} />
 				<p><strong>{ending(result, SIDE_NAME)}.</strong></p>
 			{:else if marking}
 				<Decision><p>Both passed.</p></Decision>
@@ -172,9 +190,9 @@
 		{#snippet near()}{@render seat('B')}{/snippet}
 		{#snippet moves()}
 			{#if finished}
-				<button class="primary" onclick={newGame}>New game</button>
-				<button class="save" disabled={saving} onclick={saveReview}>Save as review</button>
-				<button class="plain" onclick={saveSgf}>Save SGF</button>
+				<button class="primary" disabled={saving} onclick={saveReview}>Review</button>
+				<button onclick={newGame}>New game</button>
+				<button class="plain save" onclick={saveSgf}>Save SGF</button>
 				{#if saveFailed}<p role="alert" class="failed">{saveFailed}</p>{/if}
 			{:else if marking}
 				<button class="primary" onclick={() => game?.accept()}>Accept</button>

@@ -20,9 +20,9 @@ async function place(page, x, y) {
   await page.waitForFunction((n) => document.querySelectorAll(".tree .move").length === n, before + 1);
 }
 
-/** Presses Save as review, and waits to be on the review it made. */
-async function saveAsReview(page) {
-  await page.getByRole("button", { name: "Save as review" }).first().click();
+/** Presses Save as review, or Review once a game's over, and waits to be on the review it made. */
+async function saveAsReview(page, button = "Save as review") {
+  await page.getByRole("button", { name: button, exact: true }).first().click();
   await page.waitForURL((url) => url.pathname.startsWith("/review/"));
   return pathOf(page);
 }
@@ -87,7 +87,7 @@ check(!(await row.innerText()).includes("Size"), `and its saver's profile lists 
   await page.getByRole("button", { name: "Pass" }).click();
   await page.getByRole("button", { name: "Pass and mark" }).click();
   await page.getByRole("button", { name: "Accept" }).click();
-  await saveAsReview(page);
+  await saveAsReview(page, "Review");
   await headingSoon(page, "Move 5");
   const bar = (await page.locator(".bar").innerText()).replaceAll("\n", " ");
   check(bar.includes("Game on one device") && /won by|A tie/.test(bar), `a game on one device is saved as a review, at its end: "${bar}"`);

@@ -55,6 +55,27 @@ describe("LocalGame", () => {
     expect(game.mayUndo).toBe(false);
   });
 
+  it("shows the board after any number of its moves, to go over it once it's over", () => {
+    const game = new LocalGame(rules, RADIUS, KOMI);
+    game.place(aimAt(game, { kind: "place", x: 0.5, y: 0.5 }));
+    game.place(aimAt(game, { kind: "place", x: 0.2, y: 0.2 }));
+    game.pass();
+    game.pass();
+    expect(game.finished).toBe(true);
+
+    expect(game.boardAfter(0).position.stones).toEqual([]);
+    expect(game.boardAfter(0).last).toBeNull();
+    const one = game.boardAfter(1);
+    expect(one.position.stones).toHaveLength(1);
+    expect(one.position.toMove).toBe("W");
+    expect(one.last?.move).toEqual({ kind: "place", x: 0.5, y: 0.5, color: "B" });
+    expect(game.boardAfter(3).last?.move).toEqual({ kind: "pass", color: "B" });
+    // All of them, or more, is the board as it stands; and going over it changes nothing.
+    expect(game.boardAfter(4)).toBe(game.board);
+    expect(game.boardAfter(99)).toBe(game.board);
+    expect(game.played).toHaveLength(4);
+  });
+
   it("says when a pass would end the game, and ends it on the second", () => {
     const game = new LocalGame(rules, RADIUS, KOMI);
     game.place(aimAt(game, { kind: "place", x: 0.5, y: 0.5 }));
