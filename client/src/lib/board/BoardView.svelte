@@ -64,8 +64,6 @@
 
 	/** How far in the board zooms. */
 	const MAX_ZOOM = 4;
-	/** How much each press of the buttons zooms. */
-	const ZOOM_STEP = 1.5;
 	const zoomable = $derived(boardSettings.zoomable);
 	/** The part of the board in view: its top left corner, in board units, and how far in it's zoomed. */
 	let shownPart = $state({ scale: 1, x: 0, y: 0 });
@@ -335,22 +333,16 @@
 	<svg viewBox="{shownPart.x} {shownPart.y} {1 / shownPart.scale} {1 / shownPart.scale}" aria-hidden="true"
 		><g bind:this={layer}></g></svg
 	>
-	{#if zoomable}
-		<!-- A press on these is theirs, not a move on the board under them. -->
-		<div
+	{#if zoomable && shownPart.scale > 1}
+		<!-- The wheel and a pinch zoom; this only goes back to the whole board. A press on it is its own,
+		     not a move on the board under it. -->
+		<button
 			class="zoom"
-			role="group"
-			aria-label="Zoom"
 			onpointerdown={(e) => e.stopPropagation()}
 			onpointerup={(e) => e.stopPropagation()}
 			onpointermove={(e) => e.stopPropagation()}
+			onclick={() => showPart(1, 0, 0)}>{shownPart.scale.toFixed(1)}× · Fit</button
 		>
-			<button aria-label="Zoom in" disabled={shownPart.scale >= MAX_ZOOM} onclick={() => zoomAround(shownPart.scale * ZOOM_STEP, 0.5, 0.5)}>+</button>
-			<button aria-label="Zoom out" disabled={shownPart.scale <= 1} onclick={() => zoomAround(shownPart.scale / ZOOM_STEP, 0.5, 0.5)}>−</button>
-			{#if shownPart.scale > 1}
-				<button class="fit" onclick={() => showPart(1, 0, 0)}>{shownPart.scale.toFixed(1)}× · Fit</button>
-			{/if}
-		</div>
 	{/if}
 	{#key showing}
 		{#if showing}
@@ -400,17 +392,11 @@
 		touch-action: none;
 	}
 
-	/* The zoom's buttons, small and quiet in the board's top right corner. */
+	/* Back to the whole board, small and quiet in the board's top right corner while zoomed. */
 	.zoom {
 		position: absolute;
 		top: 8px;
 		right: 8px;
-		display: flex;
-		gap: 4px;
-		cursor: default;
-	}
-
-	.zoom button {
 		min-width: 2rem;
 		min-height: 2rem;
 		padding: 0 0.5rem;
@@ -419,10 +405,6 @@
 		color: #fff;
 		font-size: 0.875rem;
 		line-height: 1;
-	}
-
-	.zoom button:disabled {
-		opacity: 0.4;
 	}
 
 	svg {
