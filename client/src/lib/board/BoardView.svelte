@@ -46,6 +46,9 @@
 
 	let host: HTMLDivElement;
 	let layer: SVGGElement;
+	/** The stones the last move took, over the board, fading out (paint.ts, paintRemoved). */
+	let fadeLayer: SVGGElement;
+	let fading = $state(false);
 	/** The board's width on screen, which line widths are scaled to. */
 	let px = $state(0);
 	/** The scene last drawn. What a move removed fades out once, when its scene first appears. */
@@ -188,15 +191,28 @@
 		const view = { px: px * shownPart.scale, id };
 		if (aim) {
 			layer.innerHTML = paintAim(aim.after, aim.marks, look, view);
+			endFade();
 			return;
 		}
 		const fresh = scene !== shown;
 		shown = scene;
-		layer.innerHTML =
-			paintBoard(scene, look, view) +
-			(fresh ? paintRemoved(scene, look, view) : '') +
-			paintLastMove(scene, look, view);
+		layer.innerHTML = paintBoard(scene, look, view) + paintLastMove(scene, look, view);
+		if (fresh) fade(paintRemoved(scene, look, view));
 	});
+
+	/** Shows the stones a move took over the board and fades them out, starting again if a fade is going on. */
+	function fade(removed: string): void {
+		endFade();
+		if (!removed) return;
+		fadeLayer.innerHTML = removed;
+		// The class comes off and back on in two frames, so the animation starts over.
+		requestAnimationFrame(() => (fading = true));
+	}
+
+	function endFade(): void {
+		fading = false;
+		if (fadeLayer) fadeLayer.innerHTML = '';
+	}
 
 	// ---- The pointer ----
 	//
@@ -333,6 +349,13 @@
 	<svg viewBox="{shownPart.x} {shownPart.y} {1 / shownPart.scale} {1 / shownPart.scale}" aria-hidden="true"
 		><g bind:this={layer}></g></svg
 	>
+	<svg
+		class="removed"
+		class:fading
+		viewBox="{shownPart.x} {shownPart.y} {1 / shownPart.scale} {1 / shownPart.scale}"
+		aria-hidden="true"
+		onanimationend={endFade}><g bind:this={fadeLayer}></g></svg
+	>
 	{#if zoomable && shownPart.scale > 1}
 		<!-- The wheel and a pinch zoom; this only goes back to the whole board. A press on it is its own,
 		     not a move on the board under it. -->
@@ -446,19 +469,25 @@
 		}
 	}
 
-	/* Stones a move took, drawn whole and then faded (paint.ts, paintRemoved). */
-	:global(.vo-fade) {
+	/* Stones a move took, drawn whole over the board and then faded (paint.ts, paintRemoved). */
+	.removed {
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+
+	.removed.fading {
 		animation: vo-fade 450ms ease-in forwards;
 	}
 
-	@keyframes -global-vo-fade {
+	@keyframes vo-fade {
 		to {
 			opacity: 0;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		:global(.vo-fade) {
+		.removed.fading {
 			animation-duration: 1ms;
 		}
 	}

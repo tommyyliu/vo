@@ -146,14 +146,17 @@ export function paintLastMove(scene: BoardScene, look: Look, view: View): string
 }
 
 /**
- * The stones the last move removed, drawn whole over the board after it, in a group with
- * class `vo-fade` for the page to fade out. Chosen over a lingering dashed
- * outline and vanishing at once. Draw it only when arriving by playing or stepping onto
- * the move; a position reached by a jump shows the board as it stands.
+ * The stones the last move removed, drawn whole, for the page to show over the board after it and
+ * fade out. Chosen over a lingering dashed outline and vanishing at once. Draw it only when
+ * arriving by playing or stepping onto the move; a position reached by a jump shows the board as it
+ * stands.
+ *
+ * The page draws these in an SVG of their own laid over the board's, and fades that element. An
+ * animated group inside the board's own SVG left Safari on iOS showing a stale square, the size of a
+ * removed stone, cut into the stones beside it for good.
  */
 export function paintRemoved(scene: BoardScene, look: Look, view: View): string {
-  if (!scene.removed.length) return "";
-  return `<g class="vo-fade">${stones(scene.removed, scene.radius, look, view)}</g>`;
+  return stones(scene.removed, scene.radius, look, view);
 }
 
 // ---- Aiming ----
