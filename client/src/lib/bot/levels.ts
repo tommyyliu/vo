@@ -3,7 +3,7 @@
 // opponent, not an erratic one. A doubling of search is worth about 250 Elo on this engine, and the
 // levels are one or two doublings apart.
 //
-// Hard is the most memory a search should take: about a third of a megabyte a simulation, in the tab.
+// A simulation takes about a third of a megabyte in the tab, so Hard's search stays under 200 MB.
 
 import type { Budget } from "./wire";
 
@@ -14,9 +14,9 @@ export type Level = (typeof LEVELS)[number];
 
 /** What each level may spend on a move. */
 export const BUDGET: Readonly<Record<Level, Budget>> = {
-  easy: { thinkMillis: 4_000, maxSimulations: 200 },
-  normal: { thinkMillis: 8_000, maxSimulations: 800 },
-  hard: { thinkMillis: 15_000, maxSimulations: 2_000 },
+  easy: { thinkMillis: 2_000, maxSimulations: 50 },
+  normal: { thinkMillis: 4_000, maxSimulations: 200 },
+  hard: { thinkMillis: 8_000, maxSimulations: 500 },
 };
 
 /** Each level as a page names it. */
