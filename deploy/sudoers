@@ -1,3 +1,4 @@
-# Lets the vo user restart the server, and look at it, without a password: deploy.sh restarts it
-# on each deploy. Nothing else. Installed as /etc/sudoers.d/vo (see README.md).
-vo ALL=(root) NOPASSWD: /usr/bin/systemctl restart vo, /usr/bin/systemctl status vo, /usr/bin/systemctl start vo-backup
+# Lets the vo user stop and restart the server, look at it and back it up, without a password:
+# deploy.sh restarts it on each deploy, and stops it first to migrate the database. Nothing else.
+# Installed as /etc/sudoers.d/vo (see README.md).
+vo ALL=(root) NOPASSWD: /usr/bin/systemctl restart vo, /usr/bin/systemctl stop vo, /usr/bin/systemctl status vo, /usr/bin/systemctl start vo-backup

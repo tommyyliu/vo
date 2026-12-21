@@ -11,7 +11,7 @@ front of it for HTTPS. Releases are built on the server from this repository.
 | `deploy.sh` | run from `/opt/vo/src` | Builds a commit, waits for games to end, puts it live |
 | `backup.sh` | run from `/opt/vo/src` | Dumps the database; keeps 14 days here and 90 off the machine |
 | `vo-backup.service`, `vo-backup.timer` | `/etc/systemd/system/` | Runs `backup.sh` each night at 04:00 UTC |
-| `sudoers` | `/etc/sudoers.d/vo` | Lets `vo` restart the server, and nothing else |
+| `sudoers` | `/etc/sudoers.d/vo` | Lets `vo` stop, restart and back up the server, and nothing else |
 
 On the server:
 
@@ -21,7 +21,7 @@ On the server:
   releases/<commit>/     vo-server and client/build, the last 5
   current -> releases/<commit>   the live one
 /etc/vo/env              settings, readable by vo
-/var/backups/vo/         nightly dumps
+/var/backups/vo/         nightly dumps, and one from before each deploy that migrates
 ```
 
 The units and the Caddyfile are copied into place, not linked: a deploy can't change how the
@@ -173,8 +173,14 @@ ssh vo@playvo.org /opt/vo/src/deploy/deploy.sh <commit>   # a commit or branch o
 ```
 
 It builds the commit, then waits for the games being played to end (up to 30 minutes), because
-the restart ends them as interrupted; `--now` doesn't wait. The server migrates the database as
-it starts. If it doesn't answer within 30 seconds, the release before goes back live.
+the restart ends them as interrupted; `--now` doesn't wait. If the server doesn't answer within 30
+seconds, the release before goes back live.
+
+The server migrates the database as it starts. When the commit adds a migration, the deploy stops
+the server and dumps the database first, to `/var/backups/vo/vo-before-<commit>.dump`; if it then
+has to go back, it puts the database back from that dump before the release before starts. It can
+only stop the server with `sudoers` as it is here: if the deploy says it couldn't, install that
+again (step 6).
 
 Push first: the server builds what's on GitHub, not what's on your machine. CI checks every push,
 so wait for it to pass.
@@ -186,7 +192,8 @@ ssh vo@playvo.org /opt/vo/src/deploy/deploy.sh --rollback
 ```
 
 The release before goes live again. A server refuses a database that a later release has
-migrated, so going back over a migration doesn't work: fix forward instead.
+migrated, so this refuses to go back over a migration: fix forward instead. The dump from before
+the migration is there if you must, but going back to it loses everything played since.
 
 ## Looking at it
 

@@ -11,6 +11,9 @@
 # played, as interrupted, so it waits until none is (up to 30 minutes) before restarting, unless
 # told --now. If the new server doesn't answer, it goes back to the release before.
 #
+# A server refuses a database that a later release has migrated. So a release with a migration goes
+# live with a dump taken first, and going back to the release before puts the database back too.
+#
 # The work is all in main(), which bash reads whole before running: this file is in the checkout
 # the deploy updates, and may change under it.
 
@@ -19,6 +22,7 @@ set -euo pipefail
 VO=/opt/vo
 SRC=$VO/src
 RELEASES=$VO/releases
+BACKUPS=/var/backups/vo
 KEEP=5
 WAIT_FOR_GAMES=$((30 * 60))
 
@@ -45,6 +49,10 @@ main() {
     local previous
     previous=$(release_before "$(live)")
     [ -n "$previous" ] || { echo "no release before $(live) to go back to" >&2; exit 1; }
+    if migrates "$previous" "$(live)"; then
+      echo "$previous can't run on the database as $(live) migrated it: fix forward instead" >&2
+      exit 1
+    fi
     if ! $now; then wait_for_games; fi
     go_live "$previous"
     healthy || { echo "$previous didn't answer either: see journalctl -u vo" >&2; exit 1; }
@@ -83,12 +91,25 @@ main() {
   fi
   # Before the first release nothing is being played, and there's no game table to ask.
   if ! $now && [ -n "$before" ]; then wait_for_games; fi
+  local dump=
+  if [ -n "$before" ] && migrates "$before" "$commit"; then
+    # Named as backup.sh names its own, which deletes it in its turn.
+    dump=$BACKUPS/vo-before-$commit.dump
+    echo "dumping the database to $dump, as $commit migrates it"
+    stop_and_dump "$dump" || { echo "no dump, no deploy: $before is still live" >&2; exit 1; }
+  fi
   go_live "$commit"
   if ! healthy; then
     echo "$commit didn't answer: see journalctl -u vo" >&2
     if [ -n "$before" ] && [ "$before" != "$commit" ]; then
       echo "going back to $before" >&2
+      if [ -n "$dump" ] && ! restore "$dump"; then
+        echo "couldn't put the database back as $dump has it: the server is left stopped" >&2
+        exit 1
+      fi
       go_live "$before"
+      # One that didn't answer isn't one to roll back to.
+      rm -rf "${RELEASES:?}/$commit"
       healthy || echo "$before didn't answer either" >&2
     fi
     exit 1
@@ -123,6 +144,34 @@ wait_for_games() {
     sleep 15
     waited=$((waited + 15))
   done
+}
+
+# Whether the database's migrations differ between commits `$1` and `$2`: they do, if git can't tell.
+migrates() {
+  ! git -C "$SRC" diff --quiet "$1" "$2" -- server/migrations
+}
+
+# Stops the server, so nothing more is written, and dumps the database to `$1`. The server starts
+# again if it can't.
+stop_and_dump() {
+  sudo systemctl stop vo || return 1
+  # Written aside and moved, as backup.sh does.
+  pg_dump --format=custom --dbname=vo --file="$1.part" && mv "$1.part" "$1" && return
+  sudo systemctl restart vo
+  return 1
+}
+
+# Stops the server and puts the database back as the dump `$1` has it: in one transaction, so if
+# anything fails it's left as it was.
+restore() {
+  local sql=$1.sql restored=false
+  sudo systemctl stop vo || return 1
+  pg_restore --no-owner --file="$sql" "$1" \
+    && psql -d vo --quiet --output=/dev/null --single-transaction --set=ON_ERROR_STOP=1 \
+      --command='drop owned by current_user' --file="$sql" \
+    && restored=true
+  rm -f "$sql"
+  $restored
 }
 
 # Points current at release `$1`, in one step, and restarts the server on it. A restart that fails
