@@ -21,10 +21,10 @@
 //! made, a player left alone for `CLAIM_AFTER` may claim the win, and the room says when they
 //! may: it keeps that time as it keeps the clocks.
 //!
-//! A game ends one of six ways, each saved before anyone hears of it: its last pass is saved
-//! with its result (`play`); a resignation, a game called off, a clock run out and a win claimed
-//! from an absent player are saved by `finish`; and a game interrupted by a restart is ended in
-//! the database before any room opens (`games::interrupt_unfinished`).
+//! A game ends one of six ways, each saved before anyone hears of it: two passes, once the dead
+//! stones are marked (`marking`), a resignation, a game called off, a clock run out and a win
+//! claimed from an absent player are saved by `finish`; and a game interrupted by a restart is
+//! ended in the database before any room opens (`games::interrupt_unfinished`).
 //!
 //! Once it's over, either player may ask for a rematch, and the other may agree: the same board,
 //! colours swapped. The asking lives in the room alone, since it only matters while both are here,
@@ -330,6 +330,9 @@ pub struct Room {
     left: TimeLeft,
     /// The marking of dead stones, while two passes have stopped play for it: see `marking`.
     marking: Option<marking::Marking>,
+    /// After how many moves play last resumed from marking, or None if it never has, or one of
+    /// them has been taken back since.
+    resumed_after: Option<usize>,
     /// Told when a deadline may have changed: a move, a player leaving or coming back, or the
     /// game's end.
     deadline_moved: Arc<Notify>,
@@ -359,6 +362,7 @@ impl Room {
             rematch: None,
             undo_requests: BTreeMap::new(),
             marking: None,
+            resumed_after: None,
             chat,
             turn_started: Instant::now(),
             deadline_moved: Arc::new(Notify::new()),
@@ -460,6 +464,7 @@ impl Room {
             chat: self.chat_seen_by(side),
             reviewing,
             marking: self.marking_shown(now),
+            resumed_after: self.resumed_after,
             dead: self.game.dead.clone(),
         });
         // The others are told; this tab has it in the game it was just sent.
@@ -469,7 +474,8 @@ impl Room {
         }
     }
 
-    /// Plays `player`'s move as move `number`, if it's theirs to play and the rules allow it.
+    /// Plays `player`'s move as move `number`, if it's theirs to play and the rules allow it. Two
+    /// passes in a row stop play: see `marking`.
     async fn play(
         &mut self,
         db: &PgPool,
@@ -488,6 +494,9 @@ impl Room {
             return Err(Refusal::NotSaved);
         }
         self.moved(number, played, saved);
+        if self.position.phase() == Phase::Finished {
+            self.both_passed(db).await;
+        }
         Ok(())
     }
 
@@ -500,13 +509,11 @@ impl Room {
         }
     }
 
-    /// Plays move `number`, saved already as `saved`, and tells every tab. Two passes in a row
-    /// start the marking of dead stones.
+    /// Plays move `number`, saved already as `saved`, and tells every tab.
     fn moved(&mut self, number: usize, played: MoveResult, saved: SavedMove) {
         let mover = self.to_move();
         let chosen = saved.chosen;
         let after = saved.fingerprint.clone();
-        let passed_twice = played.position.phase() == Phase::Finished;
         // While the move before is still the last: playing on declines taking it back.
         self.decline_unanswered_undo();
         self.left.set(mover, saved.left);
@@ -526,10 +533,6 @@ impl Room {
             started: self.game.started,
             clocks: self.clocks(),
         });
-        // Two passes in a row stop play for both players to mark dead stones: see `marking`.
-        if passed_twice {
-            self.start_marking(Instant::now());
-        }
     }
 
     /// Whether `player` may play `chosen` as move `number` now, and what it does if so.

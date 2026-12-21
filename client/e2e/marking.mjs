@@ -1,8 +1,8 @@
 // Marking dead stones, where it takes time or another page: Watch showing the marks, a player who
-// leaves during marking having the win claimed, and marking running out, which resumes play. The
-// rest of marking, its taps, accepts and refusals, is in ./game.mjs. Running out is seen with a
-// server restarted to give marking a few seconds (VO_MARKING_SECONDS, which a debug build reads),
-// then restarted as it was.
+// leaves during marking having the win claimed, a board marked without agreement not being marked
+// again, and marking running out, which resumes play. The rest of marking, its taps, accepts and
+// refusals, is in ./game.mjs. Running out is seen with a server restarted to give marking a few
+// seconds (VO_MARKING_SECONDS, which a debug build reads), then restarted as it was.
 
 import { SITE, check, clickBoard, done, guestGame, newPage, restartServer, stones } from "./lib.mjs";
 
@@ -56,6 +56,23 @@ async function marking() {
   await black.locator(".seat .result").first().waitFor({ timeout: 3000 });
   const results = (await black.locator(".seat .result").allInnerTexts()).sort().join(" | ");
   check(/Won/.test(results), `claiming wins the game: "${results}"`);
+}
+
+// ---- A board is marked once: passing on it again ends the game as it stands ----
+{
+  const { black, white } = await marking();
+  await clickBoard(black, 0.3, 0.3);
+  await white.waitForFunction(() => document.querySelectorAll(".board svg .dead circle").length > 0, null, { timeout: 3000 });
+  await white.getByRole("button", { name: "Resume play" }).click();
+  const warning = "If you both pass again, the game ends with every stone counted as alive.";
+  await black.getByText(warning).waitFor({ timeout: 3000 });
+  await white.getByText(warning).waitFor({ timeout: 3000 });
+  check(true, "once play resumes, both players are told what passing again would do");
+  await black.getByRole("button", { name: "Pass", exact: true }).click();
+  await white.getByRole("button", { name: "Pass and end" }).click();
+  await black.locator(".seat .result").first().waitFor({ timeout: 3000 });
+  check((await black.getByRole("button", { name: "Accept", exact: true }).count()) === 0, "and both passing again ends the game, with no more marking");
+  check((await stones(black)) === 2 && (await deadIn(black, ".board")) === 0, "with every stone alive, the one marked dead included");
 }
 
 // ---- Marking running out resumes play ----

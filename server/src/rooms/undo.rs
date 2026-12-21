@@ -120,6 +120,7 @@ impl Room {
         self.position = rules::unplay(&self.position, &undo);
         self.game.moves.pop();
         self.undo_requests.remove(&number);
+        self.resumed_after = self.resumed_after.filter(|&after| after < number);
         // The mover's clock as their move before this one left it.
         let mut left = time_left(&self.game);
         left.set(answering, answering_left);

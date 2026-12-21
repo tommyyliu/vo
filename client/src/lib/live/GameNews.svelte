@@ -86,6 +86,9 @@
 		{:else if players.you !== toMove}
 			<p class="quiet">Waiting for {who(toMove)}{#if passes > 0}, after you passed{/if}.</p>
 		{/if}
+		{#if game.markedAlready && players.you}
+			<p class="quiet">If you both pass again, the game ends with every stone counted as alive.</p>
+		{/if}
 		<!-- An undo is asked of the side to move, by the side that just moved. -->
 		{#if game.undo === 'asked' && players.you === toMove}
 			<Decision>

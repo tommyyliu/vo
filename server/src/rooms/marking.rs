@@ -3,7 +3,11 @@
 //! accept the same marks, scored without the stones marked (`rules::Analysis::without`), the land
 //! they held going to the stones now nearest, as if captured. A player who disagrees resumes
 //! play, which takes back both passes, so the board settles it; and so does marking running out,
-//! after `MARKING_TIME`, so a player who stalls gains nothing.
+//! after `MARKING_TIME`.
+//!
+//! A board is marked once. If both pass again with nothing played since play resumed, the game
+//! ends, scored as the board stands, every stone on it alive: otherwise a player who's losing could
+//! pass and resume for ever, as it costs no time. It's how the American Go Association has it too.
 //!
 //! A mark names a whole group, and either player may mark any group, their own included. Every
 //! change to the marks gives them a new version and clears both accepts, so nobody can slip a mark
@@ -88,8 +92,24 @@ impl Marking {
 }
 
 impl Room {
-    /// Two passes have stopped play at `now`: marking starts, and every tab is told.
-    pub(super) fn start_marking(&mut self, now: Instant) {
+    /// Two passes have stopped play: marking starts, or the game ends if this board has been marked
+    /// already. If that can't be saved, it's marked again, so the players can still end it.
+    pub(super) async fn both_passed(&mut self, db: &PgPool) {
+        let ended = self.marked_already() && self.end_without(db, &[]).await.is_ok();
+        if !ended {
+            self.start_marking(Instant::now());
+        }
+    }
+
+    /// Whether the board as it stands has been marked without agreement: only passes have been
+    /// made since play resumed.
+    fn marked_already(&self) -> bool {
+        let passes = self.position.consecutive_passes() as usize;
+        self.resumed_after == Some(self.game.moves.len() - passes)
+    }
+
+    /// Starts marking at `now`, and tells every tab.
+    fn start_marking(&mut self, now: Instant) {
         let marking = Marking::new(&self.position, now);
         let shown = marking.shown(now);
         self.marking = Some(marking);
@@ -185,17 +205,22 @@ impl Room {
         Ok(accepted.black && accepted.white)
     }
 
-    /// Ends the game as both players agreed: scored without the stones they marked, saved with
-    /// them, and told.
+    /// Ends the game as both players agreed: without the stones they marked.
     async fn agree(&mut self, db: &PgPool) -> Result<(), Refusal> {
         let dead = self.marking.as_ref().ok_or(Refusal::NotMarking)?.dead();
-        let outcome = Analysis::without(&self.position, &dead).outcome;
+        self.end_without(db, &dead).await
+    }
+
+    /// Ends the game, both players having passed: scored without the stones `dead`, saved with
+    /// them, and told.
+    async fn end_without(&mut self, db: &PgPool, dead: &[usize]) -> Result<(), Refusal> {
+        let outcome = Analysis::without(&self.position, dead).outcome;
         let result = GameResult {
             ended_by: EndedBy::Passes,
             winner: outcome.winner.map(Side::from),
             margin: Some(outcome.margin),
         };
-        self.finish(db, result, Instant::now(), &dead).await
+        self.finish(db, result, Instant::now(), dead).await
     }
 
     /// Leaves marking for `player`, who doesn't agree, and plays on.
@@ -236,6 +261,7 @@ impl Room {
             self.undo_requests.remove(&number);
         }
         self.marking = None;
+        self.resumed_after = Some(self.game.moves.len());
         self.left = time_left(&self.game);
         // The turn starts again as tabs are told, as it does after a move.
         self.turn_started = Instant::now();
@@ -275,7 +301,17 @@ mod tests {
         let played = room.check_move(Some(WHITE), 4, Move::Pass).unwrap();
         let saved = room.saved_move(Move::Pass, &played, Instant::now());
         room.moved(4, played, saved);
+        room.start_marking(Instant::now());
         room
+    }
+
+    /// Plays `chosen` for the side to move, but for saving it.
+    fn play(room: &mut Room, chosen: Move) {
+        let number = room.game.moves.len() + 1;
+        let player = [BLACK, WHITE][(number - 1) % 2];
+        let played = room.check_move(Some(player), number, chosen).unwrap();
+        let saved = room.saved_move(chosen, &played, Instant::now());
+        room.moved(number, played, saved);
     }
 
     #[tokio::test(start_paused = true)]
@@ -383,6 +419,29 @@ mod tests {
             "the passes are taken back with their time, and marking took none"
         );
         assert_eq!(fingerprint(&room.position), room.game.moves[1].fingerprint);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_board_is_marked_once() {
+        let mut room = marking().await;
+        assert!(!room.marked_already(), "the first time both pass on it");
+        room.take_back_passes();
+        assert!(room.marked_already());
+        play(&mut room, Move::Pass);
+        play(&mut room, Move::Pass);
+        assert!(room.marked_already(), "nothing but passes since");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stone_played_since_play_resumed_makes_it_another_board() {
+        const FAR: Move = Move::Place { x: 0.8, y: 0.8 };
+        let mut room = marking().await;
+        room.take_back_passes();
+        play(&mut room, FAR);
+        assert!(!room.marked_already());
+        play(&mut room, Move::Pass);
+        play(&mut room, Move::Pass);
+        assert!(!room.marked_already());
     }
 
     #[tokio::test(start_paused = true)]

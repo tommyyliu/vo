@@ -10,7 +10,8 @@
 // shown, to step through it. Anyone with a name may talk in the game's chat, players and watchers
 // each among themselves until the game is over (see server/src/rooms/chat.rs). Two passes in a row
 // stop play for both players to mark dead stones, and end the game once they accept the same
-// marks; a player who disagrees resumes play (see server/src/rooms/marking.rs).
+// marks; a player who disagrees resumes play, and a board both then pass on again is scored as it
+// stands (see server/src/rooms/marking.rs).
 //
 // Kept apart from the game's page, which only shows it, so it can be tested without a page: the
 // socket, the clock and the rules are passed in, and stood in for in the tests. It keeps the
@@ -137,6 +138,8 @@ export class LiveGame {
 
   /** Every move the server has sent, as played: what a move taken back is taken back with. */
   #played = $state.raw<readonly Played[]>([]);
+  /** After how many moves play last resumed from marking, as the server keeps it. */
+  #resumedAfter = $state<number | null>(null);
 
   readonly #id: number;
   readonly #rules: GameRules;
@@ -191,6 +194,14 @@ export class LiveGame {
   /** Whether passing now would end the game, as the rules say. Only ever on this page's move. */
   get passEnds(): boolean {
     return this.myMove && !!this.position && passWouldEnd(this.#rules, this.position);
+  }
+
+  /**
+   * Whether the board as it stands has been marked without agreement, only passes having been made
+   * since play resumed: both passing on it again ends the game, with every stone alive.
+   */
+  get markedAlready(): boolean {
+    return !!this.position && !this.marking && !this.result && this.#resumedAfter === this.played - this.position.passes;
   }
 
   /**
@@ -426,6 +437,7 @@ export class LiveGame {
     this.chat = game.chat;
     this.reviewing = game.reviewing;
     this.marking = game.marking && this.#told(game.marking);
+    this.#resumedAfter = game.resumedAfter;
     this.dead = game.dead;
     this.#joined = true;
     if (this.#reviewWaiting) {
@@ -474,6 +486,7 @@ export class LiveGame {
     if (!last || number !== this.played) return this.#startOver();
     this.position = this.#rules.unplay(this.position, last.undo);
     this.#played = this.#played.slice(0, -1);
+    if (this.#resumedAfter !== null && this.#resumedAfter > this.played) this.#resumedAfter = null;
     if (this.#rules.fingerprint(this.position) !== fingerprint) return this.#startOver();
     this.#show();
   }
@@ -488,6 +501,7 @@ export class LiveGame {
     if (number !== this.played || this.played < 2) return this.#startOver();
     for (const pass of this.#played.slice(-2).reverse()) this.position = this.#rules.unplay(this.position!, pass.undo);
     this.#played = this.#played.slice(0, -2);
+    this.#resumedAfter = this.played;
     if (this.#rules.fingerprint(this.position!) !== fingerprint) return this.#startOver();
     this.#show();
   }

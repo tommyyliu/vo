@@ -55,6 +55,7 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
     chat: [],
     reviewing: null,
     marking: null,
+    resumedAfter: null,
     dead: [],
     ...more,
   };
@@ -313,6 +314,39 @@ describe("LiveGame", () => {
     expect(t.game.position?.passes).toBe(0);
     expect(t.game.myMove, "the first to pass moves").toBe(true);
     expect(t.sent.filter((message) => message.type === "join")).toHaveLength(1);
+  });
+
+  it("knows a board marked without agreement until a stone is played, or a move before it is taken back", () => {
+    const PASS: Move = { kind: "pass" };
+    const t = gameFor();
+    t.open();
+    const moved = (number: number, moves: Move[]) =>
+      t.hear({ type: "moved", number, move: moves.at(-1)!, fingerprint: rules.fingerprint(after(moves)), started: true, clocks: CLOCKS });
+    const undone = (number: number, moves: Move[]) =>
+      t.hear({ type: "undone", number, fingerprint: rules.fingerprint(after(moves)), clocks: CLOCKS, undo: null });
+    t.hear(gameMessage([CENTRE, CORNER, PASS, PASS], { marking: { dead: [], version: 0, accepted: [], leftMs: 90_000 } }));
+    expect(t.game.markedAlready, "while it's being marked").toBe(false);
+    t.hear({ type: "resumed", number: 4, fingerprint: rules.fingerprint(after([CENTRE, CORNER])), clocks: CLOCKS });
+    expect(t.game.markedAlready).toBe(true);
+    moved(3, [CENTRE, CORNER, PASS]);
+    expect(t.game.markedAlready, "passing leaves the board as it was").toBe(true);
+
+    undone(3, [CENTRE, CORNER]);
+    const elsewhere: Move = { kind: "place", x: 0.8, y: 0.8 };
+    moved(3, [CENTRE, CORNER, elsewhere]);
+    expect(t.game.markedAlready, "a stone makes it another board").toBe(false);
+    undone(3, [CENTRE, CORNER]);
+    expect(t.game.markedAlready, "and taking it back, the same one").toBe(true);
+    undone(2, [CENTRE]);
+    moved(2, [CENTRE, elsewhere]);
+    expect(t.game.markedAlready, "one played instead of a move before").toBe(false);
+  });
+
+  it("joins a game whose board has been marked already", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE, CORNER, { kind: "pass" }], { resumedAfter: 2 }));
+    expect(t.game.markedAlready).toBe(true);
   });
 
   it("joins a game midway through marking, and keeps the agreed dead stones once it ends", () => {

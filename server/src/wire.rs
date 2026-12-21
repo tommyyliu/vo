@@ -153,6 +153,11 @@ pub enum ToBrowser {
         reviewing: Option<Reviewing>,
         /// The marking of dead stones, while two passes have stopped play for it.
         marking: Option<Marking>,
+        /// After how many moves play last resumed from marking, or None if it never has, or one of
+        /// them has been taken back since. Both passing with nothing played after them ends the
+        /// game.
+        #[serde(rename = "resumedAfter")]
+        resumed_after: Option<usize>,
         /// Once it's over, the stones its players agreed were dead: see `GameRecord::dead`.
         dead: Vec<usize>,
     },
@@ -184,7 +189,7 @@ pub enum ToBrowser {
     Marking { marking: Marking },
     /// Marking ended without agreement, by a player or its time running out: both passes,
     /// moves `number` - 1 and `number`, were taken back, and play goes on. `fingerprint` is the
-    /// position before them, now the game's.
+    /// position before them, now the game's. If both pass again at once, the game ends.
     Resumed {
         number: usize,
         fingerprint: String,

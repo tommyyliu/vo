@@ -47,6 +47,12 @@ reviewing: Reviewing | null,
  */
 marking: Marking | null, 
 /**
+ * After how many moves play last resumed from marking, or None if it never has, or one of
+ * them has been taken back since. Both passing with nothing played after them ends the
+ * game.
+ */
+resumedAfter: number | null, 
+/**
  * Once it's over, the stones its players agreed were dead: see `GameRecord::dead`.
  */
 dead: Array<number>, } | { "type": "moved", number: number, move: Move, fingerprint: string, 

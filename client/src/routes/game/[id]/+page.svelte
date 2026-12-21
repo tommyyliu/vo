@@ -62,6 +62,7 @@
 	const myMove = $derived(game?.myMove ?? false);
 	/** Whether passing now would end the game: asked of the rules once, for the several places that say so. */
 	const passEnds = $derived(game?.passEnds ?? false);
+	const passLabel = $derived(!passEnds ? 'Pass' : game?.markedAlready ? 'Pass and end' : 'Pass and mark');
 	/** The move drawn as aimed: the one sent and not yet answered, or else where this player is aiming. */
 	const aimDrawn = $derived.by(() => {
 		if (!model || !aiming) return null;
@@ -294,7 +295,7 @@
 				<button class="plain resign" onclick={resign}>Resign</button>
 			{:else if players.you}
 				<!-- Always all three, so nothing moves as the moves go back and forth. -->
-				<button class:final={passEnds} disabled={!myMove} onclick={() => game?.pass()}>{passEnds ? 'Pass and mark' : 'Pass'}</button>
+				<button class:final={passEnds} disabled={!myMove} onclick={() => game?.pass()}>{passLabel}</button>
 				<button disabled={!live.mayAskUndo} onclick={() => game?.askUndo()}>Undo</button>
 				<button class="plain resign" onclick={resign}>Resign</button>
 			{/if}
