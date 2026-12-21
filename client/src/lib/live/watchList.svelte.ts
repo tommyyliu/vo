@@ -30,11 +30,17 @@ export interface Drawing {
   review?(review: WatchedReview): BoardScene;
 }
 
+/** A board drawn, or none if it couldn't be, and what it was drawn from. */
+interface Drawn {
+  readonly drawnFrom: string;
+  readonly scene: BoardScene | undefined;
+}
+
 export class WatchList {
   watching = $state.raw<Watching | null>(null);
   failed = $state("");
   /** Each game's board and each review's, by "game <id>" or "review <key>", with the data it was drawn from. */
-  #boards = $state.raw(new Map<string, { drawnFrom: string; scene: BoardScene }>());
+  #boards = $state.raw(new Map<string, Drawn>());
 
   readonly #ask: () => Promise<Watching>;
   readonly #inView: () => boolean;
@@ -89,10 +95,10 @@ export class WatchList {
   #drawBoards(): void {
     const draw = this.#draw;
     if (!draw || !this.watching) return;
-    const next = new Map<string, { drawnFrom: string; scene: BoardScene }>();
+    const next = new Map<string, Drawn>();
     const keep = (key: string, drawnFrom: string, drawn: () => BoardScene) => {
       const kept = this.#boards.get(key);
-      next.set(key, kept?.drawnFrom === drawnFrom ? kept : { drawnFrom, scene: drawn() });
+      next.set(key, kept?.drawnFrom === drawnFrom ? kept : { drawnFrom, scene: unlessBroken(key, drawn) });
     };
     for (const game of [...this.watching.live, ...this.watching.finished]) {
       keep(`game ${game.id}`, JSON.stringify([game.position, game.last]), () => draw.game(game));
@@ -102,5 +108,18 @@ export class WatchList {
       keep(`review ${review.review}`, JSON.stringify([review.tree, review.at]), () => drawReview!(review));
     }
     this.#boards = next;
+  }
+}
+
+/**
+ * The board `draw` draws, or none if it can't: a review's tree is whatever its leader's browser sent,
+ * and one that can't be drawn mustn't take the other boards with it.
+ */
+function unlessBroken(key: string, draw: () => BoardScene): BoardScene | undefined {
+  try {
+    return draw();
+  } catch (e) {
+    console.error(`Couldn't draw ${key}:`, e);
+    return undefined;
   }
 }

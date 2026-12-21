@@ -127,6 +127,26 @@ describe("WatchList", () => {
     expect(list.reviewBoard("k1")).toBeDefined();
   });
 
+  it("lists a review whose board can't be drawn without one, and draws the others", async () => {
+    const { list, draw } = listFor([{ live: [game(1, 1)], reviewing: [review("broken", []), review("k1", [])], finished: [] }]);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { review: drawReview } = draw;
+    list.drawWith({
+      ...draw,
+      review: (shown) => {
+        if (shown.review === "broken") throw new RangeError("Maximum call stack size exceeded");
+        return drawReview!(shown);
+      },
+    });
+    await list.refresh();
+    expect(list.reviewBoard("broken")).toBeUndefined();
+    expect(list.reviewBoard("k1")).toBeDefined();
+    expect(list.board(1)).toBeDefined();
+    expect(list.failed).toBe("");
+    expect(said).toHaveBeenCalledOnce();
+    said.mockRestore();
+  });
+
   it("redraws a replacement move even when the move count stays the same", async () => {
     const { list, draw, drawn } = listFor([
       { live: [game(1, 1, 0.25)], reviewing: [], finished: [] },

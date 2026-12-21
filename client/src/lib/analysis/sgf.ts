@@ -27,6 +27,12 @@ import { moveNumber, type MoveTree, type NodeAction, type TreeNode } from "./tre
 /** A file that can't be read as a record, and why. */
 export class SgfError extends Error {}
 
+/**
+ * The smallest stones a record may be played with, a hundred across the board: five times as many as
+ * on the largest a game can have. Drawing a board takes room for every place a stone could go.
+ */
+const SMALLEST_RADIUS = 1 / 200;
+
 // ---- Any SGF ----
 
 export interface SgfNode {
@@ -219,7 +225,7 @@ export function readRecord(text: string): SgfRecord {
   const radiusText = one(props, "RA");
   if (radiusText === undefined) throw new SgfError("It doesn't give the stones' radius, RA[]");
   const radius = number(radiusText, "The radius");
-  if (!(radius > 0 && radius < 0.5)) throw new SgfError(`A radius of ${radius} doesn't fit the board`);
+  if (!(radius >= SMALLEST_RADIUS && radius < 0.5)) throw new SgfError(`A radius of ${radius} doesn't fit the board`);
   if (moveOf(props)) throw new SgfError("Its first node holds a move, where the starting position should be");
 
   // KM is always written; a record from before vgo wrote it was played without komi.

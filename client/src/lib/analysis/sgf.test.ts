@@ -118,6 +118,7 @@ describe("reading", () => {
     expect(() => readRecord("(;GM[1]SZ[19];B[dd])")).toThrow(/isn't a Voronoi Go record/);
     expect(() => readRecord("(;GM[VO]KM[0])")).toThrow(/radius/);
     expect(() => readRecord("(;GM[VO]RA[0.6])")).toThrow(/doesn't fit/);
+    expect(() => readRecord("(;GM[VO]RA[1e-9])"), "stones too small to draw the board for").toThrow(/doesn't fit/);
     expect(() => readRecord("(;GM[VO]RA[0.05]PL[X])")).toThrow(/isn't B or W/);
     expect(() => readRecord("(;GM[VO]RA[0.05];B[]AB[0.5,0.5])")).toThrow(/both a move and a setup/);
     expect(() => readRecord("(;GM[VO]RA[0.05]AB[0.5,0.5]AW[0.5,0.5])")).toThrow(/same point/);

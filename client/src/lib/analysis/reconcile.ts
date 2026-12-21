@@ -17,17 +17,20 @@ import { sameMove, type MoveTree, type NodeAction, type TreeNode } from "./tree.
 export function reconcile(tree: MoveTree, record: SgfRecord): void {
   tree.root.comment = record.comment;
   const follow = (node: TreeNode, wanted: readonly RecordNode[]): void => {
-    const kept: TreeNode[] = [];
+    // The nodes there to match, and those kept, in the record's order.
+    const before = [...node.children];
+    const kept = new Set<TreeNode>();
     for (const { action, comment, children } of wanted) {
       // The same action twice from one node is two nodes, matched in turn.
-      const match = node.children.find((child) => !kept.includes(child) && sameAction(child.action!, action)) ?? tree.append(node, action);
+      const match = before.find((child) => !kept.has(child) && sameAction(child.action!, action)) ?? tree.append(node, action);
       if (!match) continue;
-      kept.push(match);
+      kept.add(match);
       if (match.comment !== comment) match.comment = comment;
       follow(match, children);
     }
-    if (kept.some((child, index) => node.children[index] !== child) || kept.length !== node.children.length) {
-      node.children.splice(0, node.children.length, ...kept);
+    const after = [...kept];
+    if (after.length !== node.children.length || after.some((child, index) => node.children[index] !== child)) {
+      node.children.splice(0, node.children.length, ...after);
     }
   };
   follow(tree.root, record.children);

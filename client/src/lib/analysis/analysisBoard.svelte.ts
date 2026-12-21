@@ -477,9 +477,14 @@ function deadIn(root: TreeNode, dead: NonNullable<SgfRecord["dead"]>): { at: Tre
   let at: TreeNode | undefined = root;
   for (let k = 0; k < dead.along && at; k++) at = at.children[0];
   if (!at) return null;
-  const { stones } = at.state.position;
-  const indices = dead.stones.map(({ x, y }) => stones.findIndex((stone) => stone.x === x && stone.y === y));
-  return indices.every((index) => index >= 0) ? { at, stones: [...new Set(indices)] } : null;
+  const stones = indicesOf(dead.stones, at.state.position);
+  return stones && { at, stones };
+}
+
+/** Which of `position`'s stones are at `points`, by index: null if a point has none. */
+export function indicesOf(points: readonly Point[], position: Position): number[] | null {
+  const indices = points.map(({ x, y }) => position.stones.findIndex((stone) => stone.x === x && stone.y === y));
+  return indices.includes(-1) ? null : [...new Set(indices)];
 }
 
 /**
