@@ -10,6 +10,8 @@
 }
 
 playvo.org {
+	# Says who each request is from in X-Forwarded-For, in place of anything they sent there
+	# themselves: the server limits what one address may ask for by it (server/src/limits.rs).
 	reverse_proxy 127.0.0.1:3000
 
 	# Browsers come back over HTTPS only, for a year, without trying plain HTTP first.

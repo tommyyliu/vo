@@ -2,9 +2,10 @@
 //! when it's opened.
 //!
 //! Signing up sends the first link; an account can ask for another (`POST /api/confirm/again`), a
-//! minute after the last. A link works for two days and once. It opens the site's /confirm page,
-//! which confirms with `POST /api/confirm`, so a mail app that fetches the link to preview it
-//! confirms nothing. Confirming needs no session: the link may be opened in another browser.
+//! minute after the last, up to `PER_DAY` a day. A link works for two days and once. It opens the
+//! site's /confirm page, which confirms with `POST /api/confirm`, so a mail app that fetches the
+//! link to preview it confirms nothing. Confirming needs no session: the link may be opened in
+//! another browser.
 //!
 //! An unconfirmed account plays like any other; only its own profile asks it to confirm.
 
@@ -17,6 +18,7 @@ use sqlx::{PgConnection, PgPool};
 
 use crate::auth::{require_player, token_hash};
 use crate::errors::{ApiError, ApiResult, internal};
+use crate::limits::Address;
 use crate::mail::{Email, Mail, escape, hex, site};
 use crate::wire::PlayerName;
 use crate::{App, random};
@@ -25,6 +27,8 @@ use crate::{App, random};
 const LINK_DAYS: i32 = 2;
 /// How soon after one link another may be sent.
 const AGAIN_AFTER_SECONDS: f64 = 60.0;
+/// The most links sent to one address in a day, signing up's included.
+const PER_DAY: i64 = 5;
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -127,9 +131,13 @@ async fn confirm(
     Ok(Json(PlayerName { name, guest: false }))
 }
 
-/// Sends the signed-in account another link, unless its address is confirmed already or the last
-/// link went less than a minute ago.
-async fn again(State(app): State<App>, headers: HeaderMap) -> ApiResult<StatusCode> {
+/// Sends the signed-in account another link, unless its address is confirmed already, the last
+/// link went less than a minute ago, or it has had its day's links.
+async fn again(
+    State(app): State<App>,
+    address: Address,
+    headers: HeaderMap,
+) -> ApiResult<StatusCode> {
     let player = require_player(&app.db, &headers).await?;
     let mut tx = app.db.begin().await.map_err(internal)?;
     // The address's row stays locked until the link is saved, so two asking at once take turns,
@@ -146,9 +154,10 @@ async fn again(State(app): State<App>, headers: HeaderMap) -> ApiResult<StatusCo
     let Some(email) = email else {
         return Err(ApiError::NothingToConfirm);
     };
-    let recent: bool = sqlx::query_scalar(
-        "select exists (select 1 from confirmation
-                        where subject = $1 and created > now() - make_interval(secs => $2))",
+    let (recent, today): (bool, i64) = sqlx::query_as(
+        "select coalesce(bool_or(created > now() - make_interval(secs => $2)), false), count(*)
+         from confirmation
+         where subject = $1 and created > now() - interval '1 day'",
     )
     .bind(&email)
     .bind(AGAIN_AFTER_SECONDS)
@@ -158,6 +167,10 @@ async fn again(State(app): State<App>, headers: HeaderMap) -> ApiResult<StatusCo
     if recent {
         return Err(ApiError::TooSoon);
     }
+    if today >= PER_DAY {
+        return Err(ApiError::TooOften);
+    }
+    app.limits.emails.take(address)?;
     let token = new_link(&mut tx, &email).await?;
     tx.commit().await.map_err(internal)?;
     send(&app.mail, email, player.name, token);

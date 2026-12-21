@@ -18,11 +18,11 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
 use serde::Deserialize;
-use sqlx::PgPool;
 
 use crate::App;
 use crate::auth::{hash_password, start_session, token_hash, valid_password};
 use crate::errors::{ApiError, ApiResult, internal};
+use crate::limits::Address;
 use crate::mail::{Email, Mail, escape, hex, site};
 use crate::random;
 use crate::wire::PlayerName;
@@ -47,7 +47,12 @@ struct Ask {
 
 /// Sends a link to `email` if it has an account, wasn't sent one a moment ago, and hasn't had its
 /// day's links. Answers the same either way.
-async fn ask(State(app): State<App>, Json(body): Json<Ask>) -> ApiResult<StatusCode> {
+async fn ask(
+    State(app): State<App>,
+    address: Address,
+    Json(body): Json<Ask>,
+) -> ApiResult<StatusCode> {
+    app.limits.emails.take(address)?;
     let email = body.email.trim().to_lowercase();
     let mut tx = app.db.begin().await.map_err(internal)?;
     // Links from over a day ago, anyone's, are cleared out as one is asked for: nothing else would,
@@ -141,14 +146,19 @@ struct Reset {
 
 /// Uses up a link and sets its account's password, logging it out everywhere and in here.
 /// Answers whose account it is.
-async fn reset(State(db): State<PgPool>, Json(body): Json<Reset>) -> ApiResult<impl IntoResponse> {
+async fn reset(
+    State(app): State<App>,
+    address: Address,
+    Json(body): Json<Reset>,
+) -> ApiResult<impl IntoResponse> {
     // Checked before the link is used, so a password that won't do leaves it working.
     if !valid_password(&body.password) {
         return Err(ApiError::BadPassword);
     }
+    app.limits.passwords.take(address)?;
     let hash = hash_password(body.password).await?;
 
-    let mut tx = db.begin().await.map_err(internal)?;
+    let mut tx = app.db.begin().await.map_err(internal)?;
     let used: Option<(String, bool)> = sqlx::query_as(
         "delete from password_reset where token_hash = $1
          returning subject, created > now() - make_interval(mins => $2)",

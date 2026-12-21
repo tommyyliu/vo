@@ -3,7 +3,7 @@
 // and forty guests accepting one link at the same moment, which once stalled the whole server.
 
 import { execFileSync } from "node:child_process";
-import { DB, SITE, api, becomeGuest, check, done, host, person, refusal, sendALink, settingsDial } from "./lib.mjs";
+import { DB, SITE, api, becomeGuest, check, done, fromAnAddress, host, person, refusal, sendALink, settingsDial } from "./lib.mjs";
 
 const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select count(*) from player"]).toString().trim());
 
@@ -113,7 +113,7 @@ const players = () => Number(execFileSync("psql", ["-d", DB, "-tAc", "select cou
 {
   const maker = await person("maker");
   const link = (await sendALink(maker)).split("/c/")[1];
-  const guest = async () => (await fetch(`${SITE}/api/guest`, { method: "POST" })).headers.get("set-cookie").split(";")[0];
+  const guest = async () => (await fetch(`${SITE}/api/guest`, { method: "POST", headers: fromAnAddress() })).headers.get("set-cookie").split(";")[0];
   const takers = await Promise.all(Array.from({ length: 40 }, guest));
   const [{ name, value }] = await maker.context().cookies();
 

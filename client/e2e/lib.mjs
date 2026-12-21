@@ -45,9 +45,18 @@ export async function done() {
   if (process.connected) process.disconnect();
 }
 
+/**
+ * What says a request is from an address of its own, as Caddy tells the server in production: the
+ * server limits what one address may ask for (server/src/limits.rs), and everyone here shares one.
+ */
+export function fromAnAddress() {
+  const part = () => Math.floor(Math.random() * 256);
+  return { "x-forwarded-for": `10.${part()}.${part()}.${part()}` };
+}
+
 /** A new page: in a browser of its own, unless `context` is given. Its uncaught errors fail the file. */
 export async function newPage(name, { options, context } = {}) {
-  context ??= await browser.newContext({ viewport: { width: 800, height: 900 }, ...options });
+  context ??= await browser.newContext({ viewport: { width: 800, height: 900 }, extraHTTPHeaders: fromAnAddress(), ...options });
   const page = await context.newPage();
   page.on("pageerror", (error) => pageErrors.push(`${name}: ${error.message}`));
   return page;

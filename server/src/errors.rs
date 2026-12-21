@@ -49,6 +49,11 @@ pub enum ApiError {
     NothingToConfirm,
     /// Another email was asked for too soon after the last.
     TooSoon,
+    /// Asked for more than one address may have for now (`limits`), or more emails than go to one
+    /// account in a day.
+    TooOften,
+    /// Asked from another site's page: see `origin`.
+    OtherSite,
     /// A review's title isn't 1 to 80 characters.
     BadTitle,
     /// A tree to keep as a review isn't SGF, or is larger than a review may be.
@@ -80,7 +85,8 @@ impl ApiError {
             | ApiError::NotCancellable
             | ApiError::GameNotOver
             | ApiError::NothingToConfirm => StatusCode::CONFLICT,
-            ApiError::TooSoon => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::TooSoon | ApiError::TooOften => StatusCode::TOO_MANY_REQUESTS,
+            ApiError::OtherSite => StatusCode::FORBIDDEN,
             ApiError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

@@ -9,7 +9,8 @@
 //! needs a player, such as making or accepting a challenge. Everything that needs one just
 //! refuses when nobody is signed in (`require_player`).
 //!
-//! A forgotten password is set again by a link sent to the account's address: see `resetting`.
+//! A forgotten password is set again by a link sent to the account's address: see `resetting`. How
+//! often one address may do any of this is in `limits`.
 
 use std::sync::LazyLock;
 
@@ -26,6 +27,7 @@ use sqlx::{PgExecutor, PgPool};
 use tokio::sync::Semaphore;
 
 use crate::errors::{ApiError, ApiResult, internal};
+use crate::limits::Address;
 use crate::wire::{Me, PlayerName};
 use crate::{App, confirming, names, random};
 
@@ -87,7 +89,11 @@ impl Player {
     }
 }
 
-async fn signup(State(app): State<App>, Json(body): Json<SignUp>) -> ApiResult<impl IntoResponse> {
+async fn signup(
+    State(app): State<App>,
+    address: Address,
+    Json(body): Json<SignUp>,
+) -> ApiResult<impl IntoResponse> {
     let name = body.name.trim();
     let email = body.email.trim().to_lowercase();
     if !valid_name(name) {
@@ -100,6 +106,7 @@ async fn signup(State(app): State<App>, Json(body): Json<SignUp>) -> ApiResult<i
         return Err(ApiError::BadPassword);
     }
 
+    app.limits.passwords.take(address)?;
     let hash = hash_password(body.password).await?;
 
     let mut tx = app.db.begin().await.map_err(internal)?;
@@ -118,6 +125,8 @@ async fn signup(State(app): State<App>, Json(body): Json<SignUp>) -> ApiResult<i
     .await
     .map_err(|e| taken(e, ApiError::EmailTaken))?;
     let cookie = start_session(&mut *tx, player).await?;
+    // Refused only now, as only now is there an email to send: nothing's saved if it is.
+    app.limits.emails.take(address)?;
     let link = confirming::new_link(&mut tx, &email).await?;
     tx.commit().await.map_err(internal)?;
     confirming::send(&app.mail, email, name.to_owned(), link);
@@ -133,7 +142,12 @@ async fn signup(State(app): State<App>, Json(body): Json<SignUp>) -> ApiResult<i
     ))
 }
 
-async fn login(State(db): State<PgPool>, Json(body): Json<LogIn>) -> ApiResult<impl IntoResponse> {
+async fn login(
+    State(app): State<App>,
+    address: Address,
+    Json(body): Json<LogIn>,
+) -> ApiResult<impl IntoResponse> {
+    app.limits.passwords.take(address)?;
     let email = body.email.trim().to_lowercase();
     let found: Option<(i64, String, Option<String>)> = sqlx::query_as(
         "select player.id, player.name, identity.password
@@ -141,7 +155,7 @@ async fn login(State(db): State<PgPool>, Json(body): Json<LogIn>) -> ApiResult<i
          where identity.provider = 'email' and identity.subject = $1",
     )
     .bind(&email)
-    .fetch_optional(&db)
+    .fetch_optional(&app.db)
     .await
     .map_err(internal)?;
 
@@ -153,7 +167,7 @@ async fn login(State(db): State<PgPool>, Json(body): Json<LogIn>) -> ApiResult<i
         return Err(ApiError::WrongLogin);
     };
 
-    let cookie = start_session(&db, player).await?;
+    let cookie = start_session(&app.db, player).await?;
     Ok((
         [(header::SET_COOKIE, cookie)],
         Json(PlayerName { name, guest: false }),
@@ -185,11 +199,16 @@ async fn me(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<Json<Me>>
 }
 
 /// Makes this browser a guest, unless it already plays as someone, and answers who it plays as.
-async fn guest(State(db): State<PgPool>, headers: HeaderMap) -> ApiResult<Response> {
-    if let Some(player) = signed_in(&db, &headers).await.map_err(internal)? {
+async fn guest(
+    State(app): State<App>,
+    address: Address,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    if let Some(player) = signed_in(&app.db, &headers).await.map_err(internal)? {
         return Ok(Json(player.shown()).into_response());
     }
-    let (guest, cookie) = new_guest(&db).await?;
+    app.limits.guests.take(address)?;
+    let (guest, cookie) = new_guest(&app.db).await?;
     let made = (
         StatusCode::CREATED,
         [(header::SET_COOKIE, cookie)],

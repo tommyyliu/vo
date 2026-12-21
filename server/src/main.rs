@@ -4,9 +4,11 @@ mod confirming;
 mod errors;
 mod games;
 mod ladder;
+mod limits;
 mod lobby;
 mod mail;
 mod names;
+mod origin;
 mod players;
 mod random;
 mod ratings;
@@ -16,6 +18,8 @@ mod rooms;
 mod sockets;
 mod watch;
 mod wire;
+
+use std::net::SocketAddr;
 
 use axum::Router;
 use axum::extract::{FromRef, Request};
@@ -43,6 +47,7 @@ pub struct App {
     pub finished_boards: watch::FinishedBoards,
     pub lobby: lobby::Lobby,
     pub mail: mail::Mail,
+    pub limits: limits::Limits,
 }
 
 impl FromRef<App> for PgPool {
@@ -111,6 +116,7 @@ async fn main() {
         finished_boards: watch::FinishedBoards::default(),
         lobby: lobby::Lobby::default(),
         mail: mail::Mail::from_env(),
+        limits: limits::Limits::default(),
     };
 
     // The client's build: its pages and their files, and for a path no page was prerendered for,
@@ -147,6 +153,7 @@ async fn main() {
         .route("/ws/game/{id}", get(rooms::socket))
         .route("/ws/review/{key}", get(reviews::room::socket))
         .with_state(app)
+        .layer(from_fn(origin::only_this_site))
         .fallback_service(pages);
 
     // Loopback unless VO_ADDR says otherwise, e.g. VO_ADDR=0.0.0.0:3000 to try it from a phone.
@@ -163,7 +170,9 @@ async fn main() {
             }
         });
     tracing::info!("Vo is on http://{addr}");
-    axum::serve(listener, routes).await.unwrap();
+    // Who connected goes with each request, for `limits`.
+    let service = routes.into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).await.unwrap();
 }
 
 /// The page that boots the client, for a path that has no page of its own to prerender: a

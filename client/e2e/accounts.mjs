@@ -1,9 +1,10 @@
 // Accounts and guests: an account plays as itself, a guest gets an alliterative name and a name tag,
 // and a Play tab's search ends when another tab signs up as a different player. Signing up from a
 // page's header comes back to that page. The sign-up and log-in forms say a broken rule at its
-// field, and a username or email that's taken at its field too.
+// field, and a username or email that's taken at its field too. Another site's page can't sign anyone
+// out or make them someone else, and one address can't make guests or guess at passwords for ever.
 
-import { SITE, api, becomeGuest, check, done, lookFor, newPage, person, play, refusal, stillLooking, yourMenu } from "./lib.mjs";
+import { ELSEWHERE, SITE, api, becomeGuest, check, done, fromAnAddress, lookFor, nameOf, newPage, person, play, refusal, signUp, stillLooking, yourMenu } from "./lib.mjs";
 
 /** A guest's name: two capitalized words that start with the same letter, maybe with a number. */
 const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
@@ -145,6 +146,48 @@ const GUEST_NAME = /^([A-Z])[a-z]+ \1[a-z]+( \d+)?$/;
   await reader.waitForURL(`${SITE}/ladder?size=12`);
   await reader.getByRole("button", { name: `You: ${name}` }).waitFor();
   check(true, "signing up from the ladder's header, by way of Log in, comes back to the ladder at 12");
+}
+
+// ---- A page on another site can't change who a browser plays as ----
+{
+  const player = await person("signed in");
+  const name = await signUp(player);
+  /** Posts a form to the API from a page on another site, as any page can, and answers the status it met. */
+  const postedElsewhere = async (path) => {
+    const other = await newPage("another site", { context: player.context() });
+    await other.goto(`${ELSEWHERE}/lessons`);
+    const [answer] = await Promise.all([
+      other.waitForResponse((response) => response.url() === `${SITE}/api${path}`),
+      other.evaluate((action) => {
+        const form = document.createElement("form");
+        Object.assign(form, { method: "post", action });
+        document.body.append(form);
+        form.submit();
+      }, `${SITE}/api${path}`),
+    ]);
+    await other.close();
+    return answer.status();
+  };
+  const made = await postedElsewhere("/guest"), out = await postedElsewhere("/logout");
+  check(made === 403 && out === 403 && (await nameOf(player)) === name, `a form on another site neither makes a guest of them nor signs them out (${made}, ${out})`);
+}
+
+// ---- One address has only so many guests, and so many tries at a password ----
+{
+  const [here, there] = [fromAnAddress(), fromAnAddress()];
+  const asked = (path, headers, body) =>
+    fetch(`${SITE}/api${path}`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }).then(({ status }) => status);
+  /** What asking `times` times at once is answered, as how many of each status. */
+  const tally = async (times, ask) => {
+    const counts = {};
+    for (const status of await Promise.all(Array.from({ length: times }, ask))) counts[status] = (counts[status] ?? 0) + 1;
+    return counts;
+  };
+  const guests = await tally(60, () => asked("/guest", here));
+  check(guests[201] === 50 && guests[429] === 10, `one address is made 50 guests at once, and no more (${JSON.stringify(guests)})`);
+  check((await asked("/guest", there)) === 201, "while another is made one");
+  const guesses = await tally(40, () => asked("/login", here, { email: "nobody@example.com", password: "a guess" }));
+  check(guesses[401] === 30 && guesses[429] === 10, `and has 30 tries at a password at once (${JSON.stringify(guesses)})`);
 }
 
 await done();
