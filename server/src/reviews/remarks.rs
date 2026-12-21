@@ -80,7 +80,7 @@ pub async fn save(
     review: i64,
     player: i64,
     at: &NodePath,
-    moves: usize,
+    moves: u16,
     what: &Remarked,
 ) -> sqlx::Result<Remark> {
     let (text, opened) = match what {
@@ -99,7 +99,7 @@ pub async fn save(
     .bind(review)
     .bind(player)
     .bind(column(at))
-    .bind(i32::try_from(moves).expect("far fewer moves than i32::MAX"))
+    .bind(i32::from(moves))
     .bind(text)
     .bind(opened)
     .fetch_one(db)

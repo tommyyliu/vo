@@ -7,7 +7,7 @@
 //!
 //! The tree is whoever leads's: their page sends all of it after each change, and where they are in
 //! it after each step, and the room keeps it and passes it on to everyone else, whose pages follow.
-//! The room never reads the tree.
+//! The room never reads the tree, but to see that it isn't too large to keep (`tree`).
 //!
 //! Someone whose last tab leaves while they lead keeps the lead for `GRACE`, so a page reloading,
 //! or a connection dropping for a moment, doesn't hand it around: the room is held that long.
@@ -25,7 +25,8 @@ use sqlx::PgPool;
 use tokio::sync::Mutex;
 
 use super::company::{Company, Person};
-use super::{LARGEST_TREE, NewReview, Review, remarks};
+use super::tree::{self, LARGEST_TREE};
+use super::{NewReview, Review, remarks};
 use crate::App;
 use crate::auth::{self, Player};
 use crate::errors::internal;
@@ -414,7 +415,7 @@ impl Room {
         if !self.company.leads(player) {
             return Err(ReviewRefusal::NotLeading);
         }
-        if tree.len() > LARGEST_TREE {
+        if !tree::fits(&tree) {
             return Err(ReviewRefusal::TooBig);
         }
         super::save_tree(db, self.review.id, &tree, &at)
@@ -450,7 +451,7 @@ impl Room {
         player: Option<i64>,
         text: &str,
         at: NodePath,
-        moves: usize,
+        moves: u16,
     ) -> Done {
         let player = player.ok_or(ReviewRefusal::Nameless)?;
         let text = chat::checked(text).map_err(|refusal| match refusal {
@@ -467,7 +468,7 @@ impl Room {
         db: &PgPool,
         player: i64,
         at: &NodePath,
-        moves: usize,
+        moves: u16,
         what: &Remarked,
     ) -> Done {
         let remark = remarks::save(db, self.review.id, player, at, moves, what)
@@ -567,10 +568,10 @@ impl Room {
         player: Option<i64>,
         tree: String,
         at: NodePath,
-        moves: usize,
+        moves: u16,
     ) -> Done {
         let player = player.ok_or(ReviewRefusal::Nameless)?;
-        if tree.len() > LARGEST_TREE {
+        if !tree::fits(&tree) {
             return Err(ReviewRefusal::TooBig);
         }
         let new = NewReview {

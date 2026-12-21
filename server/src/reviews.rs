@@ -11,13 +11,14 @@
 //!
 //! Everyone with a public review open is in its room (`room`). One of them leads: their moves and
 //! notes are the review's, and everyone else's board follows theirs (`company`). What's said
-//! there carries on from the game's chat (`remarks`).
+//! there carries on from the game's chat (`remarks`). How large a tree may be is in `tree`.
 //!
 //! This file is the reviews as the database keeps them.
 
 mod company;
 pub mod remarks;
 pub mod room;
+pub mod tree;
 
 use std::collections::HashSet;
 
@@ -60,8 +61,8 @@ pub struct SavedReview {
 }
 
 /// Keeps a tree as a review of the player's own, private, so only they can open it until they
-/// make it public, and answers its key. The server doesn't read the tree, as for any review: the
-/// browser that opens it does, with the rules.
+/// make it public, and answers its key. The server doesn't read the tree's moves, as for any review:
+/// the browser that opens it does, with the rules.
 async fn save_as_review(
     State(app): State<App>,
     headers: HeaderMap,
@@ -70,7 +71,7 @@ async fn save_as_review(
     let player = auth::require_player(&app.db, &headers).await?;
     let title = checked_title(&body.title).map_err(|_| ApiError::BadTitle)?;
     let tree = body.tree.trim();
-    if !tree.starts_with('(') || tree.len() > LARGEST_TREE {
+    if !tree.starts_with('(') || !tree::fits(tree) {
         return Err(ApiError::BadTree);
     }
     let new = NewReview {
@@ -85,9 +86,6 @@ async fn save_as_review(
     Ok((StatusCode::CREATED, Json(SavedReview { review })))
 }
 
-/// The most a tree may hold, in bytes: 256 KiB, some 6,000 moves, ten times what even a long game
-/// gone over closely comes to. Whoever leads sends all of it to everyone after each change.
-pub const LARGEST_TREE: usize = 1 << 18;
 /// The longest a title may be, in characters.
 const LONGEST_TITLE: usize = 80;
 
@@ -141,10 +139,7 @@ pub fn checked_title(title: &str) -> Result<&str, ReviewRefusal> {
 
 /// A path as the database keeps it.
 fn column(path: &NodePath) -> Vec<i32> {
-    path.0
-        .iter()
-        .map(|&step| i32::try_from(step).expect("a node has far fewer children than i32::MAX"))
-        .collect()
+    path.0.iter().map(|&step| i32::from(step)).collect()
 }
 
 /// A path from the database.
@@ -152,7 +147,7 @@ fn from_column(steps: Vec<i32>) -> NodePath {
     NodePath(
         steps
             .into_iter()
-            .map(|step| u32::try_from(step).unwrap_or_default())
+            .map(|step| u16::try_from(step).unwrap_or_default())
             .collect(),
     )
 }

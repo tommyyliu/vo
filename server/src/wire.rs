@@ -8,11 +8,13 @@
 //! There are three sockets: a game's (`FromBrowser`, `ToBrowser`), a review's (`FromReview`,
 //! `ToReview`), and the Play page's (`FromPlay`, `ToPlay`).
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use crate::games::{GameRecord, GameResult, Move, Side};
 use crate::ratings::{Estimate, GameRatings};
+use crate::reviews::tree::LONGEST_LINE;
 
 /// A player as others see them: their name, and whether they're a guest, so a page can mark it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -335,10 +337,22 @@ pub enum Refusal {
 }
 
 /// A node in a review's tree, as the child taken at each step from the start: 0 for the line it
-/// goes on with, 1 for the first variation, and so on. The game's move 3 is [0, 0, 0].
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// goes on with, 1 for the first variation, and so on. The game's move 3 is [0, 0, 0]. One from a
+/// tab has no more steps than a line has nodes: a message with a longer one isn't from a page of
+/// ours, and can't be read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
-pub struct NodePath(pub Vec<u32>);
+pub struct NodePath(pub Vec<u16>);
+
+impl<'de> Deserialize<'de> for NodePath {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let steps = Vec::<u16>::deserialize(deserializer)?;
+        if steps.len() > LONGEST_LINE {
+            return Err(D::Error::custom("a path longer than any line"));
+        }
+        Ok(NodePath(steps))
+    }
+}
 
 impl NodePath {
     /// The node `moves` moves along the main line: where the game stood after them.
@@ -363,7 +377,7 @@ pub enum FromReview {
     Say {
         text: String,
         at: NodePath,
-        moves: usize,
+        moves: u16,
     },
     /// Hands the lead to someone here, by name: the host may, or whoever leads.
     HandLead { to: String },
@@ -384,7 +398,7 @@ pub enum FromReview {
     NewReview {
         tree: String,
         at: NodePath,
-        moves: usize,
+        moves: u16,
     },
 }
 
@@ -515,7 +529,7 @@ pub enum ReviewRefusal {
     LongMessage,
     /// A title is 1 to 80 characters.
     BadTitle,
-    /// A tree larger than `reviews::LARGEST_TREE`.
+    /// A tree larger than a review may keep: see `reviews::tree`.
     TooBig,
     /// The server couldn't save it.
     NotSaved,
@@ -622,4 +636,28 @@ pub enum Notice {
         #[ts(type = "number")]
         game: i64,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{FromReview, NodePath};
+    use crate::reviews::tree::LONGEST_LINE;
+
+    #[test]
+    fn a_path_or_a_count_of_moves_no_tree_has_is_not_read() {
+        let say = |at: Vec<u64>, moves: u64| {
+            let message = json!({ "type": "say", "text": "Here", "at": at, "moves": moves });
+            serde_json::from_value::<FromReview>(message)
+        };
+        assert!(matches!(
+            say(vec![0, 2], 2),
+            Ok(FromReview::Say { at: NodePath(steps), moves: 2, .. }) if steps == [0, 2]
+        ));
+        assert!(say(vec![0; LONGEST_LINE], 2).is_ok());
+        assert!(say(vec![0; LONGEST_LINE + 1], 2).is_err(), "too long");
+        assert!(say(vec![3_000_000_000], 2).is_err(), "no node has so many");
+        assert!(say(vec![0, 2], 3_000_000_000).is_err(), "nor any line");
+    }
 }
