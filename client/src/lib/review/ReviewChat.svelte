@@ -2,7 +2,7 @@
 	// A review's chat: its game's chat carried on, then what's said in the review, each line after
 	// the position the review was on, numbered as the analysis page's headings are, where it changes
 	// from the line before; a line tried is numbered in italics. Whoever leads can press that number
-	// to take everyone there; to anyone else it's only a number. A line can also be a link:
+	// to take everyone there. In Explore the same press only moves this page. A line can also be a link:
 	// someone started a review of their own from here. It takes whatever height the room leaves it.
 	import Chat from '../live/Chat.svelte';
 	import Name from '../live/Name.svelte';
@@ -25,7 +25,7 @@
 			{@const at = saidAt(remark.moves, tried)}
 			{#if index > 0 && sameNode(room.chat[index - 1], remark)}
 				<span class="at"></span>
-			{:else if room.leading}
+			{:else if room.leading || room.exploring}
 				<button class="at link" class:tried title="{at.words}: go there" onclick={() => room.goTo(remark)}>{at.mark}</button>
 			{:else}
 				<span class="at" class:tried title={at.words}>{at.mark}</span>

@@ -17,7 +17,7 @@
 		actions: Snippet | null;
 	} = $props();
 
-	const leader = $derived(room.here.leader);
+	const leader = $derived(room.liveLeader);
 </script>
 
 <div class="status" role="status">
@@ -28,9 +28,19 @@
 			{#if room.leading}
 				<p><strong>You lead</strong></p>
 				{@render actions?.()}
-			{:else if leader}
-				<p class="quiet">{leader} leads</p>
-				{#if room.you}
+			{:else}
+				{#if room.exploring}
+					<p><strong>Exploring</strong></p>
+					{#if leader}
+						<button onclick={() => room.followLive()}>Back to live</button>
+					{:else if !room.hostPresent}
+						<p class="quiet">{room.host?.name} has left.</p>
+					{/if}
+				{:else}
+					<p class="quiet">{leader} leads</p>
+					<button onclick={() => room.explore()}>Explore</button>
+				{/if}
+				{#if leader && room.you}
 					{#if room.asked}
 						<span class="quiet">Asked</span>
 					{:else}
@@ -38,8 +48,6 @@
 					{/if}
 				{/if}
 				{#if room.hosting}<button class="plain" onclick={() => room.takeLead()}>Take the lead</button>{/if}
-			{:else}
-				<p class="quiet">{room.host?.name} has left.</p>
 			{/if}
 		</div>
 		{#each room.asking as name (name)}

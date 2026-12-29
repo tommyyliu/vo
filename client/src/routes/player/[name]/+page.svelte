@@ -258,7 +258,7 @@
 					{#each profile.reviews as review (review.review)}
 						<li>
 							<a href="/review/{review.review}">{review.title}</a>
-							{#if !review.public}<span class="tag">Private</span>{/if}
+							{#if !review.public}<span class="tag">{review.unlisted ? 'Unlisted' : 'Private'}</span>{/if}
 							<span class="quiet">{#if review.size}Size {review.size} · {/if}{date(review.changed)}</span>
 						</li>
 					{/each}

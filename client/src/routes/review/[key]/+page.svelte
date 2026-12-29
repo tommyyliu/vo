@@ -35,6 +35,9 @@
 	// A ReviewRoom for each review the address names, closed when it names another or the page goes.
 	$effect(() => {
 		const review = key;
+		const position = page.url.searchParams.get('at');
+		const fingerprint = page.url.searchParams.get('board');
+		const at = position === 'start' ? [] : position && /^\d+(\.\d+)*$/.test(position) ? position.split('.').map(Number) : null;
 		let live: ReviewRoom | null = null;
 		let left = false;
 		loadRules().then(
@@ -42,7 +45,7 @@
 				if (left) return;
 				rules = loaded;
 				aiming ??= new Aiming(loaded);
-				live = new ReviewRoom(review, loaded, { opened: (opened) => goto(`/review/${opened}`) });
+				live = new ReviewRoom(review, loaded, { at, fingerprint, opened: (opened) => goto(`/review/${opened}`) });
 				room = live;
 				live.connect();
 			},
@@ -96,7 +99,7 @@
 		{#snippet bar()}<ReviewBar room={live} record={live.record} info={board.info} {rematch} ondownload={() => download(board)} />{/snippet}
 		{#snippet lead(actions)}<ReviewStatus room={live} {actions} />{/snippet}
 		{#snippet talk()}
-			{#if live.public && !live.deleted}
+			{#if (live.public || live.unlisted) && !live.deleted}
 				<Here room={live} />
 				<ReviewChat room={live} onjoin={joinChat} />
 			{/if}

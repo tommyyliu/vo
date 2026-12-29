@@ -1,14 +1,15 @@
 <script lang="ts">
 	// The bar above a review: the way back to its game, then who played the game, with their stones,
 	// its size and how it ended, under the review's title if it's been renamed; otherwise the players
-	// are its title, as they'd say the same. On its right, a private review says so; the game's two
+	// are its title, as they'd say the same. Share opens the link and visibility controls. The game's two
 	// players have Rematch, so going over the game doesn't cost them one; and the menu has New review
 	// from here for anyone but whoever leads, Download SGF for anyone, and for the host Rename, Make
-	// public while it's private, and Delete.
+	// public while it isn't listed, and Delete.
 	//
 	// A review with no game, of a tree alone such as an SGF file's, has no way back and no rematch:
 	// its title, then who played and how it ended, as far as its tree says.
 	import Menu, { type MenuItem } from '../Menu.svelte';
+	import ShareReview from './ShareReview.svelte';
 	import Stone from '../Stone.svelte';
 	import Name from '../live/Name.svelte';
 	import Rematch from '../live/Rematch.svelte';
@@ -98,8 +99,9 @@
 		{/if}
 	</div>
 	<div class="ways">
-		{#if !room.public}<span class="tag">Private</span>{/if}
+		{#if !room.public}<span class="tag">{room.unlisted ? 'Unlisted' : 'Private'}</span>{/if}
 		{#if rematch}<Rematch game={rematch} />{/if}
+		{#if !room.deleted}<ShareReview {room} />{/if}
 		<Menu label="Review" {items} />
 	</div>
 </div>
@@ -119,7 +121,7 @@
 
 	@media (width < 50rem) {
 		.bar {
-			grid-template-columns: auto auto;
+			grid-template-columns: auto minmax(0, 1fr);
 			grid-template-areas: 'back ways' 'what what';
 			justify-content: space-between;
 		}
@@ -139,7 +141,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
-		gap: var(--space-3);
+		gap: var(--space-2);
 	}
 
 	.what {

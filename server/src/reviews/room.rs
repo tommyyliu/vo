@@ -6,7 +6,7 @@
 //! holds nothing the database doesn't, but who's here and who leads.
 //!
 //! The tree is whoever leads's: their page sends all of it after each change, and where they are in
-//! it after each step, and the room keeps it and passes it on to everyone else, whose pages follow.
+//! it after each step, and the room keeps it and passes it on. Viewers can follow or explore.
 //! The room never reads the tree.
 //!
 //! Someone whose last tab leaves while they lead keeps the lead for `GRACE`, so a page reloading,
@@ -203,7 +203,7 @@ impl ReviewRooms {
     }
 }
 
-/// Opens a review's socket, for anyone with its link: anyone may follow a public review, and only
+/// Opens a review's socket, for anyone with its link: anyone may open a public or unlisted review, and only
 /// its host may open a private one.
 pub async fn socket(
     ws: WebSocketUpgrade,
@@ -312,7 +312,8 @@ impl Room {
             FromReview::TakeLead => self.company.take(id).map(|()| self.tell_here()),
             FromReview::Remove { name } => self.remove(db, id, &name).await,
             FromReview::Rename { title } => self.rename(db, id, &title).await,
-            FromReview::MakePublic => self.make_public(db, id).await,
+            FromReview::MakePublic => self.share(db, id, true).await,
+            FromReview::MakeUnlisted => self.share(db, id, false).await,
             FromReview::Delete => self.delete(db, id).await,
             FromReview::AskToShow => self.ask_to_show(me, player),
             FromReview::NewReview { tree, at, moves } => {
@@ -338,7 +339,8 @@ impl Room {
             me.send(&ToReview::Reload);
             return;
         }
-        if self.deleted || (!self.review.public && !self.company.hosts(id)) {
+        if self.deleted || (!self.review.public && !self.review.unlisted && !self.company.hosts(id))
+        {
             me.send(&ToReview::Missing);
             return;
         }
@@ -355,6 +357,7 @@ impl Room {
             title: self.review.title.clone(),
             host: self.review.host.shown(),
             public: self.review.public,
+            unlisted: self.review.unlisted,
             game: self.review.game,
             record: self.record.clone(),
             tree: self.review.tree.clone(),
@@ -514,19 +517,24 @@ impl Room {
         Ok(())
     }
 
-    async fn make_public(&mut self, db: &PgPool, by: Option<i64>) -> Done {
+    async fn share(&mut self, db: &PgPool, by: Option<i64>, listed: bool) -> Done {
         if !self.company.hosts(by) {
             return Err(ReviewRefusal::NotHost);
         }
-        if self.review.public {
+        if self.review.public && listed || self.review.unlisted && !listed {
             return Ok(());
         }
-        super::make_public(db, self.review.id)
+        super::share(db, self.review.id, listed)
             .await
-            .map_err(|error| not_saved(&self.review, "making it public", &error))?;
-        self.review.public = true;
-        self.company
-            .send(&sockets::to_json(&ToReview::MadePublic), None);
+            .map_err(|error| not_saved(&self.review, "sharing it", &error))?;
+        self.review.public = listed;
+        self.review.unlisted = !listed;
+        let change = if listed {
+            ToReview::MadePublic
+        } else {
+            ToReview::MadeUnlisted
+        };
+        self.company.send(&sockets::to_json(&change), None);
         Ok(())
     }
 
@@ -559,7 +567,7 @@ impl Room {
     }
 
     /// Starts a review of `player`'s own from this one as it stands, at `at`, `moves` moves in, and
-    /// links to it here, there. Their tab is sent it, to go to.
+    /// links to it in the chat for public reviews only. Their tab goes to the new review.
     async fn new_review(
         &mut self,
         db: &PgPool,
@@ -577,7 +585,8 @@ impl Room {
             game: self.review.game,
             host: player,
             title: &self.review.title,
-            public: true,
+            public: self.review.public,
+            unlisted: self.review.unlisted,
             tree: Some(&tree),
             at: &at,
         };
@@ -587,6 +596,10 @@ impl Room {
         me.send(&ToReview::Opened {
             review: review.clone(),
         });
+        // The original chat could later be made public by a different host.
+        if !self.review.public {
+            return Ok(());
+        }
         self.remark(db, player, &at, moves, &Remarked::Opened { review })
             .await
     }

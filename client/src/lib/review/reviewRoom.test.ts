@@ -30,11 +30,13 @@ const RECORD: GameRecord = {
 const here = (leader: string | null): Here => ({ people: [MAPLE, COMBOS], leader });
 
 /** A page in the review, as `you`, whose socket is a stand-in: what it sent, and a way to be the server to it. */
-function pageOf(you: typeof MAPLE) {
+function pageOf(you: typeof MAPLE | null, presence = here("maple"), position?: number[], fingerprint?: string) {
   const sent: FromReview[] = [];
   let handlers: LiveHandlers<ToReview> | null = null;
   const opened: string[] = [];
   const room = new ReviewRoom("k3f9", rules, {
+    at: position,
+    fingerprint,
     opened: (review) => opened.push(review),
     openSocket: <In, Out>(_path: string, h: LiveHandlers<In>): LiveSocket<Out> => {
       handlers = h as unknown as LiveHandlers<ToReview>;
@@ -46,7 +48,7 @@ function pageOf(you: typeof MAPLE) {
   /** The socket opening, and the server sending the review as it has it. */
   const join = (tree: string | null = null, at = [0, 0, 0, 0]) => {
     handlers!.onopen?.();
-    hear({ type: "review", title: "maple vs Combos", host: MAPLE, public: true, game: 7, record: RECORD, tree, at, here: here("maple"), you, chat: [] });
+    hear({ type: "review", title: "maple vs Combos", host: MAPLE, public: true, unlisted: false, game: 7, record: RECORD, tree, at, here: presence, you, chat: [] });
   };
   join();
   /** What the page last sent of a kind. */
@@ -101,6 +103,85 @@ describe("ReviewRoom", () => {
     expect(combos.board.current.comment).toBe("");
     expect(combos.board.canDelete).toBe(false);
     expect(combos.sent.some((message) => message.type === "change" || message.type === "show")).toBe(false);
+  });
+
+  it("lets an anonymous viewer explore while the host is away, including during the grace period", () => {
+    const away = { people: [], leader: "maple" };
+    const { room, board, sent, hear } = pageOf(null, away);
+    expect(room.exploring).toBe(true);
+    expect(room.liveLeader).toBeNull();
+    board.back();
+    expect(moveNumber(board.current)).toBe(3);
+    expect(board.play(at(0.7))).toBe(false);
+    board.comment("Mine");
+    expect(board.current.comment).toBe("");
+    expect(board.setupPress("B", { x: 0.5, y: 0.5 })).toBeNull();
+    expect(board.canDelete).toBe(false);
+    hear({ type: "here", here: here("maple") });
+    hear({ type: "shown", at: [0] });
+    expect(moveNumber(board.current)).toBe(3);
+    room.followLive();
+    expect(moveNumber(board.current)).toBe(1);
+    expect(board.following).toBe(true);
+    expect(sent.map((m) => m.type)).toEqual(["join"]);
+  });
+
+  it("defaults to Explore on host departure even with a delegate, and allows following the delegate", () => {
+    const { room, board, hear } = pageOf(null);
+    hear({ type: "here", here: here("Combos") });
+    expect(board.following).toBe(true);
+    hear({ type: "here", here: { people: [COMBOS], leader: "Combos" } });
+    expect(room.exploring).toBe(true);
+    hear({ type: "shown", at: [] });
+    expect(moveNumber(board.current)).toBe(4);
+    room.followLive();
+    expect(board.current).toBe(board.tree.root);
+    hear({ type: "here", here: { people: [], leader: null } });
+    expect(room.exploring).toBe(true);
+    hear({ type: "here", here: here("maple") });
+    expect(board.following).toBe(true);
+  });
+
+  it("keeps a viewer's place through edits and reconnects, then catches up when handed the lead", () => {
+    const { maple, combos, passOn } = twoPages();
+    combos.room.explore();
+    combos.board.back();
+    maple.board.play(at(0.8));
+    passOn();
+    expect(moveNumber(combos.board.current)).toBe(3);
+    expect(combos.board.mainLineMoves).toBe(5);
+    combos.join(maple.board.reviewRecord(), [0, 0, 0, 0, 0]);
+    expect(moveNumber(combos.board.current)).toBe(3);
+    combos.hear({ type: "here", here: here("Combos") });
+    expect(combos.room.exploring).toBe(false);
+    expect(moveNumber(combos.board.current)).toBe(5);
+    expect(combos.last("show")).toBeUndefined();
+  });
+
+  it("opens a linked position in Explore without moving a leader and falls back for a missing path", () => {
+    const viewer = pageOf(null, here("maple"), []);
+    expect(viewer.board.current).toBe(viewer.board.tree.root);
+    expect(viewer.room.exploring).toBe(true);
+    viewer.room.goTo({ by: MAPLE, at: [0], moves: 1, what: { kind: "said", text: "Here" } });
+    expect(moveNumber(viewer.board.current)).toBe(1);
+    expect(viewer.last("show")).toBeUndefined();
+    expect(moveNumber(pageOf(MAPLE, here("maple"), []).board.current)).toBe(4);
+    const missing = pageOf(null, here("maple"), [1]);
+    expect(missing.board.following).toBe(true);
+    expect(missing.room.notice?.text).toContain("no longer");
+  });
+
+  it("rejects a stale link when another move now occupies the same path", () => {
+    const { room, board } = pageOf(MAPLE);
+    board.toStart();
+    board.play(at(0.85));
+    const query = new URLSearchParams(room.positionQuery());
+    const fingerprint = query.get("board")!;
+    expect(query.get("at")).toBe("1");
+    const viewer = pageOf(null, here("maple"), [0], fingerprint);
+    expect(viewer.room.notice?.text).toContain("no longer");
+    expect(viewer.board.following).toBe(true);
+    expect(moveNumber(viewer.board.current)).toBe(4);
   });
 
   it("asks to show something, and is heard by whoever leads, who hands the lead on", () => {

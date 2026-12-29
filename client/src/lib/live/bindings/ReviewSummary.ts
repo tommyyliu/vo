@@ -11,4 +11,4 @@ game: number | null, size: number | null, public: boolean,
 /**
  * When it last changed: milliseconds since 1970.
  */
-changed: number, };
+changed: number, unlisted: boolean, };

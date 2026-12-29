@@ -708,6 +708,7 @@ impl Room {
             host: player,
             title: &reviews::first_title(&self.game),
             public,
+            unlisted: false,
             tree: None,
             at: &NodePath::along_main_line(self.game.moves.len()),
         };

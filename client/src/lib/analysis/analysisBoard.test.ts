@@ -292,7 +292,7 @@ describe("AnalysisBoard", () => {
 
     it("does nothing on a board that follows someone else's", () => {
       const board = AnalysisBoard.ofReview(rules, "k", 1, record([at(0.1)]), null);
-      board.share({ leading: false, moved() {}, edited() {} });
+      board.share({ leading: false, exploring: false, moved() {}, edited() {} });
       expect(board.setupPress("B", { x: 0.3, y: 0.5 })).toBeNull();
       board.setTurn("B");
       expect(board.current.children).toHaveLength(0);

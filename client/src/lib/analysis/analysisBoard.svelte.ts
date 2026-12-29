@@ -5,9 +5,8 @@
 // out as SGF. Each node keeps its position, and a position is analysed only when it's shown.
 //
 // A review's board is shared with everyone in its room (../review/reviewRoom.svelte.ts), which
-// hears of every step and change through `Sharing`. While someone else leads, this board follows
-// them: it goes where they go (`follow`), takes in their tree (`takeShared`), and does nothing at
-// a press of its own.
+// shares the leader’s steps and changes. Viewers take in the tree (`takeShared`) and can
+// follow live or explore it locally. Only the leader can edit.
 //
 // Kept apart from the analysis page, which shows it and does what needs a browser (fetching,
 // files, asking, keys), so it can be tested without a page: the rules are passed in, and stood in
@@ -57,7 +56,8 @@ export type SetupPress =
 export interface Sharing {
   /** Whether this board leads, so what's done on it is the review's. */
   readonly leading: boolean;
-  /** This board, which leads, showed another node: a move played that was there already, or a step. */
+  readonly exploring: boolean;
+  /** This board showed another node: a move played that was there already, or a step. */
   moved(): void;
   /** The review's tree changed on this board, which leads: `note` when only what's said of a node did. */
   edited(note: boolean): void;
@@ -74,7 +74,7 @@ export class AnalysisBoard {
   readonly #played: ReadonlySet<TreeNode>;
   readonly #rules: AnalysisRules;
   /** The review this board is shared in, if it is. */
-  #sharing: Sharing | null = null;
+  #sharing = $state.raw<Sharing | null>(null);
   /**
    * The stones the game's players agreed were dead, by index on the board of `at`: its last move,
    * or for a file, the node that notes them. Null if none were.
@@ -195,14 +195,17 @@ export class AnalysisBoard {
     return dead.length > 0 ? marked(this.#rules, this.boardAt(node), dead) : null;
   }
 
-  /** Whether this board follows someone else's, in a review: it shows only what they do, and a press does nothing. */
-  get following(): boolean {
+  get readOnly(): boolean {
     return !!this.#sharing && !this.#sharing.leading;
   }
 
-  /** Whether the move shown can be deleted: it isn't the start, or one of the game's own moves, and this board isn't following. */
+  get following(): boolean {
+    return this.readOnly && !this.#sharing?.exploring;
+  }
+
+  /** Whether the move shown can be deleted: it isn't the start, or one of the game's own moves, and this board can edit. */
   get canDelete(): boolean {
-    return !this.following && !this.#played.has(this.current);
+    return !this.readOnly && !this.#played.has(this.current);
   }
 
   /** How many positions come after the one shown, in every line from it: what deleting it takes too. */
@@ -255,7 +258,7 @@ export class AnalysisBoard {
    * the rules have played it already. False if it can't be played.
    */
   play(move: Move, made?: Step): boolean {
-    if (this.over || this.following) return false;
+    if (this.over || this.readOnly) return false;
     const tried = this.current.children.length;
     const next = this.tree.play(this.current, move, made && spotAfter(made));
     if (!next) return false;
@@ -302,7 +305,7 @@ export class AnalysisBoard {
    * goes on the point nearest that it fits. Null when it would do nothing: erasing where there's no stone.
    */
   setupPress(tool: SetupTool, at: Point): SetupPress | null {
-    if (this.following) return null;
+    if (this.readOnly) return null;
     const now = this.current.state.position;
     const edit = this.#setupBase();
     const from = this.#setupFrom();
@@ -336,7 +339,7 @@ export class AnalysisBoard {
    * or as a new node after it. False if the rules don't allow it.
    */
   setUp(edit: SetupEdit): boolean {
-    if (this.following) return false;
+    if (this.readOnly) return false;
     // Whether it leaves the board as it was.
     const same = edit.add.length === 0 && edit.remove.length === 0 && (edit.toMove ?? this.#setupFrom().toMove) === this.#setupFrom().toMove;
     let node: TreeNode | null;
@@ -368,7 +371,7 @@ export class AnalysisBoard {
 
   /** Says `text` of the position shown. */
   comment(text: string): void {
-    if (this.following) return;
+    if (this.readOnly) return;
     this.current.comment = text;
     this.changed = true;
     this.#sharing?.edited(true);

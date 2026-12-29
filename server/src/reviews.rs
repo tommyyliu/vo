@@ -7,10 +7,10 @@
 //! goes to the review of the game going on, if there is one, or else to the player's own, taking
 //! everyone at the game along (`rooms`). A review can also be started from another one's board
 //! (`room`), and a private one from a game's page: only its host can open it, and it can be made
-//! public, but a public one never goes private.
+//! public or unlisted. Both open by link, and neither goes private.
 //!
-//! Everyone with a public review open is in its room (`room`). One of them leads: their moves and
-//! notes are the review's, and everyone else's board follows theirs (`company`). What's said
+//! Everyone with a shared review open is in its room (`room`). One of them leads: their moves and
+//! notes are the review's, and viewers can follow or explore (`company`). What's said
 //! there carries on from the game's chat (`remarks`).
 //!
 //! This file is the reviews as the database keeps them.
@@ -60,7 +60,7 @@ pub struct SavedReview {
 }
 
 /// Keeps a tree as a review of the player's own, private, so only they can open it until they
-/// make it public, and answers its key. The server doesn't read the tree, as for any review: the
+/// share it, and answers its key. The server doesn't read the tree, as for any review: the
 /// browser that opens it does, with the rules.
 async fn save_as_review(
     State(app): State<App>,
@@ -78,6 +78,7 @@ async fn save_as_review(
         host: player.id,
         title,
         public: false,
+        unlisted: false,
         tree: Some(tree),
         at: &body.at,
     };
@@ -102,6 +103,7 @@ pub struct Review {
     pub host: Player,
     pub title: String,
     pub public: bool,
+    pub unlisted: bool,
     /// The tree as SGF, or None while it's the game's own moves as played.
     pub tree: Option<String>,
     /// Where its leader last was.
@@ -122,6 +124,7 @@ pub struct ReviewSummary {
     /// When it last changed: milliseconds since 1970.
     #[ts(type = "number")]
     pub changed: i64,
+    pub unlisted: bool,
 }
 
 /// A review's first title: who played its game.
@@ -167,6 +170,7 @@ struct Row {
     host_guest: bool,
     title: String,
     public: bool,
+    unlisted: bool,
     tree: Option<String>,
     at: Vec<i32>,
 }
@@ -184,6 +188,7 @@ impl From<Row> for Review {
             },
             title: row.title,
             public: row.public,
+            unlisted: row.unlisted,
             tree: row.tree,
             at: from_column(row.at),
         }
@@ -194,7 +199,7 @@ impl From<Row> for Review {
 pub async fn load(db: &PgPool, key: &str) -> sqlx::Result<Option<Review>> {
     let row: Option<Row> = sqlx::query_as(
         "select review.id, review.key, review.game, host.id as host_id, host.name as host_name,
-                host.guest as host_guest, review.title, review.public, review.tree, review.at
+                host.guest as host_guest, review.title, review.public, review.unlisted, review.tree, review.at
          from review join player_shown host on host.id = review.host
          where review.key = $1",
     )
@@ -204,7 +209,7 @@ pub async fn load(db: &PgPool, key: &str) -> sqlx::Result<Option<Review>> {
     Ok(row.map(Review::from))
 }
 
-/// The key of `host`'s latest changed review of `game` that's `public`, or not, if they have one.
+/// The key of `host`'s latest changed review of `game` that's public or private (never unlisted), if they have one.
 pub async fn latest_of(
     db: &PgPool,
     game: i64,
@@ -212,7 +217,7 @@ pub async fn latest_of(
     public: bool,
 ) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar(
-        "select key from review where game = $1 and host = $2 and public = $3
+        "select key from review where game = $1 and host = $2 and public = $3 and not unlisted
          order by changed desc limit 1",
     )
     .bind(game)
@@ -229,6 +234,7 @@ pub struct NewReview<'a> {
     pub host: i64,
     pub title: &'a str,
     pub public: bool,
+    pub unlisted: bool,
     /// None for the game's own moves.
     pub tree: Option<&'a str>,
     pub at: &'a NodePath,
@@ -239,11 +245,11 @@ pub type NotMade = Box<dyn std::error::Error + Send + Sync>;
 
 /// Makes a new review, and answers its key.
 pub async fn create(db: &PgPool, new: NewReview<'_>) -> Result<String, NotMade> {
-    // 48 random bits: nobody finds a private review they weren't meant to.
-    let key = random::hex(6)?;
+    // An unlisted review can be opened by anyone who knows the key.
+    let key = random::hex(16)?;
     sqlx::query(
-        "insert into review (key, game, host, title, public, tree, at)
-         values ($1, $2, $3, $4, $5, $6, $7)",
+        "insert into review (key, game, host, title, public, tree, at, unlisted)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(&key)
     .bind(new.game)
@@ -252,6 +258,7 @@ pub async fn create(db: &PgPool, new: NewReview<'_>) -> Result<String, NotMade> 
     .bind(new.public)
     .bind(new.tree)
     .bind(column(new.at))
+    .bind(new.unlisted)
     .execute(db)
     .await?;
     Ok(key)
@@ -287,9 +294,10 @@ pub async fn rename(db: &PgPool, review: i64, title: &str) -> sqlx::Result<()> {
     Ok(())
 }
 
-pub async fn make_public(db: &PgPool, review: i64) -> sqlx::Result<()> {
-    sqlx::query("update review set public = true, changed = now() where id = $1")
+pub async fn share(db: &PgPool, review: i64, listed: bool) -> sqlx::Result<()> {
+    sqlx::query("update review set public = $2, unlisted = not $2, changed = now() where id = $1")
         .bind(review)
+        .bind(listed)
         .execute(db)
         .await?;
     Ok(())
@@ -329,7 +337,7 @@ pub async fn remove(db: &PgPool, review: i64, player: i64) -> sqlx::Result<()> {
 /// The reviews `host` started, the latest changed first: their private ones too when `private`.
 pub async fn hosted_by(db: &PgPool, host: i64, private: bool) -> sqlx::Result<Vec<ReviewSummary>> {
     sqlx::query_as(
-        "select review.key as review, review.title, review.game, game.size, review.public,
+        "select review.key as review, review.title, review.game, game.size, review.public, review.unlisted,
                 (extract(epoch from review.changed) * 1000)::bigint as changed
          from review left join game on game.id = review.game
          where review.host = $1 and (review.public or $2)

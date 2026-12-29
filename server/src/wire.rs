@@ -373,14 +373,16 @@ pub enum FromReview {
     Remove { name: String },
     /// The host renames the review.
     Rename { title: String },
-    /// The host opens a private review to anyone. A public one never goes private.
+    /// The host lists the review publicly.
     MakePublic,
+    /// Anyone with the link can open it, without a public listing.
+    MakeUnlisted,
     /// The host deletes the review, and its chat.
     Delete,
     /// Asks whoever leads, and the host, to be handed the lead, to show something.
     AskToShow,
     /// Starts a review of the tab's player's own from this one as it stands: `tree`, at `at`, the
-    /// leader's node, which is `moves` moves in. This review's chat links to it there.
+    /// tab's node, which is `moves` moves in. A public review's chat links to it there.
     NewReview {
         tree: String,
         at: NodePath,
@@ -412,6 +414,7 @@ pub enum ToReview {
         /// Who this tab is, or None for nobody: it can follow, but not talk or lead.
         you: Option<PlayerName>,
         chat: Vec<Remark>,
+        unlisted: bool,
     },
     /// The leader's tree changed: all of it, and where they are in it.
     Changed {
@@ -439,6 +442,7 @@ pub enum ToReview {
         title: String,
     },
     MadePublic,
+    MadeUnlisted,
     /// The review this tab's player just started from its board: the tab goes to it.
     Opened {
         review: String,

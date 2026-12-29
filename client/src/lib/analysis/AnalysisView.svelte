@@ -15,7 +15,7 @@
 	// Delete from here, Set up and Note go on the page's line of who leads, so the panel keeps its shape whoever
 	// does, and the note is written only once Note is pressed. A board
 	// that follows someone else's is only to look at: the board, the tree and the keys take no
-	// presses, and there's no Pass, Delete or note to write, only the note to read.
+	// presses, and there's no Pass, Delete or note to write, only the note to read. Explore enables navigation alone.
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -50,7 +50,7 @@
 		status?: Snippet;
 		/**
 		 * Under the moves, in a review: who leads, given the board's own Pass, Delete from here and Note
-		 * to put on the same line, or null while it follows.
+		 * to put on the same line, or null for viewers.
 		 */
 		lead?: Snippet<[Snippet | null]>;
 		/** Last of all: what came of opening a file. */
@@ -91,7 +91,7 @@
 	 * Whether the board takes no presses: it follows someone else's, or the game's over at the move
 	 * shown and it isn't being set up.
 	 */
-	const still = $derived(board.following || (over && tool === null));
+	const still = $derived(board.readOnly || (over && tool === null));
 	/** What a press setting up the board would do where the pointer is, and the board it would leave. */
 	const setupShown = $derived.by(() => {
 		if (tool === null || setupAimed?.on !== current || 'refused' in setupAimed.press) return null;
@@ -109,7 +109,7 @@
 	const aim = $derived(aimed?.drawing ?? null);
 	// Following someone else's board, there's nothing to set up.
 	$effect(() => {
-		if (board.following) tool = null;
+		if (board.readOnly) tool = null;
 	});
 	/** Whether the note box shows: always, but in a room only once Note is pressed, or with a note to show. */
 	const noted = $derived(!room || noting === current || current.comment.trim() !== '');
@@ -161,6 +161,7 @@
 
 	function onkey(event: KeyboardEvent): void {
 		// Keys typed into the comment, or the chat, are words, not moves.
+		if (event.target instanceof Element && event.target.closest('dialog')) return;
 		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || board.following) return;
 		if (event.key === 'Escape' && tool !== null) {
 			tool = null;
@@ -219,17 +220,16 @@
 	</div>
 
 	<div class="panel">
-		<!-- A room names the position over its tree instead; a board that follows has nothing here. -->
-		{#if !room || !board.following}
+		{#snippet steps()}
+			<StepButtons
+				onstep={(forward) => (forward ? board.on() : board.back())}
+				onheld={(forward) => (forward ? board.toEnd() : board.toStart())}
+			/>
+		{/snippet}
+
+		{#if !room || (across && !board.following)}
 			<div class="heading">
-				{#if !board.following}
-					<div class="steps">
-						<StepButtons
-							onstep={(forward) => (forward ? board.on() : board.back())}
-							onheld={(forward) => (forward ? board.toEnd() : board.toStart())}
-						/>
-					</div>
-				{/if}
+				{#if across && !board.following}{@render steps()}{/if}
 				{#if !room}<h2>{title(current)}</h2>{/if}
 			</div>
 		{/if}
@@ -250,8 +250,11 @@
 		<section class="moves boxed" class:following={board.following} aria-label="Moves">
 			{#if room}
 				<header>
-					<h2 class="named">{title(current)}</h2>
-					<span class="quiet">{counted(board)}</span>
+					<div class="position">
+						<h2 class="named">{title(current)}</h2>
+						<span class="quiet">{counted(board)}</span>
+					</div>
+					{#if !across && board.readOnly && !board.following}{@render steps()}{/if}
 				</header>
 			{:else}
 				<header>
@@ -299,12 +302,12 @@
 		{/snippet}
 
 		{#if lead}
-			{@render lead(board.following ? null : actions)}
-		{:else if !board.following}
+			{@render lead(board.readOnly ? null : actions)}
+		{:else if !board.readOnly}
 			<div class="actions">{@render actions()}</div>
 		{/if}
 
-		{#if !board.following && noted}
+		{#if !board.readOnly && noted}
 			<label class="note">
 				<span class:quiet={room}>A note on this position</span>
 				<!-- A box of its own for each position, so the one shown always holds that position's words. -->
@@ -441,7 +444,21 @@
 		gap: var(--space-3);
 	}
 
-	.moves header {
+	.room .moves header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+	}
+
+	.room .moves header :global(button) {
+		width: 2.25rem;
+		height: 2.25rem;
+		min-height: 2.25rem;
+	}
+
+	.position,
+	.analysis:not(.room) .moves header {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
@@ -545,10 +562,6 @@
 			grid-area: panel;
 		}
 
-		.steps {
-			display: none;
-		}
-
 		/* A room's panel is as tall as the board beside it, which fits the screen, whatever it holds:
 		   sized as if empty, it's stretched to the board's row, and the talk takes what's left, so the
 		   chat's box is level with the board's foot. With little left, the panel scrolls instead. The
@@ -564,11 +577,6 @@
 		.room .talk {
 			flex: 1 1 0;
 			min-height: 12rem;
-		}
-
-		/* With back and forward gone for the keys, a room's heading holds nothing, and takes no room. */
-		.room .heading {
-			position: absolute;
 		}
 	}
 </style>
