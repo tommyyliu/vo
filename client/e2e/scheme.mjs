@@ -23,7 +23,7 @@ const systemTurns = async (colorScheme) => {
   await page.emulateMedia({ colorScheme });
   await page.waitForTimeout(200);
 };
-const boardIn = (color) => page.locator(".board svg").evaluate((svg, color) => svg.innerHTML.includes(color), color);
+const boardIn = (color) => page.locator(".board > svg:not(.removed)").evaluate((svg, color) => svg.innerHTML.includes(color), color);
 
 check(
   (await chosen("System")) && (await background()) === LIGHT_PAGE && (await boardIn(LIGHT_BOARD)),
