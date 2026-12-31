@@ -11,11 +11,12 @@
 // was smoother but too jarring.
 
 import { aim, boardModel, type Aim, type BoardModel } from "./model";
-import type { Point, Rules } from "./rules";
+import type { Rules } from "./rules";
+import type { BoardPointer } from "./tether";
 
 export interface Aimer {
   /** The move aimed at `pointer` on `model`, or null where nothing can be played. */
-  at(model: BoardModel, pointer: Point): Aim | null;
+  at(model: BoardModel, pointer: BoardPointer): Aim | null;
   /** The board `a` would leave. */
   after(a: Aim): BoardModel;
 }
@@ -25,11 +26,19 @@ export function createAimer(rules: Rules): Aimer {
   const after = new WeakMap<Aim, BoardModel>();
   return {
     at(model, pointer) {
-      const snapped = rules.snap(model.position, pointer);
+      const tether = pointer.tether;
+      if (tether && tether.model !== model) return null;
+      // Never fall back to an unrestricted placement if the tether has no room.
+      const snapped = tether ? tether.snap(pointer) : rules.snap(model.position, pointer);
       if (!snapped) return null;
       const key = `${snapped.x},${snapped.y}`;
       if (latest?.model !== model || latest.key !== key) latest = { model, key, aim: aim(rules, model, snapped) };
-      return latest.aim;
+      if (!tether || (latest.aim && tether.survives(latest.aim.after, snapped))) return latest.aim;
+      // If this move removed its protection, try the guaranteed range only.
+      const fallback = tether.snap(pointer, true);
+      if (!fallback || (fallback.x === snapped.x && fallback.y === snapped.y)) return null;
+      const move = aim(rules, model, fallback);
+      return move && tether.survives(move.after, fallback) ? move : null;
     },
     after(a) {
       let board = after.get(a);

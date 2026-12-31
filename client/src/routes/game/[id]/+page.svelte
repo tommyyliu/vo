@@ -237,6 +237,7 @@
 		{#snippet board()}
 			<BoardView
 				{scene}
+				placement={model}
 				look={look.current}
 				aim={aimDrawn?.drawing ?? null}
 				notice={live.notice}

@@ -114,6 +114,77 @@ curve belonging to its new edge, keeping the gap clear before and after play.
 - **[Small previews](BoardGlance.svelte).** Keep ownership, stones and the last
   move. Omit the front and settled shading, which crowd the stones at this scale.
 
+### Tethered placement (experimental)
+
+Turn this on under **You → Experimental**. Click a friendly stone to select
+it for the next move or drag straight from it. The ring on the stone marks
+the anchor. The surrounding outline shows where the next centre can fit
+and keep a direct connection, given the current walls and stones.
+Select the same stone again or press Escape to release it. A change of
+position clears the selection. Setup and dead-stone marking keep their
+ordinary gestures.
+
+**Open space.** Let `D` be a stone diameter, `s` the separation of the two
+centres, and `m` their midpoint. Every other legal centre must be at least
+`D` from both. Averaging the two squared distances gives a lower bound of
+`D² − s²/4` on its squared distance from `m`. For `s < √2 D` that exceeds
+`s²/4`, so the two stones own a neighbourhood of the midpoint together
+and share a positive length of edge. At equality a crosscut is possible.
+We reserve 0.00001 board units for numerical tolerances and pull the
+outer limit another `D/60` toward the anchor. The latter is one pixel on
+a 720 px size 12 board. With both opponents touching in a symmetric
+crosscut, the visible gap grows from about 2.5 to 4.4 px. A fraction of
+the diameter keeps the move independent of screen size and zoom. This
+fast test guarantees the edge while both stones remain.
+
+**Extra reach.** Two stones flush against one wall can stay connected just
+under `√3 D` apart. Nearby stones can also prevent a cut. We look for a
+stretch of shared edge where every existing stone and every legal new
+centre is strictly farther away than the pair. Adding stones can only
+shrink the set of legal cuts. Removing a blocker can reopen one.
+
+Apply the same inset by testing the connection at the proposed centre
+and again `D/60` farther out on the same ray. Only the played centre has
+to fit. This lets it sit flush against a wall or stone. Always test the
+played centre itself because protected areas can be disconnected.
+
+For extra reach we let a hypothetical cutter come 0.00001 board units
+closer to every stone and 0.000005 closer to a wall. Those allowances are
+100 and 50 times the rules' coordinate tolerance. On a size 12 board a
+cut once fit between three stones only because the rules allow a tiny
+overlap. Checking the ordinary intersection points missed that opening.
+We therefore compute the intersections and wall projections with the extra
+room included, caching the existing intersections when the anchor is
+selected. The player's stone still snaps at its actual size.
+
+[The connection test](connection.ts) writes the bisector as `m + t u`,
+where `u` is a perpendicular unit vector. Subtracting squared distances
+cancels the quadratic term, so each competing centre clips one end of
+the interval for `t`. Start with the board and existing stones. Then check
+the legal vertices that survive the move and the intersections introduced
+by the new stone's exclusion circle.
+
+Of the [nearest legal point candidates](../../../../rules/spec/LEMMAS.md)
+only the projection onto the inset square remains to test. At a point of
+the shared edge, call the distance to the pair `R`. A nearest cutter on a
+smooth exclusion arc would have to be a radial projection from inside
+that exclusion disc. With cutter clearance `C = D − 0.00001` its distance
+would be at most `C − R` because the disc's centre is at least `R` away.
+It would then be at most `C` from both stones and strictly closer to at
+least one, so it cannot fit. A legal
+projection onto the square excludes the midpoint of the remaining interval
+and at least half its length. Continue until a protected stretch is found
+or the interval collapses.
+
+**Interaction.** [Tether snapping](tether.ts) traces the outline once per
+selection. It tests the pointer itself, projections onto nearby boundaries
+and the cached contour. A very narrow pocket can be missed by the outline,
+so snapping to the closest protected point is approximate. Each proposed
+placement must still pass the geometric test. [The aimer](aimer.ts) checks
+that the pair shares an edge after the move. If a capture removes protection,
+it tries the guaranteed range instead. No tethered placement can fall back
+to unrestricted play. The selection stays local to the browser.
+
 ## Checking changes
 
 [Border Lab](https://vo-border-lab.lastingridge5.chatgpt.site) lets us compare

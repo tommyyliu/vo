@@ -9,7 +9,8 @@
 import { createAimer, type Aimer } from "./aimer";
 import { aimMarks, boardScene, type Aim, type BoardModel } from "./model";
 import { pressed } from "./play";
-import type { Point, Position, Rules } from "./rules";
+import type { Position, Rules } from "./rules";
+import type { BoardPointer } from "./tether";
 import type { AimMarks, BoardScene } from "./scene";
 
 /** A move aimed but not played, as a page shows it. */
@@ -30,7 +31,7 @@ export class Aiming {
   }
 
   /** Aims at `at` on `model`, or at nothing when `at` is null. */
-  aimAt(model: BoardModel, at: Point | null): void {
+  aimAt(model: BoardModel, at: BoardPointer | null): void {
     const aim = at && this.#aimer.at(model, at);
     this.#aimed = aim ? { on: model.position, aim } : null;
   }
@@ -51,7 +52,7 @@ export class Aiming {
    * A press at `at` on `model`: the move it plays goes to `place`, or why it plays nothing, in words
    * for the player, to `refuse`. Either way, the aim is done with.
    */
-  play(model: BoardModel, at: Point, place: (aim: Aim) => void, refuse: (why: string) => void): void {
+  play(model: BoardModel, at: BoardPointer, place: (aim: Aim) => void, refuse: (why: string) => void): void {
     const press = pressed(this.#aimer, model, at);
     this.#aimed = null;
     if ("refusal" in press) refuse(press.refusal);

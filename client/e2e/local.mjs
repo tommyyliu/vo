@@ -2,7 +2,7 @@
 // Play page, and how fingers, pens and mice aim and play.
 
 import { readFileSync } from "node:fs";
-import { SITE, check, chooseSize, done, newPage, person, stones } from "./lib.mjs";
+import { SITE, check, chooseSize, done, newPage, person, stones, yourMenu } from "./lib.mjs";
 
 /** How far above a finger a held or sliding touch aims, in pixels. */
 const LIFT = 44;
@@ -94,7 +94,7 @@ async function board(name, options) {
   await page.addInitScript(() => {
     window.aims = [];
     new MutationObserver(() => {
-      const ghost = document.querySelector(".board svg circle[stroke-dasharray]");
+      const ghost = document.querySelector('.board svg circle[stroke-dasharray]:not([fill="none"])');
       const at = ghost ? { x: +ghost.getAttribute("cx"), y: +ghost.getAttribute("cy") } : null;
       const last = window.aims.at(-1);
       if (at || (last && last.at)) window.aims.push({ at });
@@ -230,6 +230,92 @@ async function board(name, options) {
     });
     check(near(result.added, desk.toBoard(x, y), 0.002), "a mouse plays at the pointer");
   }
+}
+
+// ---- Tethered placement ----
+{
+  const desk = await board("tether");
+  const { page, toScreen, watch, frames, lastAim } = desk;
+  const toggle = (await yourMenu(page)).getByRole("switch", { name: "Tethered placement" });
+  check(!(await toggle.isChecked()), "tethering is off by default");
+  await toggle.check();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.locator(".board").waitFor();
+  const black = toScreen(0.5, 0.5), white = toScreen(0.2, 0.2), far = toScreen(0.9, 0.5);
+  const selected = () => page.locator(".board .tether").isVisible();
+  await page.mouse.click(...black);
+  await page.mouse.click(...white);
+  const first = await watch(() => page.mouse.click(...black));
+  check(!first.added && await selected(), "after reload a click on a friendly stone selects it without playing");
+  await page.mouse.click(...black);
+  check(!(await selected()) && (await stones(page)) === 2, "a second click releases the tether");
+  await page.mouse.click(...black);
+  await page.mouse.move(...far);
+  await frames(3);
+  await page.keyboard.press("Escape");
+  await frames(3);
+  check(!(await selected()) && !(await lastAim()), "Escape releases the tether and clears its preview");
+  await page.mouse.move(...black);
+  await page.mouse.down();
+  await page.mouse.move(...far);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  check(!(await selected()) && (await stones(page)) === 2, "cancelling during a drag prevents an unrestricted placement on release");
+  await page.mouse.click(...black);
+  await page.mouse.move(...far);
+  await frames(3);
+  const hover = await lastAim();
+  const from = await page.locator(".board .tether circle").evaluate((c) => ({ x: c.cx.baseVal.value, y: c.cy.baseVal.value }));
+  const played = await watch(() => page.mouse.click(...far));
+  const reach = (Math.SQRT2 - 1 / 60) / 12 - 1e-5;
+  check(hover && Math.abs(Math.hypot(hover.x - from.x, hover.y - from.y) - reach) < 1e-5,
+    "a distant hover leaves one sixtieth of a stone diameter inside the safe outer limit");
+  check(near(played.added, hover, 1e-6) && !(await selected()), "a click plays the preview and clears selection on the new turn");
+  const dragged = await watch(async () => {
+    await page.mouse.move(...white);
+    await page.mouse.down();
+    await page.mouse.move(...toScreen(0.2, 0.8));
+    await frames(3);
+    await page.mouse.up();
+  });
+  check(near(dragged.added, { x: 0.2, y: 0.2 + reach }, 0.003), "a single mouse drag from White places a connected stone");
+  await page.mouse.click(...black);
+  await page.getByRole("button", { name: "Undo" }).click();
+  check(!(await selected()), "stepping back to another position releases the tether");
+
+  await page.reload();
+  await page.locator(".board").waitFor();
+  await page.mouse.click(...toScreen(0.5, 0.02));
+  await page.mouse.click(...toScreen(0.2, 0.7));
+  await page.mouse.click(...toScreen(0.5, 0.04));
+  const alongWall = toScreen(0.5 + 1.6 / 12, 0.02);
+  await page.mouse.move(...alongWall);
+  await frames(3);
+  const farther = await lastAim();
+  const extension = await watch(() => page.mouse.click(...alongWall));
+  check(near(farther, { x: 0.5 + 1.6 / 12, y: 1 / 24 }, 0.003) && near(extension.added, farther, 1e-6),
+    "the wall protects a placement 1.6 diameters away in both preview and play");
+}
+
+{
+  const phone = await board("tether touch", { viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
+  const { page, toScreen, watch, cdp, frames, lastAim } = phone;
+  await (await yourMenu(page)).getByRole("switch", { name: "Tethered placement" }).check();
+  await page.keyboard.press("Escape");
+  const [x, y] = toScreen(0.5, 0.5);
+  await page.touchscreen.tap(x, y);
+  await page.touchscreen.tap(...toScreen(0.2, 0.2));
+  let hover;
+  const slide = await watch(async () => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 120, y: y + LIFT, id: 1 }] });
+    await frames(3);
+    hover = await lastAim();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  });
+  check(near(hover, { x: 0.5 + (Math.SQRT2 - 1 / 60) / 12, y: 0.5 }, 0.005) && near(slide.added, hover, 1e-6),
+    "dragging from a friendly stone on a phone tethers the lifted preview and plays it");
 }
 
 await done();

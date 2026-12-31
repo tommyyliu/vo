@@ -206,6 +206,7 @@
 				{aim}
 				notice={told}
 				turn={still || over ? null : position.toMove}
+				placement={tool === null ? model : null}
 				onaim={still ? undefined : onaim}
 				onplay={still ? undefined : onplay}
 			/>

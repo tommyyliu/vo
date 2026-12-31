@@ -13,7 +13,9 @@
 	import { boardSettings } from './boardSettings.svelte';
 	import { side, type Look } from './looks';
 	import { paintAim, paintBoard, paintLastMove, paintRemoved } from './paint';
-	import type { AimMarks, BoardScene, Color, Point } from './scene';
+	import type { AimMarks, BoardScene, Color, Point, Stone } from './scene';
+	import { createTether, type BoardPointer } from './tether';
+	import type { BoardModel } from './model';
 
 	interface Props {
 		scene: BoardScene;
@@ -29,14 +31,16 @@
 		 */
 		ring?: 'side' | 'yours' | null;
 		/** Where the pointer aims, in board units, at most once a frame; null when it aims off the board. */
-		onaim?: (at: Point | null) => void;
+		onaim?: (at: BoardPointer | null) => void;
 		/** A click, a tap, or a finger lifted, here. Without it the board takes no input. */
-		onplay?: (at: Point) => void;
+		onplay?: (at: BoardPointer) => void;
+		/** The position for placement guides. Setup edits stones directly. */
+		placement: BoardModel | null;
 		/** A message over the board for a moment, such as a refused move. Each new object shows again. */
 		notice?: { text: string } | null;
 	}
 
-	let { scene, look, aim = null, turn = null, ring = 'side', onaim, onplay, notice = null }: Props = $props();
+	let { scene, placement, look, aim = null, turn = null, ring = 'side', onaim, onplay, notice = null }: Props = $props();
 	/** Starts the ids of the SVG elements this board defines, so they are unique on the page. */
 	const id = $props.id();
 
@@ -134,6 +138,7 @@
 	}
 
 	function startPinch(): void {
+		cancelGrab();
 		letGo();
 		pinched = true;
 		const { distance, x, y } = twoFingers();
@@ -151,17 +156,21 @@
 		showPart(scale, pinch.at.x - fx / scale, pinch.at.y - fy / scale);
 	}
 
+	function capture(e: PointerEvent): void {
+		try {
+			host.setPointerCapture(e.pointerId);
+		} catch {
+			// A pointer that is already gone has nothing to capture.
+		}
+	}
+
 	/** A finger down while the board zooms: the second starts a pinch. True when the board's own play should ignore it. */
 	function touchDown(e: PointerEvent): boolean {
 		if (!zoomable || e.pointerType !== 'touch') return false;
 		touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (touches.size === 2) {
 			startPinch();
-			try {
-				host.setPointerCapture(e.pointerId);
-			} catch {
-				// A pointer that is already gone has nothing to capture.
-			}
+			capture(e);
 		}
 		return touches.size > 1 || pinched;
 	}
@@ -230,13 +239,51 @@
 	let pending: Point | null = null;
 	let frame = 0;
 
+	// A press on a friendly stone starts a drag. Releasing without dragging
+	// leaves it selected for the next click, or releases an existing tether.
+	const canTether = $derived(boardSettings.tether && !!placement && !!turn && !!onaim && !!onplay);
+	let selected = $state.raw<{ on: BoardScene; stone: Stone } | null>(null);
+	const anchor = $derived(canTether && selected?.on === scene ? selected.stone : null);
+	const tether = $derived(anchor && placement && createTether(placement, anchor));
+	let grab: { id: number; previous: typeof selected; fromStone: boolean; x: number; y: number } | null = null;
+
+	$effect(() => {
+		if (selected && !anchor) {
+			selected = null;
+			aimAt(null);
+		}
+	});
+
+	function friendly(at: Point): Stone | undefined {
+		return scene.stones.find((s) => s.c === turn && (s.x - at.x) ** 2 + (s.y - at.y) ** 2 <= scene.radius ** 2);
+	}
+
+	function selecting(e: PointerEvent): boolean {
+		return !!grab?.fromStone && !lifted && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) <= SLIDE_PX;
+	}
+
+	function pointer(at: Point): BoardPointer {
+		return tether ? { ...at, tether } : at;
+	}
+
+	function cancelGrab(): void {
+		if (grab && anchor) selected = grab.previous;
+		grab = null;
+	}
+
+	function release(e: KeyboardEvent): void {
+		if (e.key !== 'Escape' || !anchor) return;
+		selected = null;
+		letGo();
+	}
+
 	/** Reports `at` on the next frame, so a burst of pointer events asks the rules once. */
 	function aimAt(at: Point | null): void {
 		pending = at;
 		if (!frame) {
 			frame = requestAnimationFrame(() => {
 				frame = 0;
-				onaim?.(pending);
+				onaim?.(pending ? pointer(pending) : null);
 			});
 		}
 	}
@@ -267,22 +314,31 @@
 
 	function onpointerdown(e: PointerEvent): void {
 		if (touchDown(e)) return;
+		if (canTether && e.button === 0 && !finger && !grab) {
+			const at = boardPoint(e.clientX, e.clientY);
+			const stone = at && friendly(at);
+			if (stone || anchor) {
+				grab = { id: e.pointerId, previous: selected, fromStone: !!stone, x: e.clientX, y: e.clientY };
+				if (stone) {
+					selected = { on: scene, stone };
+					aimAt(null);
+				}
+				if (e.pointerType !== 'touch') capture(e);
+			}
+		}
 		if (!onplay || e.pointerType !== 'touch' || finger) return;
 		finger = { id: e.pointerId, fromX: e.clientX, fromY: e.clientY, x: e.clientX, y: e.clientY };
 		lifted = false;
-		try {
-			host.setPointerCapture(e.pointerId);
-		} catch {
-			// A pointer that is already gone has nothing to capture.
-		}
-		hold = setTimeout(lift, HOLD_MS);
+		capture(e);
+		if (!grab?.fromStone) hold = setTimeout(lift, HOLD_MS);
 	}
 
 	function onpointermove(e: PointerEvent): void {
 		if (touchMove(e)) return;
 		if (!onplay) return;
 		if (e.pointerType !== 'touch') {
-			aimAt(boardPoint(e.clientX, e.clientY));
+			const at = boardPoint(e.clientX, e.clientY);
+			aimAt(selecting(e) || (canTether && at && !grab && friendly(at)) ? null : at);
 			return;
 		}
 		if (e.pointerId !== finger?.id) return;
@@ -298,20 +354,33 @@
 
 	function onpointerup(e: PointerEvent): void {
 		if (touchUp(e)) return;
-		if (!onplay) return;
-		if (e.pointerType !== 'touch') {
-			const at = boardPoint(e.clientX, e.clientY);
-			if (e.button === 0 && at) onplay(at);
-			return;
+		const touch = e.pointerType === 'touch';
+		const held = grab?.id === e.pointerId ? grab : null;
+		const select = selecting(e);
+		if (held) grab = null;
+		if (!onplay || (touch ? e.pointerId !== finger?.id : e.button !== 0)) return;
+		const at = touch && lifted ? pending : boardPoint(e.clientX, e.clientY);
+		if (touch || anchor) letGo();
+		if (held) {
+			if (!anchor) return;
+			if (!at) {
+				selected = held.previous;
+				return;
+			}
+			if (select) {
+				if (held.previous?.stone === anchor) selected = null;
+				return;
+			}
 		}
-		if (e.pointerId !== finger?.id) return;
-		const at = lifted ? pending : boardPoint(e.clientX, e.clientY);
-		letGo();
-		if (at) onplay(at);
+		if (at) onplay(pointer(at));
 	}
 
 	function onpointercancel(e: PointerEvent): void {
 		touchUp(e);
+		if (grab?.id === e.pointerId) {
+			cancelGrab();
+			aimAt(null);
+		}
 		if (e.pointerId === finger?.id) letGo();
 	}
 
@@ -328,6 +397,8 @@
 		};
 	});
 </script>
+
+<svelte:window onkeydown={release} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the board takes no keyboard play yet) -->
 <div
@@ -346,9 +417,17 @@
 	{onpointerup}
 	{onpointercancel}
 >
-	<svg viewBox="{shownPart.x} {shownPart.y} {1 / shownPart.scale} {1 / shownPart.scale}" aria-hidden="true"
-		><g bind:this={layer}></g></svg
-	>
+	<svg viewBox="{shownPart.x} {shownPart.y} {1 / shownPart.scale} {1 / shownPart.scale}" aria-hidden="true">
+		<g bind:this={layer}></g>
+		{#if anchor && tether}
+			<g class="tether" pointer-events="none">
+				<path d={tether.path} fill="none" stroke={look.aim.ink} stroke-linecap="round"
+					stroke-width="1.5" opacity={aim ? 0.4 : 0.65} vector-effect="non-scaling-stroke" />
+				<circle cx={anchor.x} cy={anchor.y} r={scene.radius * 0.76} fill="none" stroke={side(look, anchor.c).mark}
+					stroke-width="2" vector-effect="non-scaling-stroke" />
+			</g>
+		{/if}
+	</svg>
 	<svg
 		class="removed"
 		class:fading

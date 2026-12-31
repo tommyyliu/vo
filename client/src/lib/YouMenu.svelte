@@ -135,6 +135,11 @@
 				<input type="checkbox" role="switch" checked={boardSettings.zoomable} onchange={(e) => boardSettings.setZoomable(e.currentTarget.checked)} />
 			</label>
 			<p class="hint">Scroll the mouse wheel over a board, or pinch it, to zoom in about that spot; drag two fingers to move about.</p>
+			<label class="switch">
+				<span>Tethered placement</span>
+				<input type="checkbox" role="switch" checked={boardSettings.tether} onchange={(e) => boardSettings.setTether(e.currentTarget.checked)} />
+			</label>
+			<p class="hint">Click or drag from your stone to keep the next stone connected. Click it again or press Esc to release.</p>
 		</fieldset>
 	</div>
 </div>
@@ -198,6 +203,8 @@
 		right: 0;
 		z-index: 10;
 		width: min(18rem, calc(100vw - 2 * var(--space-3)));
+		max-height: calc(100dvh - 5rem);
+		overflow-y: auto;
 		padding: var(--space-3);
 		border: 1px solid var(--line);
 		border-radius: 1.25rem;
