@@ -18,9 +18,9 @@ export interface BoardScene {
   /** Each side's cells: the land nearest its stones. */
   readonly land: Readonly<Record<Color, readonly Loop[]>>;
   /**
-   * Where the two sides' land meets, as lines to stroke. A line that closes into a ring (around a
-   * surrounded group) must end by repeating its first point; otherwise it is drawn open, without
-   * its last edge.
+   * Where the two sides' land meets, as lines to stroke. Stop each line at a junction.
+   * A ring around a surrounded group repeats its first point. If that point is also
+   * the endpoint of another line, the two ends meet at a sharp junction.
    */
   readonly front: readonly Polyline[];
   /**

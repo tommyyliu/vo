@@ -20,26 +20,51 @@ export interface BoardModel {
   readonly last: Played | null;
 }
 
+type Vertex = Polyline[number];
+type Segment = readonly [Vertex, Vertex];
 const JOIN_TOLERANCE = 1e-9;
 
-/** Chains segments that share an end into polylines, so a stroke runs on across corners. */
-export function joinSegments(segments: readonly (readonly [readonly [number, number], readonly [number, number]])[]): Polyline[] {
-  const same = (a: readonly [number, number], b: readonly [number, number]) =>
-    Math.abs(a[0] - b[0]) <= JOIN_TOLERANCE && Math.abs(a[1] - b[1]) <= JOIN_TOLERANCE;
-  const pending = segments.map((s) => [s[0], s[1]] as [readonly [number, number], readonly [number, number]]);
+function same(a: Vertex, b: Vertex) {
+  return Math.abs(a[0] - b[0]) <= JOIN_TOLERANCE && Math.abs(a[1] - b[1]) <= JOIN_TOLERANCE;
+}
+
+/** At a crosscut, pairing any two arms would let stone order decide which colour looks connected. */
+function junctions(segments: readonly Segment[]): Vertex[] {
+  // Compare nearby endpoints before any rounding for SVG output.
+  const ends = segments.flat().sort((a, b) => a[0] - b[0]);
+  const result: Vertex[] = [];
+  for (let i = 0; i < ends.length; i++) {
+    const p = ends[i]!;
+    if (result.some((other) => same(p, other))) continue;
+    let degree = 1;
+    for (let j = i + 1; j < ends.length && ends[j]![0] - p[0] <= JOIN_TOLERANCE; j++) {
+      if (same(p, ends[j]!)) degree++;
+      if (degree > 2) {
+        result.push(p);
+        break;
+      }
+    }
+  }
+  return result;
+}
+
+/** Join through ordinary bends only. */
+function joinSegments(segments: readonly Segment[], stops: readonly Vertex[]): Polyline[] {
+  const joins = (a: Vertex, b: Vertex) => same(a, b) && !stops.some((p) => same(a, p));
+  const pending = segments.slice();
   const lines: Polyline[] = [];
   while (pending.length) {
     const first = pending.pop()!;
-    const line: (readonly [number, number])[] = [first[0], first[1]];
+    const line: Vertex[] = [first[0], first[1]];
     for (let grew = true; grew;) {
       grew = false;
       for (let k = 0; k < pending.length; k++) {
         const [a, b] = pending[k]!;
         const head = line[0]!, tail = line[line.length - 1]!;
-        if (same(a, tail)) line.push(b);
-        else if (same(b, tail)) line.push(a);
-        else if (same(b, head)) line.unshift(a);
-        else if (same(a, head)) line.unshift(b);
+        if (joins(a, tail)) line.push(b);
+        else if (joins(b, tail)) line.push(a);
+        else if (joins(b, head)) line.unshift(a);
+        else if (joins(a, head)) line.unshift(b);
         else continue;
         pending.splice(k, 1);
         grew = true;
@@ -51,18 +76,30 @@ export function joinSegments(segments: readonly (readonly [readonly [number, num
   return lines;
 }
 
-/** Edges whose two stones differ in colour, each once. */
-export function frontSegments(position: Position, analysis: Analysis) {
-  const out: [readonly [number, number], readonly [number, number]][] = [];
+/** A continuous stroke must keep the same group on each side. At a point
+ * contact the cells can disagree slightly about the coordinates, but the
+ * rules still tell us which groups are separate. */
+function joinedFront(position: Position, analysis: Analysis, cover?: readonly Segment[]): Polyline[] {
+  const byPair = new Map<string, Segment[]>();
   analysis.cells.forEach((cell, i) => {
     for (const edge of cell.edges) {
       const j = edge.across;
       if (j <= i) continue; // the board's edge (-1), or a pair already taken from the other side
-      if (position.stones[i]!.c === position.stones[j]!.c) continue;
-      out.push([[edge.a.x, edge.a.y], [edge.b.x, edge.b.y]]);
+      const color = position.stones[i]!.c;
+      if (color === position.stones[j]!.c) continue;
+      const black = analysis.group[color === "B" ? i : j];
+      const white = analysis.group[color === "W" ? i : j];
+      const key = `${black}/${white}`;
+      const pair = byPair.get(key) ?? [];
+      pair.push([[edge.a.x, edge.a.y], [edge.b.x, edge.b.y]]);
+      byPair.set(key, pair);
     }
   });
-  return out;
+  // Groups can also connect elsewhere. Stop at every junction of the full
+  // front, even when drawing only the new arms as dashes in a move preview.
+  const pairs = [...byPair.values()];
+  const stops = junctions(pairs.flat());
+  return pairs.flatMap((edges) => joinSegments(cover ? uncovered(edges, cover) : edges, stops));
 }
 
 /** Each side's land: the cells of its stones. */
@@ -78,14 +115,12 @@ export function boardModel({ position, analysis, last }: Board): BoardModel {
   return {
     position,
     analysis,
-    front: joinSegments(frontSegments(position, analysis)),
+    front: joinedFront(position, analysis),
     settled: settledLoops(position, analysis, analysis.legalSetEmpty),
     land: landOf(position, analysis),
     last,
   };
 }
-
-type Segment = readonly [readonly [number, number], readonly [number, number]];
 
 /** A move aimed but not played: where it would go, what the rules would make of it, and where the front would move. */
 export interface Aim {
@@ -145,8 +180,8 @@ export function aim(rules: Rules, model: BoardModel, at: Point): Aim | null {
   const step = rules.play(model.position, { kind: "place", x: at.x, y: at.y });
   if (!isStep(step)) return null;
   const after = boardOf(rules, step.after, step);
-  const frontAfter = frontSegments(after.position, after.analysis);
-  return { at, step, after, frontAdded: joinSegments(uncovered(frontAfter, segmentsOf(model.front))) };
+  const frontAdded = joinedFront(after.position, after.analysis, segmentsOf(model.front));
+  return { at, step, after, frontAdded };
 }
 
 // ---- For the painter ----

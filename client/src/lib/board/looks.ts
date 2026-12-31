@@ -20,7 +20,7 @@ export interface SideColors {
   readonly mark: string;
 }
 
-/** The line where the two sides' land meets. Any colour works; width 0 draws none. */
+/** The line where the two sides' land meets. The painter caps the scaled width at 4 CSS px. Zero hides it. */
 export interface FrontStyle {
   readonly color: string;
   readonly width: number;
@@ -56,8 +56,7 @@ export function smallRim(colors: SideColors): string {
 
 /**
  * The wooden board: walnut for Black's land, maple for White's, with the traditional stones: Black's
- * a matte slate grey-black, White's a softer shell white. Its front is a 5 px pale gap, chosen over
- * a dark line and a gap with a core.
+ * a matte slate grey-black, White's a softer shell white. A pale gap separates the two woods.
  */
 export const wood: Look = {
   name: "wood",
@@ -159,8 +158,7 @@ export const phosphor: Look = {
 };
 
 /**
- * Every look a player can choose. Slate and sand is the default (its two sides' land is farthest apart
- * of these looks), and Night, its dark twin, stands in for it on a dark screen until a viewer picks.
+ * Slate and sand is the default. Night keeps the same colour roles on a dark screen.
  */
 export const LOOKS: readonly Look[] = [slate, wood, sumi, riso, night, phosphor];
 

@@ -7,7 +7,7 @@
 	// a window onto the board, the SVG's viewBox, and every point on screen is read through it. Its
 	// mouse wheel, or a pinch, on a phone or a trackpad, zooms it about the pointer or the fingers; two
 	// fingers dragged, on a phone, or sideways on a trackpad, move about. Scrolled out all the way,
-	// the wheel scrolls the page again. Buttons in its corner zoom in and out, and fit it back. Zoomed
+	// the wheel scrolls the page again. Fit in the corner returns to the whole board. Zoomed
 	// or not, a press plays just as it did.
 	import { onMount } from 'svelte';
 	import { boardSettings } from './boardSettings.svelte';
