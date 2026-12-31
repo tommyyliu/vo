@@ -28,6 +28,7 @@ export interface Kept<Note> extends Played {
 }
 
 export interface LocalOptions {
+  readonly onMove?: (played: Played) => void;
   /** Whether two passes stop play to mark dead stones, rather than end the game as it stands. */
   readonly markDead?: boolean;
 }
@@ -54,10 +55,12 @@ export class LocalGame<Note = never> {
   #played = $state.raw<readonly Kept<Note>[]>([]);
   readonly #rules: LocalRules;
   readonly #markDead: boolean;
+  readonly #onMove: LocalOptions["onMove"];
 
   /** An empty board, with stones of this radius and this komi. */
   constructor(rules: LocalRules, radius: number, komi: number, options: LocalOptions = {}) {
     this.#rules = rules;
+    this.#onMove = options.onMove;
     this.#markDead = options.markDead ?? false;
     this.board = $state.raw(boardOf(rules, emptyPosition(radius, komi)));
   }
@@ -134,6 +137,7 @@ export class LocalGame<Note = never> {
     this.board = after;
     if (step.finished && this.#markDead) this.marking = [];
     else this.finished = step.finished;
+    this.#onMove?.(step);
   }
 
   /** Marks the group of stone `stone` dead, or alive again if it's marked, while marking. */

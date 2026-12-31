@@ -3,7 +3,7 @@
 // Kept apart from its page, which only shows it, so it can be tested without a page.
 
 import type { Aim } from "../board/model";
-import { boardOf, isStep, type Board, type Color, type Move, type Rules } from "../board/rules";
+import { boardOf, isStep, type Board, type Color, type Move, type Played, type Rules } from "../board/rules";
 import { playerOf, type LessonStep, type Verdict } from "./lesson";
 
 /** How long the other side takes over its answer, in milliseconds. */
@@ -22,7 +22,10 @@ export class LessonPlay {
   /** The answer on its way, if one is. */
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(rules: Rules, step: LessonStep) {
+  readonly #onMove?: (played: Played) => void;
+
+  constructor(rules: Rules, step: LessonStep, onMove?: (played: Played) => void) {
+    this.#onMove = onMove;
     this.#rules = rules;
     this.step = step;
     this.board = $state.raw(boardOf(rules, step.start));
@@ -70,6 +73,7 @@ export class LessonPlay {
   /** The board is now `board`, after either side's move: it's judged, and the other side answers if it's to. */
   #moved(board: Board, ended: boolean): void {
     this.board = board;
+    if (board.last) this.#onMove?.(board.last);
     const answer = this.step.answer;
     this.verdict = this.step.judge(board, ended);
     if (this.verdict || ended || !answer || board.position.toMove === this.you) return;

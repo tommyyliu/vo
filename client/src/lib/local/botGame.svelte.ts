@@ -13,7 +13,7 @@ import { verdict } from "../bot/endgame";
 import type { Answer, Budget } from "../bot/wire";
 import type { GameResult } from "../live/wire";
 import { resultForRecord } from "../analysis/sgf";
-import { LocalGame, type LocalRules } from "./localGame.svelte";
+import { LocalGame, type LocalOptions, type LocalRules } from "./localGame.svelte";
 
 /** What the game needs of the bot: its move on a position, searched within a budget, until the signal says it's not wanted. */
 export interface Opponent {
@@ -43,9 +43,9 @@ export class BotGame {
   #asking: AbortController | null = null;
 
   /** An empty board, the person playing `person`; when that's White, the bot makes the first move at once. */
-  constructor(rules: LocalRules, radius: number, komi: number, person: Color, opponent: Opponent, budget: Budget) {
+  constructor(rules: LocalRules, radius: number, komi: number, person: Color, opponent: Opponent, budget: Budget, onMove?: LocalOptions["onMove"]) {
     this.#rules = rules;
-    this.#game = new LocalGame<Searched>(rules, radius, komi);
+    this.#game = new LocalGame<Searched>(rules, radius, komi, { onMove });
     this.#opponent = opponent;
     this.#budget = budget;
     this.person = person;

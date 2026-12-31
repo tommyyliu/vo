@@ -6,6 +6,7 @@
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
 	import Balance from '#lib/board/Balance.svelte';
+	import { soundMove } from '#lib/board/sounds.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
@@ -29,7 +30,7 @@
 	const step = $derived(RULES_LESSON[data.number - 1]!);
 	const next = $derived(data.number < RULES_LESSON.length ? data.number + 1 : null);
 	/** The step being played: a new one for each step, once the rules have come. */
-	const play = $derived(rules && new LessonPlay(rules, step));
+	const play = $derived(rules && new LessonPlay(rules, step, soundMove));
 	// An answer still on its way belongs to the step it was for.
 	$effect(() => {
 		const playing = play;

@@ -185,6 +185,22 @@ that the pair shares an edge after the move. If a capture removes protection,
 it tries the guaranteed range instead. No tethered placement can fall back
 to unrestricted play. The selection stays local to the browser.
 
+### Board sounds are an experiment
+
+Choose **You → Experimental → Board sounds** to try the [sounds](sounds.ts).
+The choice lives in this browser and starts off. A short pulse locates the
+moment of play. Its rounded decay suggests the new cell spreading out around
+the point. An earlier wood resonance dominated the contact and a layer of
+filtered air sounded scratchy on repeat. This version uses a small pitch drop
+and a widening stereo image instead. Both colours share the same sounds.
+
+A capture adds one softer inward sound 108 ms later. This leaves the placement
+distinct and keeps a large capture from turning into a series of clicks.
+Passes, aiming, undo, setup and history navigation stay quiet. In a live game
+wait for a confirmed move. Loading the position or catching up after a
+disconnect should never replay a burst of moves. Keep invitation and other
+notification sounds independent of this setting.
+
 ## Checking changes
 
 [Border Lab](https://vo-border-lab.lastingridge5.chatgpt.site) lets us compare

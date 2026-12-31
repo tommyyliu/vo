@@ -15,6 +15,7 @@
 	import { saveFile } from '#lib/analysis/download.ts';
 	import { saveAsReview } from '#lib/review/saveAsReview.ts';
 	import Balance from '#lib/board/Balance.svelte';
+	import { soundMove } from '#lib/board/sounds.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
@@ -72,7 +73,7 @@
 		// The size the front page chose, from the link: ?size=13.
 		size = sizeAsked(new URLSearchParams(location.search));
 		stepped = null;
-		game = new LocalGame(rules, radiusForSize(size), komiForSize(size), { markDead: true });
+		game = new LocalGame(rules, radiusForSize(size), komiForSize(size), { markDead: true, onMove: soundMove });
 	}
 
 	/** Saves the game so far as an SGF file, named for when, since a game here has no other name. */

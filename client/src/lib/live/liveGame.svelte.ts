@@ -65,6 +65,8 @@ export const REFUSED: Record<Refusal, string> = {
 };
 
 export interface LiveGameOptions {
+  /** One confirmed move, excluding the history sent on join or reconnect. */
+  onMove?(played: Played): void;
   /** A rematch of this game has started, with this page's player in it: the page goes to it. */
   rematchStarted(game: number): void;
   /** The opponent asked this page's player for a rematch. */
@@ -462,6 +464,7 @@ export class LiveGame {
     }
     this.sent = null;
     this.#show();
+    this.#options.onMove?.(this.#played.at(-1)!);
   }
 
   /** Takes back the last move, as the server did: the board steps back to the position before it. */

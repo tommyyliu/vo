@@ -7,6 +7,7 @@
 	import { onMount } from 'svelte';
 	import Decision from '#lib/Decision.svelte';
 	import UnderConstruction from '#lib/UnderConstruction.svelte';
+	import { soundMove } from '#lib/board/sounds.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
@@ -62,7 +63,16 @@
 	}
 
 	function onplay(at: Point): void {
-		if (model) aiming?.play(model, at, (aim) => play?.place(aim), (why) => (notice = { text: why }));
+		if (!model || !play || play.ended) return;
+		aiming?.play(
+			model,
+			at,
+			(aim) => {
+				play?.place(aim);
+				void soundMove(aim.step);
+			},
+			(why) => (notice = { text: why })
+		);
 	}
 </script>
 

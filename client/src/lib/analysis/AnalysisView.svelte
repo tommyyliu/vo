@@ -20,6 +20,7 @@
 	import { onMount } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import Balance from '../board/Balance.svelte';
+	import { soundMove } from '../board/sounds';
 	import BoardView from '../board/BoardView.svelte';
 	import type { Aiming } from '../board/aiming.svelte';
 	import { boardModel, boardScene } from '../board/model';
@@ -146,7 +147,9 @@
 		aiming.play(
 			model,
 			at,
-			(aimed) => board.play({ kind: 'place', x: aimed.at.x, y: aimed.at.y }, aimed.step),
+			(aimed) => {
+				if (board.play({ kind: 'place', x: aimed.at.x, y: aimed.at.y }, aimed.step)) void soundMove(aimed.step);
+			},
 			(why) => (told = { text: why })
 		);
 	}

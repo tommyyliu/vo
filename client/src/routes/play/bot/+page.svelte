@@ -12,6 +12,7 @@
 	import Decision from '#lib/Decision.svelte';
 	import GameRecord from '#lib/GameRecord.svelte';
 	import Balance from '#lib/board/Balance.svelte';
+	import { soundMove } from '#lib/board/sounds.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
@@ -102,7 +103,7 @@
 		game?.close();
 		stepped = null;
 		const person: Color = askedSide === 'B' || askedSide === 'W' ? askedSide : Math.random() < 0.5 ? 'B' : 'W';
-		game = new BotGame(rules, radiusForSize(size), komiForSize(size), person, opponent, BUDGET[level]);
+		game = new BotGame(rules, radiusForSize(size), komiForSize(size), person, opponent, BUDGET[level], soundMove);
 	}
 
 	/** Makes the bot, which starts loading at once, in place of any there was. */

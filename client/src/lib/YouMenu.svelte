@@ -19,6 +19,7 @@
 	import PlayerBanner from './live/PlayerBanner.svelte';
 	import { logOut, me } from './live/me.svelte';
 	import { signInLink } from './live/signingIn';
+	import { primeBoardSounds, silenceBoard } from './board/sounds';
 	import { boardSettings } from './board/boardSettings.svelte';
 	import { SCHEME_CHOICES, scheme, type SchemeChoice } from './scheme.svelte';
 
@@ -54,6 +55,26 @@
 	const name = $derived(me.known ? (me.player?.name ?? null) : remembered);
 
 	afterNavigate(() => (open = false));
+
+	// A remembered opt-in still needs a gesture on this page. Capture the press
+	// before the board handles it, including the release of a touch.
+	$effect(() => {
+		if (!boardSettings.sounds) return;
+		window.addEventListener('pointerdown', primeBoardSounds, true);
+		window.addEventListener('pointerup', primeBoardSounds, true);
+		window.addEventListener('keydown', primeBoardSounds, true);
+		return () => {
+			window.removeEventListener('pointerdown', primeBoardSounds, true);
+			window.removeEventListener('pointerup', primeBoardSounds, true);
+			window.removeEventListener('keydown', primeBoardSounds, true);
+			silenceBoard();
+		};
+	});
+
+	function setSounds(on: boolean): void {
+		boardSettings.setSounds(on);
+		if (on) primeBoardSounds();
+	}
 
 	/** Closes on a press anywhere but the button and its panel. */
 	function pressed(event: PointerEvent): void {
@@ -140,6 +161,11 @@
 				<input type="checkbox" role="switch" checked={boardSettings.tether} onchange={(e) => boardSettings.setTether(e.currentTarget.checked)} />
 			</label>
 			<p class="hint">Click or drag from your stone to keep the next stone connected. Click it again or press Esc to release.</p>
+			<label class="switch">
+				<span>Board sounds</span>
+				<input type="checkbox" role="switch" checked={boardSettings.sounds} onchange={(e) => setSounds(e.currentTarget.checked)} />
+			</label>
+			<p class="hint">Hear a soft pulse when a stone lands and a second sound when stones are captured.</p>
 		</fieldset>
 	</div>
 </div>

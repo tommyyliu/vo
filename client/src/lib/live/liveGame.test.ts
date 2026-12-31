@@ -63,12 +63,14 @@ function gameMessage(moves: Move[], more: Partial<GameMessage> = {}): ToBrowser 
 /** A game whose socket is a stand-in, which records what it sends and lets the test be the server. */
 function gameFor(gameRules: GameRules = rules) {
   const sent: FromBrowser[] = [];
+  const confirmed: Move[] = [];
   const started: number[] = [];
   let asked = 0;
   let undoAsked = 0;
   let handlers!: LiveHandlers<ToBrowser>;
   let clock = 1000;
   const game = new LiveGame(7, gameRules, {
+    onMove: ({ move }) => confirmed.push(move),
     rematchStarted: (rematch) => started.push(rematch),
     rematchAsked: () => asked++,
     undoAsked: () => undoAsked++,
@@ -82,7 +84,7 @@ function gameFor(gameRules: GameRules = rules) {
   const open = (): void => handlers.onopen!();
   const hear = (message: ToBrowser): void => handlers.onmessage(message);
   const tick = (ms: number): void => void (clock += ms);
-  return { game, sent, started, asked: () => asked, undoAsked: () => undoAsked, open, hear, tick, now: () => clock };
+  return { game, sent, confirmed, started, asked: () => asked, undoAsked: () => undoAsked, open, hear, tick, now: () => clock };
 }
 
 describe("LiveGame", () => {
@@ -126,11 +128,24 @@ describe("LiveGame", () => {
     expect(t.sent.at(-1)).toEqual({ type: "move", number: 1, move: CENTRE });
     expect(t.game.sent).toBe(aimed);
     expect(t.game.myMove).toBe(false);
+    expect(t.confirmed).toEqual([]);
 
     t.hear({ type: "moved", number: 1, move: CENTRE, fingerprint: rules.fingerprint(after([CENTRE])), started: false, clocks: CLOCKS });
     expect(t.game.played).toBe(1);
     expect(t.game.sent).toBeNull();
     expect(t.game.position?.toMove).toBe("W");
+    expect(t.confirmed).toEqual([{ ...CENTRE, color: "B" }]);
+  });
+
+  it("reports fresh moves from either side but stays quiet on join and catch-up", () => {
+    const t = gameFor();
+    t.open();
+    t.hear(gameMessage([CENTRE]));
+    t.hear({ type: "moved", number: 2, move: CORNER, fingerprint: rules.fingerprint(after([CENTRE, CORNER])), started: true, clocks: CLOCKS });
+    t.open();
+    t.hear(gameMessage([{ kind: "pass" }], { first: 2, fingerprint: rules.fingerprint(after([CENTRE, CORNER, { kind: "pass" }])) }));
+    expect(t.game.played).toBe(3);
+    expect(t.confirmed).toEqual([{ ...CORNER, color: "W" }]);
   });
 
   it("asks for only the moves it lacks on reconnecting", () => {
@@ -152,6 +167,7 @@ describe("LiveGame", () => {
     t.hear(gameMessage([CENTRE]));
     t.hear({ type: "moved", number: 2, move: CORNER, fingerprint: "0000000000000000", started: true, clocks: CLOCKS });
     expect(t.sent.at(-1)).toEqual({ type: "join", rules: rules.version, seen: 0 });
+    expect(t.confirmed).toEqual([]);
   });
 
   it("stops when the whole game, from the start, still disagrees with the server", () => {

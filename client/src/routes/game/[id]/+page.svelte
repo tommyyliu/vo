@@ -20,6 +20,7 @@
 	import Menu from '#lib/Menu.svelte';
 	import GameRecord from '#lib/GameRecord.svelte';
 	import Balance from '#lib/board/Balance.svelte';
+	import { soundMove } from '#lib/board/sounds.ts';
 	import BoardView from '#lib/board/BoardView.svelte';
 	import { Aiming } from '#lib/board/aiming.svelte.ts';
 	import { loadRules } from '#lib/board/load.ts';
@@ -98,6 +99,7 @@
 				aiming ??= new Aiming(rules);
 				live = new LiveGame(Number(id), rules, {
 					rematchStarted: (rematch) => goto(`/game/${rematch}`),
+					onMove: soundMove,
 					rematchAsked: chime,
 					undoAsked: chime,
 					reviewStarted: (review) => goto(`/review/${review}`)
