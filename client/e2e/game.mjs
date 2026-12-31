@@ -124,8 +124,11 @@ async function linkGame() {
   await white.getByRole("button", { name: "Accept", exact: true }).waitFor({ timeout: 3000 });
   check((await white.evaluate(() => document.querySelectorAll(".board svg .dead circle").length)) === 0, "unmarking clears the marks and White's accept");
 
+  // White can see the change before Black gets the same update. Clicking
+  // a still-crossed stone on Black's page would send a second unmark.
+  await black.locator(".board svg .dead circle").first().waitFor({ state: "detached", timeout: 3000 });
   await clickBoard(black, 0.15, 0.5);
-  await deadSoon(white);
+  check((await deadSoon(white)) === marked, "the group is marked again before both players accept");
   await white.getByRole("button", { name: "Accept", exact: true }).click();
   await black.getByRole("button", { name: "Accept", exact: true }).click();
   for (const [who, page] of [["Black", black], ["White", white], ["the watcher", carol]]) {
