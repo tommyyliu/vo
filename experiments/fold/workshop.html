@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vo / Fold • Texture study</title>
+<!-- FIG_LICENSE
+GRO_LICENSE -->
+<style>
+@font-face{font-family:Fig;src:url(data:font/woff2;base64,FIG_FONT);font-weight:300 900}
+@font-face{font-family:Gro;src:url(data:font/woff2;base64,GRO_FONT);font-weight:300 700}
+*{box-sizing:border-box}
+:root{--bg:#f8f7f2;--paper:#fffefb;--line:#d5d8d6;--ink:#1f2d3c;--muted:#556473;--night:#192b3f;--blue:#33587d;--warm:#efbd82}
+body{font:16px/1.42 Fig,sans-serif;margin:0;background:var(--bg);color:var(--ink)}
+button,select,input{font:inherit;accent-color:var(--blue);color:inherit;cursor:pointer}
+button,select{background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:10px 15px;font-weight:590}
+button:hover,select:hover{background:#f1f3f3;border-color:#95aabb}
+button:active{transform:translateY(1px)}
+button[aria-pressed=true]{background:#e1ebf8;border-color:#7c99bb;color:#1f4264}
+button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #ca702a;outline-offset:3px}
+main{width:min(1000px,92vw);margin:auto;padding-bottom:24px}
+header,.brand,.row,.spread,.ticks,.play,.stack,footer,summary{display:flex;align-items:center;gap:12px}
+header,.spread,.ticks,footer,summary{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding:17px 0}
+.brand{font:680 24px Gro;letter-spacing:-1px;gap:9px}
+.brand svg{width:24px;height:33px}
+.brand span{margin-left:9px;padding-left:17px;border-left:1px solid #bfc5c8;font:560 15px Fig;letter-spacing:0}
+.volume,input[type=range]{width:102px}
+.hint,footer,.caption,small{font-size:14px;color:var(--muted)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3,.num,.preset b,.small,#name,.title{font-family:Gro,sans-serif}
+h1{font-size:clamp(40px,5vw,56px);font-weight:560;letter-spacing:-.06em;line-height:1}
+.intro{padding:24px 0 20px}
+.intro p{max-width:650px;font-size:17px;color:var(--muted);margin-top:9px}
+.presets{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+.preset{display:grid;grid-template-columns:20px 1fr;column-gap:11px;align-items:center;padding:15px 14px;text-align:left;border-radius:12px}
+.preset b{font-weight:570;font-size:20px;letter-spacing:-.035em;line-height:1.25}
+.preset .num{font-size:12px;color:var(--muted)}
+.preset small{grid-column:2;font-size:13px;font-weight:490}
+.preset[aria-pressed=true]{background:#dce8f8;color:var(--night);box-shadow:inset 0 0 0 .5px var(--blue)}
+.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:26px}
+.dark{background:var(--night);border-radius:17px;color:white;min-width:0;padding:22px;display:flex;flex-direction:column;justify-content:space-between}
+.small{font-size:11px;letter-spacing:.1em;font-weight:600;text-transform:uppercase}
+#name{font-weight:550;font-size:26px;letter-spacing:-.05em}
+#now{color:var(--warm)}
+#wave{display:block;width:100%;height:132px;margin-top:6px}
+.ticks{font:12px Gro;color:#b2c4db;gap:0}
+.legend{display:flex;gap:18px;margin-top:14px;color:#d4e2ef;font-size:13px}
+.legend i{display:inline-block;vertical-align:middle;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.play{margin-top:19px;gap:9px}
+.play button{flex:1;padding:10px 4px;background:#2b415b;border-color:#445c76;font-size:15px}
+.play button:hover{background:#3e5770}
+.play #pair{background:var(--warm);color:var(--night);border-color:var(--warm)}
+.play #pair:hover{background:#f5ce9e}
+#compare{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;background:none;color:#f3f6fc;border:1px solid #5c7188;font-size:14px;margin-top:10px}
+#compare:hover{background:#2b415b}
+.panel{display:flex;flex-direction:column;justify-content:space-between;gap:16px;padding:5px 0}
+h3,h2{font-size:18px;line-height:1.2;letter-spacing:-.03em;font-weight:610}
+.stack{gap:5px;margin:10px 0 7px}
+.stack button{flex:1;font-size:14px;padding:9px 4px;min-width:0}
+.panel p{color:var(--muted);font-size:14px;line-height:1.35;min-height:2.7em}
+#strength{width:100%;display:block;margin:10px 0 5px}
+output{font:570 15px Gro;color:var(--blue)}
+.monitor{border-top:1px solid var(--line);margin-top:23px;padding:15px 0;flex-wrap:wrap;font-size:14px}
+.monitor label,.monitor .row{display:flex;align-items:center;gap:7px;cursor:pointer}
+.monitor select{padding:7px 8px}
+.monitor input{width:16px;height:16px;margin:0}
+#export{background:var(--ink);color:white;border-color:var(--ink);min-width:155px}
+#export:hover{background:var(--blue)}
+#msg{font-size:14px;color:var(--muted);margin-bottom:18px}
+details{border-top:1px solid var(--line)}
+summary{padding:17px 0;list-style:none;font:600 18px Gro;letter-spacing:-.035em;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font-size:22px}
+details[open] summary:after{content:'−'}
+#test{display:grid;grid-template-columns:minmax(200px,310px) 1fr;gap:32px;align-items:center;padding-bottom:22px}
+#board{position:relative;display:block;padding:0;width:100%;aspect-ratio:1;overflow:hidden;cursor:crosshair;touch-action:manipulation;border:0}
+#board svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#veil{opacity:0}
+#veil.fade{animation:gone 450ms ease-in}
+@keyframes gone{from{opacity:1}to{opacity:0}}
+#test p{max-width:470px;margin:12px 0;color:var(--muted)}
+#boardText{font-weight:650}
+#test .row{flex-wrap:wrap;gap:7px}
+footer{border-top:1px solid var(--line);padding:17px 0}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){#veil.fade{animation:none}}
+@media(max-width:890px){.grid{gap:20px;grid-template-columns:1fr 1fr}.stack button{font-size:13px}.dark{padding:15px}.preset{padding:11px;column-gap:3px}.preset small{font-size:12px}.monitor{gap:14px}.play button{font-size:14px}}
+@media(max-width:740px){main{max-width:535px}.grid{grid-template-columns:1fr;gap:15px}.presets{grid-template-columns:1fr 1fr;gap:7px;margin-bottom:12px}.intro{padding:18px 0 14px}.intro p{font-size:15px}.brand span{display:none}header{padding:11px 0}.preset{padding:10px;column-gap:6px}.preset b{font-size:17px}.panel{gap:14px}.panel p{min-height:0}#wave{height:93px}#name{font-size:22px}.legend{margin-top:10px}.play{margin-top:12px}.monitor{justify-content:start;font-size:14px;margin-top:14px}#export{width:100%}#test{grid-template-columns:1fr;gap:13px}#board{max-width:350px;margin:auto}footer{font-size:12px}.stack button{padding:9px 1px}.spread{gap:7px}}
+@media(max-width:370px){.stack button{font-size:12px}.preset small{font-size:11px}.dark{padding:12px}.play{gap:5px}.play button{font-size:13px}.panel p{font-size:13px}.monitor label{font-size:13px}}
+</style></head>
+<body><main>
+<header><div class="brand">VO_ICON Vo<span>Sound studies</span></div><label class="row hint">Level<input type="range" id="level" min="0" max="100" value="72"></label></header>
+<div class="intro"><h1>Fold</h1><p>One stone, one gesture. Pick a texture to hear a placement followed by a capture.</p></div>
+<div class="presets" id="presets"></div>
+<div class="grid">
+<section class="dark">
+<div class="spread"><h2 id="name">Honed</h2><span id="now" class="small" aria-live="polite">Ready</span></div>
+<div><svg id="wave" role="img" viewBox="0 0 600 154" preserveAspectRatio="none" aria-label="Amplitude of the dry landing and the added resonance on a capture"></svg>
+<div class="ticks"><span>0</span><span>40</span><span>80</span><span>120</span><span>160 ms</span></div>
+<div class="legend"><span><i style="background:#95bfec"></i>Contact</span><span><i style="background:#efbd82"></i>Capture bend</span></div></div>
+<div><div class="play"><button id="dry">Place</button><button id="wet">Capture</button><button id="pair">Play pair</button></div>
+<button id="compare">Compare with original</button></div>
+</section>
+<section class="panel">
+<div><h3>Contact</h3><div class="stack" id="faces"></div><p id="faceText"></p></div>
+<div><h3>Capture bend</h3><div class="stack" id="tails"></div><p id="tailText"></p></div>
+<div><div class="spread"><h3><label for="strength">Bend level</label></h3><output for="strength" id="value"></output></div>
+<input type="range" id="strength" min="0" max="125" step="1" value="92"></div>
+</section></div>
+<div class="monitor spread">
+<label><input type="checkbox" id="slow">Half speed</label><label><input type="checkbox" id="phone">Small speaker</label>
+<button id="run">Play 8 moves</button><button id="export">Save WAV set</button></div>
+<p id="msg" role="status">Choose a contact and a bend to mix your own. Playback settings only affect what you hear here.</p>
+<details id="drawer"><summary>Try it on a Vo board</summary><div id="test">
+<button id="board" aria-label="Place a stone"><svg id="base" viewBox="0 0 1 1"></svg><svg id="veil" viewBox="0 0 1 1"></svg></button><div>
+<div id="boardText" role="status"></div>
+<p>Tap the gap below the two black stones to hear a capture. Change the texture and replay the lesson, or try a few moves from the self-play record.</p>
+<div class="row"><button id="lesson">Reset lesson</button><button id="take">Take two</button><button id="blank">Empty board</button><button id="record">Play 8 moves</button></div>
+</div></div></details>
+<footer><span>Vo · Fold</span><span>24 kHz · Mono · 16-bit PCM</span></footer>
+</main><script>/* SCRIPT */</script></body></html>
