@@ -194,8 +194,12 @@ the point. An earlier wood resonance dominated the contact and a layer of
 filtered air sounded scratchy on repeat. This version uses a small pitch drop
 and a widening stereo image instead. Both colours share the same sounds.
 
-A capture adds one softer inward sound 108 ms later. This leaves the placement
-distinct and keeps a large capture from turning into a series of clicks.
+The pulse now pairs a lower body with a brief, brighter copy of the contact.
+A capture starts one softer swell 108 ms later, panned towards the mean
+horizontal position of the removed stones. Compare a single stone on the
+left with a group of eight on the right. The bigger group sounds lower and
+longer. Beyond eight the pitch stays put so the pickup stays short even
+when a whole corner disappears. Both cues stay near centre for headphones.
 Passes, aiming, undo, setup and history navigation stay quiet. In a live game
 wait for a confirmed move. Loading the position or catching up after a
 disconnect should never replay a burst of moves. Keep invitation and other

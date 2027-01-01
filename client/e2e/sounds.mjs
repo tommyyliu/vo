@@ -11,7 +11,7 @@ await page.addInitScript(() => {
   window.played = [];
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (time, ...args) {
-    window.played.push(time);
+    window.played.push({ time, rate: this.playbackRate.value });
     return start.call(this, time, ...args);
   };
 });
@@ -41,7 +41,8 @@ await page.waitForLoadState("networkidle");
 await clickBoard(page, 0.5, 0.5);
 await page.waitForFunction(() => window.played.length >= 2, null, { timeout: 3000 });
 const times = await played();
-check(times.length === 2 && Math.round((times[1] - times[0]) * 1000) === 108, "taking two stones adds one pickup 108 ms after placement");
+check(times.length === 2 && Math.round((times[1].time - times[0].time) * 1000) === 108, "taking two stones adds one pickup 108 ms after placement");
+check(Math.abs(times[1]?.rate - 1.04) < 0.001, "the pickup rate reflects the two stones removed");
 
 await board("/analysis?size=9");
 await clickBoard(page, 0.5, 0.5);

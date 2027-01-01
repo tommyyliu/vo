@@ -46,6 +46,16 @@ export function silenceBoard(): void {
   void audio?.close().catch(() => {});
 }
 
+function connectAt(audio: AudioContext, source: AudioBufferSourceNode, x: number): void {
+  if (!audio.createStereoPanner) {
+    source.connect(audio.destination);
+    return;
+  }
+  const pan = audio.createStereoPanner();
+  pan.pan.value = (x - 0.5) * 0.6;
+  source.connect(pan).connect(audio.destination);
+}
+
 /** One soft pulse per placement and a single inward movement for any number taken. */
 export async function soundMove({ move, removed }: Played): Promise<void> {
   const audio = context;
@@ -63,18 +73,15 @@ export async function soundMove({ move, removed }: Played): Promise<void> {
     const stone = audio.createBufferSource();
     stone.buffer = placement;
     stone.playbackRate.value = rate;
-    if (audio.createStereoPanner) {
-      const pan = audio.createStereoPanner();
-      pan.pan.value = (move.x - 0.5) * 0.32;
-      stone.connect(pan).connect(audio.destination);
-    } else {
-      stone.connect(audio.destination);
-    }
+    connectAt(audio, stone, move.x);
     stone.start(start);
     if (capture) {
       const lift = audio.createBufferSource();
       lift.buffer = capture;
-      lift.connect(audio.destination);
+      // Lower the pickup with each doubling, capped at eight stones.
+      lift.playbackRate.value = 1.18 - 0.14 * Math.min(3, Math.log2(removed.length));
+      const centre = removed.reduce((sum, stone) => sum + stone.x, 0) / removed.length;
+      connectAt(audio, lift, centre);
       lift.start(start + 0.108);
     }
   } catch {
