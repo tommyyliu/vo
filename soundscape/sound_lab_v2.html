@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vo Sound Lab v2</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased">
+  <div class="max-w-5xl mx-auto p-4 sm:p-6 space-y-5">
+    <header class="flex flex-wrap items-baseline justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div>
+        <h1 class="text-xl font-semibold tracking-tight">Vo Sound Lab <span class="text-[var(--muted-foreground)] font-normal">v2</span></h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          Phase-coherent modal synthesis + stereo tabletop room IR, loudness-matched against Astra's baseline WAVs.
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="status" class="text-xs font-mono text-[var(--muted-foreground)]">Tap any preset or the board</span>
+        <button id="btn-copy" class="px-2.5 py-1 rounded-full text-xs border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition cursor-pointer">
+          Copy preset
+        </button>
+      </div>
+    </header>
+
+    <!-- Full Presets -->
+    <section class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-medium">Sound families <span class="text-[var(--muted-foreground)] font-normal">(click selects both placement &amp; capture)</span></span>
+        <label class="flex items-center gap-1.5 text-[var(--muted-foreground)] cursor-pointer select-none">
+          <input id="opt-match" type="checkbox" checked class="accent-[var(--primary)]" />
+          <span>Loudness-matched A/B</span>
+        </label>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2" id="presets"></div>
+    </section>
+
+    <!-- Mix & Match Strip -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+      <div class="flex items-center gap-2 flex-wrap min-w-0">
+        <span class="text-[var(--muted-foreground)] w-16 shrink-0">Placement</span>
+        <div id="pick-place" class="flex flex-wrap gap-1.5"></div>
+      </div>
+      <div class="hidden sm:block w-px h-6 bg-[var(--border)]"></div>
+      <div class="flex items-center gap-2 flex-wrap min-w-0">
+        <span class="text-[var(--muted-foreground)] w-16 shrink-0">Capture</span>
+        <div id="pick-cap" class="flex flex-wrap gap-1.5"></div>
+      </div>
+    </section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Interactive Voronoi Tap-Board -->
+      <section class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-medium">Tap-board</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Pans with X, subtly damps beside neighbors.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btn-rally" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+              Play rally
+            </button>
+            <button id="btn-clear" class="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
+              Clear
+            </button>
+          </div>
+        </div>
+        <div class="w-full max-w-[380px] mx-auto aspect-square rounded-lg overflow-hidden border border-[var(--border)]">
+          <canvas id="board" class="w-full h-full block cursor-crosshair touch-none"></canvas>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+          <span id="board-info" class="font-mono tabular-nums">0 stones · Black to play</span>
+          <span id="combo-info" class="font-mono"></span>
+        </div>
+      </section>
+
+      <!-- Audition, Controls & Scopes -->
+      <section class="lg:col-span-7 flex flex-col gap-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-medium">Audition</h2>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="btn-ab-move" class="px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
+                A/B Move
+              </button>
+              <button id="btn-ab-cap" class="px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
+                A/B Capture 5
+              </button>
+              <button id="btn-rapid" class="px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
+                6 rapid moves
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <button data-trigger="black" class="trigger px-3 py-2 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition cursor-pointer text-left">
+              <div class="font-medium">Black stone</div>
+              <div class="text-[var(--muted-foreground)]">Open space</div>
+            </button>
+            <button data-trigger="white" class="trigger px-3 py-2 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition cursor-pointer text-left">
+              <div class="font-medium">White stone</div>
+              <div class="text-[var(--muted-foreground)]">Open space</div>
+            </button>
+            <button data-trigger="self" class="trigger px-3 py-2 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition cursor-pointer text-left">
+              <div class="font-medium">Self-capture</div>
+              <div class="text-[var(--muted-foreground)]">No-op pass</div>
+            </button>
+            <button data-trigger="cap1" class="trigger px-3 py-2 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition cursor-pointer text-left">
+              <div class="font-medium">Capture 1</div>
+              <div class="text-[var(--muted-foreground)]">Single lift</div>
+            </button>
+            <button data-trigger="cap5" class="trigger px-3 py-2 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition cursor-pointer text-left">
+              <div class="font-medium">Capture 5</div>
+              <div class="text-[var(--muted-foreground)]">Small group</div>
+            </button>
+            <button data-trigger="cap15" class="trigger px-3 py-2 rounded-lg text-xs border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition cursor-pointer text-left">
+              <div class="font-medium">Capture 15</div>
+              <div class="text-[var(--muted-foreground)]">Large group</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 text-xs">
+          <h2 class="text-sm font-medium">Feel &amp; space</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3">
+            <label class="flex flex-col gap-1 text-[var(--muted-foreground)]">
+              <span class="flex justify-between"><span>Volume</span><span id="vol-val" class="font-mono tabular-nums text-[var(--foreground)]">90%</span></span>
+              <input id="vol" type="range" min="15" max="160" value="90" class="accent-[var(--primary)]" />
+            </label>
+            <label class="flex flex-col gap-1 text-[var(--muted-foreground)]">
+              <span class="flex justify-between"><span>Room air (tabletop IR)</span><span id="room-val" class="font-mono tabular-nums text-[var(--foreground)]">45%</span></span>
+              <input id="room" type="range" min="0" max="100" value="45" class="accent-[var(--primary)]" />
+            </label>
+            <label class="flex flex-col gap-1 text-[var(--muted-foreground)]">
+              <span class="flex justify-between"><span>B/W contrast</span><span id="bw-val" class="font-mono tabular-nums text-[var(--foreground)]">55%</span></span>
+              <input id="bw" type="range" min="0" max="100" value="55" class="accent-[var(--primary)]" />
+            </label>
+            <label class="flex flex-col gap-1 text-[var(--muted-foreground)]">
+              <span class="flex justify-between"><span>Brightness tilt</span><span id="bright-val" class="font-mono tabular-nums text-[var(--foreground)]">0</span></span>
+              <input id="bright" type="range" min="-4" max="4" step="0.5" value="0" class="accent-[var(--primary)]" />
+            </label>
+            <label class="flex flex-col gap-1 text-[var(--muted-foreground)]">
+              <span class="flex justify-between"><span>Capture delay</span><span id="delay-val" class="font-mono tabular-nums text-[var(--foreground)]">46 ms</span></span>
+              <input id="delay" type="range" min="20" max="120" value="46" class="accent-[var(--primary)]" />
+            </label>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-3">
+              <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                <input id="opt-pan" type="checkbox" checked class="accent-[var(--primary)]" />
+                <span>Stereo pan</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer select-none">
+                <input id="opt-scale" type="checkbox" checked class="accent-[var(--primary)]" />
+                <span>Scale by count</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dual Envelope + Spectrum Scope -->
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-sm font-medium">Envelope &amp; spectrum</h2>
+            <span id="scope-label" class="text-xs font-mono text-[var(--muted-foreground)]">Ready</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div class="h-24 rounded-lg border border-[var(--border)] bg-[var(--content)] overflow-hidden">
+              <canvas id="scope-env" class="w-full h-full block"></canvas>
+            </div>
+            <div class="h-24 rounded-lg border border-[var(--border)] bg-[var(--content)] overflow-hidden">
+              <canvas id="scope-fft" class="w-full h-full block"></canvas>
+            </div>
+          </div>
+          <p id="palette-notes" class="text-xs text-[var(--muted-foreground)] leading-relaxed"></p>
+        </div>
+      </section>
+    </div>
+
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 text-xs text-[var(--muted-foreground)] space-y-1">
+      <div class="font-medium text-[var(--foreground)] text-sm">What changed from v1</div>
+      <p>
+        v1 fed continuous white noise through high-Q bandpass filters, which creates grainy, airy modulation instead of a solid struck body.
+        v2 replaces that with <span class="text-[var(--foreground)]">phase-coherent modal synthesis</span> at 48 kHz: damped pitch-gliding sine/triangle bodies, non-harmonic mineral/wood partials locked at phase 0, a sub-2 ms rounded contact impulse, gentle <span class="font-mono text-[var(--foreground)]">tanh</span> punch, and a decorrelated stereo <span class="font-mono text-[var(--foreground)]">ConvolverNode</span> tabletop room IR (toggle <span class="text-[var(--foreground)]">Room air</span> to hear the difference).
+      </p>
+    </section>
+  </div>
+
+  <script>
+    const CURRENT_PLACEMENT_B64 = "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J/8M/x7/EP8X/xf/Ev8g/xD/K/8Q/zn/E/9I/xj/Wf8g/2z/Kv+B/zb/lv9F/63/Vf/F/2f/3f97//b/kP8OAKb/JwC+/z8A1v9WAO7/bAAHAIIAIACVADgApwBQALgAZgDGAHwA0gCQANsAowDjALQA5wDCAOkAzwDoANkA5QDhAN8A5gDWAOgAywDoAL0A5ACtAN4AmwDVAIcAygBxALwAWgCsAEMAmgAqAIYAEgBxAPn/WwDh/0QAyv8sALP/FACe//3/iv/m/3j/z/9n/7r/Wf+l/03/kv9D/4D/O/9w/zX/Yv8x/1X/MP9L/zH/Qv80/zz/Of83/0H/Nf9K/zX/Vf83/2L/O/9w/0H/gP9J/5H/VP+j/1//t/9t/8r/fP/f/43/9P+f/wgAsf8dAMX/MQDZ/0UA7v9YAAIAagAXAHsALACKAEAAmABTAKQAZQCvAHYAtwCGAL0AlADBAKEAwwCsAMMAtQDAALsAuwDAALQAwgCrAMIAoAC/AJMAugCEALMAcwCqAGIAnwBPAJIAOwCDACcAcwATAGEA/v9PAOr/PADW/ygAw/8VALL/AQCh/+7/kf/b/4T/yf93/7j/bf+n/2T/mP9d/4v/WP9+/1T/dP9T/2v/U/9j/1b/Xf9a/1n/YP9X/2f/V/9w/1j/ev9b/4b/YP+T/2f/ov9v/7H/ef/B/4T/0f+R/+L/nv/z/63/BAC9/xYAzf8mAN3/NwDu/0YA//9VABAAYwAhAHAAMQB7AEEAhgBQAI4AXwCVAGwAmwB4AJ8AggChAIwAoQCTAJ8AmQCcAJ0AlgCgAI8AoACHAJ8AfACbAHEAlgBkAI8AVQCHAEYAfAA2AHEAJgBkABUAVgAEAEcA8/83AOL/JwDS/xYAw/8GALX/9v+n/+b/m//W/5H/yP+H/7r/f/+t/3n/of90/5b/cf+N/3D/hf9w/37/cf95/3T/dv95/3T/f/9z/4b/dP+O/3b/mP96/6P/f/+u/4b/uv+N/8f/lv/V/6D/4/+r//H/t////8T/DQDR/xsA3v8oAOz/NgD6/0IACABOABYAWQAkAGMAMQBsAD4AdABKAHoAVgB/AGAAgwBpAIUAcgCGAHkAhgB+AIMAggB/AIUAegCGAHMAhQBrAIMAYgB/AFcAegBLAHMAPwBrADIAYQAkAFYAFgBLAAcAPwD5/zIA6/8kAN7/FwDR/wkAxf/7/7r/7v+v/+H/pv/V/57/yf+X/77/kv+0/47/q/+L/6P/if+c/4n/l/+K/5L/jP+P/5D/jf+U/4z/mv+N/6H/j/+o/5H/sf+V/7r/mv/E/6H/z/+o/9n/r//l/7j/8P/C//z/zP8HANb/EgDh/x4A7P8oAPj/MwADADwADgBFABkATgAkAFUALwBcADkAYQBCAGYASwBpAFMAbABaAG0AYABtAGUAawBoAGkAawBlAGwAYABsAFkAawBSAGgASgBkAEEAXwA3AFkALABSACEASQAWAEAACgA2AP//LADz/yEA6P8WAN7/CwDU/wAAyv/1/8L/6/+6/+H/s//X/67/zv+p/8b/pf++/6L/uP+h/7L/oP+t/6H/qf+i/6b/pf+k/6j/o/+s/6P/sf+k/7f/pv+9/6n/xP+s/8z/sf/U/7b/3f+8/+X/w//v/8r/+P/S/wEA2v8KAOP/EwDr/xwA9f8lAP7/LQAHADUAEAA8ABkAQgAiAEgAKgBNADIAUQA6AFQAQQBXAEcAWABMAFkAUABYAFQAVwBXAFQAWABQAFgASwBYAEYAVgA/AFMAOABPADAASwAoAEUAHwA+ABYANwANAC8AAwAnAPr/HgDx/xYA6P8NAOD/BADY//v/0f/y/8v/6v/F/+L/wP/b/7z/1P+4/87/tv/I/7T/w/+z/7//s/+7/7T/uf+1/7f/uP+2/7v/tf++/7b/w/+3/8f/uf/N/7v/0/+//9n/w//g/8f/5//M/+7/0v/1/9j//f/f/wQA5f8LAO3/EwD0/xoA+/8gAAMAJwAKAC0AEQAyABgANwAfADsAJgA/ACwAQgAxAEQANgBGADsARgA+AEYAQQBFAEQARABFAEEARgA+AEYAOgBFADUAQwAwAEAAKgA8ACMAOAAcADMAFQAuAA4AKAAHACEA//8bAPj/FADx/w0A6v8GAOT////e//j/2P/x/9T/6//P/+T/zP/f/8n/2v/G/9X/xf/R/8T/zv/D/8v/w//I/8T/x//G/8b/yP/F/8v/xf/O/8b/0v/H/9b/yf/a/8z/3//P/+T/0v/q/9b/7//b//X/3//7/+T/AADq/wYA7/8MAPX/EQD7/xcAAAAcAAYAIAAMACUAEQApABcALAAcAC8AIAAyACUANAApADUALAA2AC8ANgAyADYAMwA1ADUAMwA1ADEANQAuADUAKwA0ACcAMgAjAC8AHgAsABkAKQAUACUADgAgAAkAGwADABYA/f8RAPj/DADz/wYA7v8BAOn//P/l//f/4f/y/93/7f/a/+j/1//k/9X/4f/T/93/0v/a/9L/2P/S/9b/0v/U/9P/0//U/9P/1v/T/9j/0//b/9T/3v/V/+H/1//k/9r/6P/c/+z/3//x/+L/9f/m//r/6v/+/+7/AwDy/wcA9/8LAPv/DwAAABMABAAXAAgAGwANAB4AEQAhABUAIwAYACUAHAAnAB8AKAAhACkAJAApACUAKQAnACgAKAAnACgAJgApACQAKAAiACcAHwAmABwAJAAYACIAFQAfABEAHAANABkACQAVAAQAEgAAAA4A/P8KAPj/BgD0/wEA8P/9/+3/+v/q//b/5//y/+X/7//i/+z/4f/p/9//5v/e/+T/3f/i/93/4f/d/9//3v/f/97/3v/g/97/4f/e/+P/3//l/+D/5//h/+r/4//s/+X/7//n//L/6f/2/+z/+f/v//z/8v8AAPX/AwD4/wcA/P8KAP//DQACABAABgATAAkAFQAMABgADwAaABIAGwAVAB0AFwAeABkAHwAbAB8AHAAfAB0AHwAeAB4AHwAdAB8AHAAeABoAHgAYAB0AFgAbABQAGgARABgADgAVAAsAEwAIABAABQAOAAIACwD//wgA/P8FAPn/AQD2//7/8//8//H/+f/v//b/7f/0/+v/8f/p/+//6P/t/+f/6//n/+r/5v/p/+b/6P/m/+f/5//n/+f/5//o/+f/6v/n/+v/6P/t/+n/7v/q//D/6//y/+3/9f/v//f/8f/5//P//P/1//7/9/8BAPr/AwD8/wYA//8IAAEACgAEAA0ABgAOAAkAEAALABIADQATAA8AFAARABUAEgAWABMAFwAVABcAFQAXABYAFgAWABYAFgAVABYAFAAWABMAFQARABQADwATAA0AEQALABAACQAOAAcADAAFAAoAAgAIAAAABgD+/wMA/P8BAPr////4//3/9v/7//T/+f/z//f/8f/1//D/9P/v//L/7v/x/+7/8P/u/+//7v/v/+7/7v/u/+7/7v/u/+//7v/w/+//8f/v//L/8P/z//H/9P/y//b/8//3//T/+f/1//v/9//8//j//v/6/wAA/P8BAP3/AwD//wUAAQAGAAMACAAEAAkABgALAAcADAAJAA0ACgAOAAsADgAMAA8ADQAPAA4AEAAPABAADwAQABAADwAQAA8AEAAOAA8ADgAPAA0ADgALAA0ACgAMAAkACwAHAAoABgAJAAQABwADAAYAAQAEAAAAAwD+/wEA/f8AAPv//v/6//3/+f/7//f/+v/2//n/9v/4//X/9//0//b/9P/1//P/9P/z//T/8//0//P/8//z//P/9P/z//T/9P/1//T/9f/0//b/9f/3//b/+P/3//n/9//6//j/+//5//3/+//+//z////9/wAA/v8BAP//AgAAAAQAAgAFAAMABgAEAAcABQAHAAYACAAHAAkACAAJAAgACgAJAAoACQALAAoACwAKAAsACgALAAsACgALAAoACgAKAAoACQAKAAgACQAIAAkABwAIAAYABwAFAAYABAAFAAMABAACAAMAAQACAAAAAQD//wAA/v////3//v/8//3/+//8//r/+//5//v/+f/6//j/+f/4//n/+P/4//j/+P/3//j/9//4//j/+P/4//j/+P/4//j/+P/5//j/+f/5//r/+f/6//r/+//6//z/+//9//z//f/8//7//f////7/AAD//wAA//8BAAAAAgABAAMAAgADAAIABAADAAUABAAFAAQABgAFAAYABQAGAAYABgAGAAcABgAHAAcABwAHAAcABwAHAAcABgAHAAYABgAGAAYABgAGAAUABQAFAAUABAAEAAMABAADAAMAAgADAAIAAgABAAEAAAABAAAAAAD//wAA/v////7//v/9//7//f/9//z//f/8//z//P/8//v//P/7//v/+//7//v/+//7//v/+//7//v/+//7//v/+//7//v/+//8//v//P/8//z//P/9//z//f/9//7//f/+//7//v/+////////////AAAAAAAAAAABAAEAAQABAAIAAQACAAIAAwACAAMAAwADAAMAAwADAAQAAwAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAADAAMAAwADAAMAAwACAAMAAgACAAIAAgABAAIAAQABAAEAAQAAAAAAAAAAAAAAAAD////////////////+//7//v/+//7//v/9//7//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/+//7//v/+//7//v/+//7//v/+/////////////////wAA//8AAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAgABAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAEAAQABAAEAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////////////////////////////////////////////////v////7//v/+//7///////////////////////////////////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP//////////////////////////////////////////////////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+    const CURRENT_CAPTURE_B64 = "UklGRiwZAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/////////////////////////////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAEAAQABAAAAAAAAAAAAAAAAAAAAAAAAAP/////////////////////////////////////+//7//v/+/////////////////////////////////wAAAAAAAAAAAAAAAAEAAQABAAEAAQABAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAgACAAIAAQABAAEAAQABAAEAAAAAAAAAAAD//////////////v/+//7//v/+//3//f/9//3//f/9//3//f/9//3//f/9//3//f/+//7//v/+//7/////////AAAAAAAAAAABAAEAAQACAAIAAgADAAMAAwADAAMABAAEAAQABAAEAAQABAAEAAQABAAEAAQAAwADAAMAAwACAAIAAgABAAEAAAAAAAAA//////7//v/+//3//f/8//z//P/8//v/+//7//v/+//7//v/+//7//v/+//7//z//P/8//z//f/9//7//v//////AAAAAAEAAQACAAMAAwAEAAQABQAFAAUABgAGAAYABgAHAAcABwAHAAcABwAGAAYABgAGAAUABQAEAAQAAwADAAIAAgABAAAAAAD///7//v/9//3//P/7//v/+v/6//n/+f/4//j/+P/4//j/+P/4//j/+P/4//j/+f/5//n/+v/7//v//P/9//7//v///wAAAQACAAMABAAFAAUABgAHAAgACAAJAAkACgAKAAoACwALAAsACwAKAAoACgAJAAkACAAIAAcABgAFAAQAAwACAAEAAAD///7//f/8//v/+v/5//n/+P/3//b/9v/1//T/9P/0//P/8//z//P/8//0//T/9P/1//b/9v/3//j/+f/6//z//f/+////AQACAAMABQAGAAcACQAKAAsADAANAA4ADgAPAA8ADwAQABAAEAAPAA8ADgAOAA0ADAALAAoACQAIAAcABQAEAAIAAQD///7//P/7//r/+P/3//b/9P/z//L/8f/w//D/7//v/+7/7v/u/+7/7v/u/+//8P/w//H/8//0//X/9//4//r//P/9////AQADAAUABwAJAAsADQAOABAAEQATABQAFQAVABYAFgAWABYAFgAWABUAFAATABIAEQAPAA4ADAAKAAgABgAEAAIAAAD+//v/+f/3//X/8//x//D/7v/s/+v/6v/p/+j/5//n/+f/5//n/+f/6P/o/+n/6//s/+7/7//x//P/9f/4//r//f///wIABQAHAAoADQAPABIAFAAWABgAGQAbABwAHQAeAB4AHwAeAB4AHQAdABsAGgAYABYAFAASABAADQAKAAgABQACAP///P/5//b/8//x/+7/7P/p/+f/5f/j/+L/4f/g/9//3v/e/97/3v/f/+D/4f/j/+T/5v/o/+v/7v/x//T/9//6//7/AQAFAAkADAAQABMAFgAZABwAHwAhACMAJQAmACcAKAAoACgAKAAnACYAJAAiACAAHgAbABgAFQASAA8ACwAHAAMAAAD8//j/9P/w/+z/6f/m/+L/3//d/9r/2P/X/9X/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";
+
+    const PALETTES = [
+      {
+        id: "thock",
+        name: "Mahogany & shell",
+        tag: "Board-game",
+        summary: "Addictive weighted thock with shell knock & dry bowl-drop capture.",
+        notes: "Two-body damped knock (152 & 295 Hz with contact chirp) plus tight phase-locked shell modes (740 / 1380 / 2290 Hz, <10 ms decay) and soft tanh warmth. Capture sounds like stones dropping softly into a wooden lid.",
+      },
+      {
+        id: "river",
+        name: "River slate",
+        tag: "Default match",
+        summary: "Cool honed soapstone on cork/felt — matches Slate & sand visually.",
+        notes: "Grounded 196 Hz mineral core + four dry inharmonic stone partials (680 / 1210 / 2040 / 3180 Hz). Capture lifts and sets stones into a muted slate dish, adding a calm low release cushion on larger groups.",
+      },
+      {
+        id: "ceramic",
+        name: "Matte ceramic",
+        tag: "Architectural",
+        summary: "Clean stoneware tap on linen — precise and fatigue-free.",
+        notes: "Bright, dry porcelain modes (945 / 1790 / 2940 Hz) on a feather-light 268 Hz knock. Captures gather gently across a restrained pentatonic lift without ringing.",
+      },
+      {
+        id: "felt",
+        name: "Felt & walnut",
+        tag: "Ultra-calm",
+        summary: "Deep velvet thud rolled off above 2.6 kHz for quiet focus.",
+        notes: "Warm low-mid weighted disc settling into heavy wool felt (128 & 255 Hz, zero shrill edge). Captures are a barely-there soft tuck and exhale.",
+      },
+      {
+        id: "chime",
+        name: "Voronoi chime",
+        tag: "Continuous",
+        summary: "Tactile mallet kissed with a subtle pentatonic tint tied to board position.",
+        notes: "Directly reflects Vo's continuous space: X/Y position subtly shifts a whisper-quiet D-pentatonic woodblock harmonic under the solid attack. Captures breathe out a soft harmonic fifth/fourth.",
+      },
+      {
+        id: "glass",
+        name: "Frosted glass",
+        tag: "Luminous",
+        summary: "Heavy frosted bead on matte leather — crisp yet soft-edged.",
+        notes: "Cushioned 218 Hz impact with tightly damped glassy modes (1490 / 2840 / 4120 Hz, 6–16 ms decay) so it sparkles cleanly without lingering bell ring.",
+      },
+      {
+        id: "current",
+        name: "Current (Astra)",
+        tag: "Baseline",
+        summary: "Exact repo placement.wav & capture.wav (108 ms offset).",
+        notes: "Original WAVs from client/src/lib/board/. Loudness-matched when the toggle above is checked so comparison judges tone and timing, not volume.",
+      },
+    ];
+
+    const SHORT = {
+      thock: "Mahogany",
+      river: "Slate",
+      ceramic: "Ceramic",
+      felt: "Felt",
+      chime: "Chime",
+      glass: "Glass",
+      current: "Current",
+    };
+
+    const PENTATONIC = [1.0, 1.12246, 1.25992, 1.49831, 1.68179, 2.0]; // D E F# A B D
+    const CURRENT_RATES = [1, 0.982, 1.025, 0.997, 0.985, 1.011];
+
+    let placeId = "river";
+    let capId = "river";
+    let currentRateIdx = 0;
+
+    let audioCtx = null;
+    let masterGain = null;
+    let dryBus = null;
+    let wetSend = null;
+    let convolver = null;
+    let tiltFilter = null;
+    let currentBuffers = { placement: null, capture: null };
+    let currentNorm = { placement: 1, capture: 1 };
+
+    let lastEnv = new Float32Array(260);
+    let lastFft = new Float32Array(64);
+    let lastScopeLabel = "Ready";
+
+    let stones = [];
+    let fades = [];
+    let toMove = "B";
+    let pulseRing = null;
+    let timers = [];
+
+    function b64ToArrayBuffer(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    function computeRms(buf, maxSec = 0.09) {
+      const sr = buf.sampleRate;
+      const n = Math.min(buf.length, Math.floor(sr * maxSec));
+      let sum = 0;
+      for (let c = 0; c < buf.numberOfChannels; c++) {
+        const d = buf.getChannelData(c);
+        for (let i = 0; i < n; i++) sum += d[i] * d[i];
+      }
+      return Math.sqrt(sum / Math.max(1, n * buf.numberOfChannels));
+    }
+
+    // Decorrelated stereo early-reflection tabletop + tiny matte room IR (~95 ms)
+    function makeRoomIR(ctx) {
+      const sr = ctx.sampleRate;
+      const len = Math.floor(sr * 0.095);
+      const ir = ctx.createBuffer(2, len, sr);
+      const tapsL = [
+        [0.0041, 0.34], [0.0079, 0.24], [0.0131, 0.17], [0.0197, 0.12],
+        [0.0283, 0.085], [0.0391, 0.055], [0.0537, 0.034], [0.0713, 0.018],
+      ];
+      const tapsR = [
+        [0.0053, 0.32], [0.0094, 0.23], [0.0149, 0.16], [0.0221, 0.11],
+        [0.0317, 0.08], [0.0439, 0.05], [0.0589, 0.03], [0.0761, 0.016],
+      ];
+      for (let ch = 0; ch < 2; ch++) {
+        const data = ir.getChannelData(ch);
+        const taps = ch === 0 ? tapsL : tapsR;
+        let seed = ch === 0 ? 0x51a7e1 : 0xc0ffee;
+        const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2147483648) - 1;
+        // Discrete damped reflections
+        for (const [sec, g] of taps) {
+          const idx = Math.floor(sec * sr);
+          if (idx < len) data[idx] += g * (ch === 0 ? 1 : -1);
+        }
+        // Very subtle smoothed diffuse tail so reflections melt naturally
+        let lp = 0;
+        for (let i = Math.floor(0.006 * sr); i < len; i++) {
+          const t = i / sr;
+          const env = Math.exp(-t / 0.022) * (1 - Math.exp(-(t - 0.006) / 0.005));
+          const x = rnd() * 0.045 * env;
+          lp += 0.18 * (x - lp);
+          data[i] += lp;
+        }
+        // One-pole lowpass across entire IR to keep room matte, never metallic
+        let lp2 = 0;
+        const a = 1 - Math.exp(-2 * Math.PI * 2400 / sr);
+        for (let i = 0; i < len; i++) {
+          lp2 += a * (data[i] - lp2);
+          data[i] = lp2;
+        }
+      }
+      return ir;
+    }
+
+    async function ensureAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+        tiltFilter = audioCtx.createBiquadFilter();
+        tiltFilter.type = "highshelf";
+        tiltFilter.frequency.value = 1800;
+        tiltFilter.gain.value = 0;
+
+        const comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.value = -8;
+        comp.knee.value = 10;
+        comp.ratio.value = 5;
+        comp.attack.value = 0.002;
+        comp.release.value = 0.06;
+
+        masterGain = audioCtx.createGain();
+        dryBus = audioCtx.createGain();
+        wetSend = audioCtx.createGain();
+        convolver = audioCtx.createConvolver();
+        convolver.buffer = makeRoomIR(audioCtx);
+
+        dryBus.connect(tiltFilter);
+        wetSend.connect(convolver).connect(tiltFilter);
+        tiltFilter.connect(masterGain).connect(comp).connect(audioCtx.destination);
+
+        const [pl, cap] = await Promise.all([
+          audioCtx.decodeAudioData(b64ToArrayBuffer(CURRENT_PLACEMENT_B64)),
+          audioCtx.decodeAudioData(b64ToArrayBuffer(CURRENT_CAPTURE_B64)),
+        ]);
+        currentBuffers.placement = pl;
+        currentBuffers.capture = cap;
+        // Target RMS parity (~0.13 on 90ms window)
+        currentNorm.placement = Math.min(2.4, 0.13 / Math.max(0.01, computeRms(pl, 0.09)));
+        currentNorm.capture = Math.min(2.8, 0.09 / Math.max(0.01, computeRms(cap, 0.13)));
+        applyMixer();
+      }
+      if (audioCtx.state !== "running") await audioCtx.resume();
+    }
+
+    function getOpts() {
+      return {
+        volume: Number(document.getElementById("vol").value) / 100,
+        room: Number(document.getElementById("room").value) / 100,
+        bw: Number(document.getElementById("bw").value) / 100,
+        bright: Number(document.getElementById("bright").value),
+        capDelayMs: Number(document.getElementById("delay").value),
+        pan: document.getElementById("opt-pan").checked,
+        scale: document.getElementById("opt-scale").checked,
+        match: document.getElementById("opt-match").checked,
+      };
+    }
+
+    function applyMixer() {
+      if (!audioCtx) return;
+      const o = getOpts();
+      masterGain.gain.value = o.volume;
+      dryBus.gain.value = 1.0 - o.room * 0.15;
+      wetSend.gain.value = o.room * 0.58;
+      tiltFilter.gain.value = o.bright * 2.0;
+    }
+
+    function rndGen(seed) {
+      let s = seed >>> 0;
+      return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2147483648) - 1;
+    }
+
+    // Core sample-accurate modal synthesis renderer (48kHz AudioBuffer)
+    function renderModal(sr, { dur, bodies = [], modes = [], click = null, sat = 1.3, lpFc = 5600, pitch = 1, seed = 1, targetRms = 0.145, normWindow = 0.08 }) {
+      const n = Math.floor(sr * dur);
+      const data = new Float32Array(n);
+      const bPh = new Float64Array(bodies.length);
+      const mPh = new Float64Array(modes.length);
+      const rnd = rndGen(seed);
+      let clickLp = 0;
+      let outLp = 0;
+      const aOut = 1 - Math.exp(-2 * Math.PI * lpFc / sr);
+      const invSr = 1 / sr;
+      const twoPi = 2 * Math.PI;
+      const tanhSat = sat > 1 ? Math.tanh(sat) : 1;
+
+      for (let i = 0; i < n; i++) {
+        const t = i * invSr;
+        let s = 0;
+        for (let k = 0; k < bodies.length; k++) {
+          const [fInf, chirp, tauP, amp, tauD, atk, tri = 0] = bodies[k];
+          const f = fInf * pitch * (1 + chirp * Math.exp(-t / tauP));
+          bPh[k] += twoPi * f * invSr;
+          const env = (1 - Math.exp(-t / atk)) * Math.exp(-t / tauD);
+          let w = Math.sin(bPh[k]);
+          if (tri > 0) {
+            const pNorm = (bPh[k] / twoPi) % 1;
+            const tr = pNorm < 0.5 ? 4 * pNorm - 1 : 3 - 4 * pNorm;
+            w = w * (1 - tri) + tr * tri;
+          }
+          s += amp * env * w;
+        }
+        for (let k = 0; k < modes.length; k++) {
+          const [fInf, chirp, tauP, amp, tauD, atk] = modes[k];
+          const f = fInf * pitch * (1 + chirp * Math.exp(-t / tauP));
+          mPh[k] += twoPi * f * invSr;
+          const env = (1 - Math.exp(-t / atk)) * Math.exp(-t / tauD);
+          s += amp * env * Math.sin(mPh[k]);
+        }
+        if (click) {
+          const [cAmp, cDur, cFc] = click;
+          if (t < cDur) {
+            const win = Math.pow(Math.sin(Math.PI * t / cDur), 1.4);
+            const aC = 1 - Math.exp(-2 * Math.PI * cFc / sr);
+            clickLp += aC * (rnd() - clickLp);
+            s += cAmp * win * (0.55 + 0.85 * clickLp);
+          }
+        }
+        if (sat > 1) s = Math.tanh(s * sat) / tanhSat;
+        outLp += aOut * (s - outLp);
+        data[i] = outLp;
+      }
+
+      // Gentle 4 ms fade-out guard so zero clicks
+      const fadeLen = Math.min(n, Math.floor(sr * 0.004));
+      for (let i = 0; i < fadeLen; i++) {
+        data[n - 1 - i] *= i / fadeLen;
+      }
+
+      // RMS normalize for honest loudness-matched auditioning
+      if (targetRms > 0) {
+        const w = Math.min(n, Math.floor(sr * normWindow));
+        let sum = 0;
+        for (let i = 0; i < w; i++) sum += data[i] * data[i];
+        const rms = Math.sqrt(sum / Math.max(1, w));
+        const g = Math.min(3.0, targetRms / Math.max(1e-4, rms));
+        let peak = 0;
+        for (let i = 0; i < n; i++) {
+          data[i] *= g;
+          const a = Math.abs(data[i]);
+          if (a > peak) peak = a;
+        }
+        if (peak > 0.92) {
+          const s = 0.92 / peak;
+          for (let i = 0; i < n; i++) data[i] *= s;
+        }
+      }
+      return data;
+    }
+
+    function specForPlacement(id, { pitch, density, x, y, self }) {
+      const d = 1 - density * 0.22; // nearby stones slightly damp decay
+      const s = self ? 0.85 : 1.0;
+      const seed = Math.floor(Math.random() * 1e6) + 1;
+      if (id === "thock") {
+        return {
+          dur: 0.12, pitch: pitch * (self ? 0.87 : 1), seed, sat: 1.65, lpFc: self ? 3000 : 5200,
+          targetRms: self ? 0.11 : 0.155,
+          bodies: [[152, 0.48, 0.0038, 0.7, 0.021 * d, 0.00045], [298, 0.36, 0.0028, 0.34, 0.014 * d, 0.00035]],
+          modes: [[740, 0.24, 0.0022, 0.3, 0.0085 * d, 0.00025], [1390, 0.16, 0.0018, 0.22, 0.0058 * d, 0.0002], [2310, 0.11, 0.0014, 0.13, 0.0038 * d, 0.00018]],
+          click: [0.36 * s, 0.0011, 3200],
+        };
+      }
+      if (id === "river") {
+        return {
+          dur: 0.12, pitch: pitch * (self ? 0.88 : 1), seed, sat: 1.38, lpFc: self ? 3400 : 5600,
+          targetRms: self ? 0.105 : 0.145,
+          bodies: [[196, 0.34, 0.0032, 0.6, 0.017 * d, 0.00038], [412, 0.2, 0.0022, 0.24, 0.011 * d, 0.00028]],
+          modes: [[680, 0.19, 0.002, 0.28, 0.0088 * d, 0.00022], [1220, 0.13, 0.0016, 0.25, 0.0068 * d, 0.0002], [2060, 0.09, 0.0014, 0.17, 0.0046 * d, 0.00018], [3180, 0.06, 0.001, 0.08, 0.0029 * d, 0.00015]],
+          click: [0.30 * s, 0.0009, 3600],
+        };
+      }
+      if (id === "ceramic") {
+        return {
+          dur: 0.12, pitch: pitch * (self ? 0.86 : 1), seed, sat: 1.22, lpFc: self ? 3400 : 6000,
+          targetRms: self ? 0.095 : 0.13,
+          bodies: [[268, 0.25, 0.0028, 0.45, 0.014 * d, 0.0003]],
+          modes: [[945, 0.14, 0.0018, 0.31, 0.014 * d, 0.0002], [1790, 0.1, 0.0014, 0.22, 0.0105 * d, 0.00018], [2940, 0.06, 0.001, 0.11, 0.006 * d, 0.00015]],
+          click: [0.24 * s, 0.00075, 4100],
+        };
+      }
+      if (id === "felt") {
+        return {
+          dur: 0.13, pitch: pitch * (self ? 0.88 : 1), seed, sat: 1.48, lpFc: 2600,
+          targetRms: self ? 0.115 : 0.16,
+          bodies: [[128, 0.36, 0.0048, 0.75, 0.026 * d, 0.0011], [255, 0.22, 0.0038, 0.28, 0.016 * d, 0.0009]],
+          modes: [[590, 0.12, 0.0028, 0.15, 0.0075 * d, 0.0007], [1080, 0.08, 0.002, 0.075, 0.0046 * d, 0.0005]],
+          click: [0.15 * s, 0.0015, 1750],
+        };
+      }
+      if (id === "chime") {
+        const idx = Math.min(PENTATONIC.length - 1, Math.max(0, Math.floor((x * 0.7 + (1 - y) * 0.3) * PENTATONIC.length)));
+        const note = PENTATONIC[idx] * (self ? 0.89 : 1);
+        return {
+          dur: 0.16, pitch: pitch, seed, sat: 1.15, lpFc: self ? 2600 : 4400,
+          targetRms: self ? 0.095 : 0.13,
+          bodies: [[293.66 * note * 0.5, 0.12, 0.003, 0.42, 0.024 * d, 0.0006], [293.66 * note, 0.03, 0.003, 0.18, 0.052 * d, 0.001, 0.25]],
+          modes: [[440 * note, 0.01, 0.003, 0.075, 0.058 * d, 0.0012], [587.33 * note, 0.01, 0.002, 0.032, 0.038 * d, 0.001]],
+          click: [0.19 * s, 0.001, 2400],
+        };
+      }
+      // glass
+      return {
+        dur: 0.12, pitch: pitch * (self ? 0.88 : 1), seed, sat: 1.16, lpFc: self ? 3600 : 6200,
+        targetRms: self ? 0.095 : 0.13,
+        bodies: [[218, 0.25, 0.0028, 0.46, 0.015 * d, 0.00035]],
+        modes: [[1490, 0.08, 0.0016, 0.24, 0.016 * d, 0.00018], [2840, 0.05, 0.0011, 0.12, 0.011 * d, 0.00015], [4120, 0.03, 0.0009, 0.045, 0.0055 * d, 0.00014]],
+        click: [0.19 * s, 0.00065, 4500],
+      };
+    }
+
+    function specForCaptureStone(id, { stepIdx, totalSteps, count, pitch, self }) {
+      const seed = Math.floor(Math.random() * 1e6) + 17;
+      const fade = 1 - stepIdx * 0.11;
+      const lift = 1 + stepIdx * 0.06;
+      if (self) {
+        return {
+          dur: 0.11, pitch: pitch * 0.84, seed, sat: 1.25, lpFc: 2100, targetRms: 0.075,
+          bodies: [[190, 0.22, 0.018, 0.55, 0.034, 0.002]],
+          modes: [[420, 0.06, 0.01, 0.16, 0.016, 0.001]],
+          click: [0.09, 0.0014, 1500],
+        };
+      }
+      if (id === "thock") {
+        // Dry stone-on-stone bowl drop
+        return {
+          dur: 0.075, pitch: pitch * lift * 1.12, seed, sat: 1.35, lpFc: 4600, targetRms: 0.092 * fade,
+          bodies: [[340, 0.15, 0.002, 0.35, 0.008, 0.0003]],
+          modes: [[1420, 0.08, 0.0015, 0.42, 0.007, 0.0002], [2580, 0.06, 0.0012, 0.28, 0.005, 0.00016], [3460, 0.04, 0.001, 0.14, 0.0035, 0.00014]],
+          click: [0.28, 0.0007, 3600],
+        };
+      }
+      if (id === "river") {
+        return {
+          dur: 0.09, pitch: pitch * lift, seed, sat: 1.2, lpFc: 4400, targetRms: 0.085 * fade,
+          bodies: [[280, -0.18, 0.015, 0.28, 0.02, 0.001]],
+          modes: [[1080, 0.06, 0.0018, 0.32, 0.01, 0.0002], [1920, 0.04, 0.0012, 0.2, 0.006, 0.00018], [2890, 0.03, 0.001, 0.1, 0.004, 0.00015]],
+          click: [0.18, 0.0008, 3200],
+        };
+      }
+      if (id === "ceramic") {
+        const ratio = [1.0, 1.189, 1.335, 1.498, 1.682][stepIdx] ?? 1.5;
+        return {
+          dur: 0.11, pitch: pitch * ratio, seed, sat: 1.1, lpFc: 4800, targetRms: 0.08 * fade,
+          bodies: [[480, 0.02, 0.004, 0.2, 0.022, 0.0005]],
+          modes: [[1540, 0.03, 0.002, 0.34, 0.024, 0.0002], [2980, 0.02, 0.001, 0.12, 0.011, 0.00016]],
+          click: [0.14, 0.0007, 3600],
+        };
+      }
+      if (id === "felt") {
+        return {
+          dur: 0.1, pitch: pitch * (0.94 + stepIdx * 0.04), seed, sat: 1.25, lpFc: 2000, targetRms: 0.072 * fade,
+          bodies: [[220, -0.15, 0.02, 0.45, 0.026, 0.003, 0.2], [410, 0.0, 0.01, 0.16, 0.016, 0.002]],
+          modes: [[780, 0.03, 0.002, 0.12, 0.01, 0.0008]],
+          click: [0.07, 0.0012, 1600],
+        };
+      }
+      if (id === "chime") {
+        const ratios = totalSteps === 1 ? [1.335] : [1.0, 1.335, 1.498, 2.0];
+        const r = ratios[stepIdx] ?? 1.5;
+        return {
+          dur: 0.18 + Math.min(0.08, count * 0.006), pitch: 1, seed, sat: 1.05, lpFc: 2800,
+          targetRms: (0.068 + Math.min(0.018, count * 0.0015)) * fade, normWindow: 0.14,
+          bodies: [[493.88 * r * (count >= 8 ? 0.94 : 1), -0.015, 0.035, 0.55, 0.085, 0.008, 0.28]],
+          modes: [[987.76 * r * (count >= 8 ? 0.94 : 1), 0, 0.02, 0.14, 0.055, 0.01]],
+          click: null,
+        };
+      }
+      // glass
+      return {
+        dur: 0.1, pitch: pitch * (1.08 + stepIdx * 0.07), seed, sat: 1.08, lpFc: 5200, targetRms: 0.076 * fade,
+        bodies: [[420, 0.04, 0.003, 0.18, 0.016, 0.0004]],
+        modes: [[2120, 0.03, 0.0015, 0.28, 0.019, 0.00018], [3640, 0.02, 0.001, 0.11, 0.01, 0.00015]],
+        click: [0.1, 0.0006, 4200],
+      };
+    }
+
+    function connectPanned(ctx, outDry, outWet, x, enabled, width = 0.44, gainVal = 1) {
+      const g = ctx.createGain();
+      g.gain.value = gainVal;
+      if (enabled && ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        p.pan.value = Math.max(-1, Math.min(1, (x - 0.5) * 2 * width));
+        g.connect(p);
+        p.connect(outDry);
+        if (outWet) p.connect(outWet);
+      } else {
+        g.connect(outDry);
+        if (outWet) g.connect(outWet);
+      }
+      return g;
+    }
+
+    function scheduleEvent(ctx, outDry, outWet, t0, pId, cId, ev, opts, scopeSink = null) {
+      const { color = "B", x = 0.5, y = 0.5, removed = 0, self = false, density = 0 } = ev;
+      const bwSpread = 0.11 * opts.bw;
+      const bwMult = color === "B" ? (1 - bwSpread) : (1 + bwSpread);
+      const yTilt = 1 + (0.5 - y) * 0.05;
+      const jit = 1 + (Math.random() * 2 - 1) * 0.018;
+      const pitch = bwMult * yTilt * jit;
+      const sr = ctx.sampleRate;
+      const capDelay = opts.capDelayMs / 1000;
+
+      const emit = (bufData, bufSr, startT, panX, width, gainVal, rate = 1, isCurrent = false) => {
+        if (isCurrent) {
+          const src = ctx.createBufferSource();
+          src.buffer = bufData;
+          src.playbackRate.value = rate;
+          const dest = connectPanned(ctx, outDry, null, panX, opts.pan, width, gainVal);
+          src.connect(dest);
+          src.start(startT);
+          return;
+        }
+        const ab = ctx.createBuffer(1, bufData.length, bufSr);
+        ab.copyToChannel(bufData, 0);
+        const src = ctx.createBufferSource();
+        src.buffer = ab;
+        const dest = connectPanned(ctx, outDry, outWet, panX, opts.pan, width, gainVal);
+        src.connect(dest);
+        src.start(startT);
+        if (scopeSink) scopeSink.push({ data: bufData, start: startT - t0, gain: gainVal });
+      };
+
+      // Placement
+      if (pId === "current") {
+        if (currentBuffers.placement) {
+          const r = CURRENT_RATES[currentRateIdx++ % CURRENT_RATES.length];
+          const g = opts.match ? currentNorm.placement : 1.0;
+          emit(currentBuffers.placement, sr, t0, x, 0.32, g, r, true);
+          if (scopeSink) scopeSink.push({ data: currentBuffers.placement.getChannelData(0), sr: currentBuffers.placement.sampleRate, start: 0, gain: g, rate: r });
+        }
+      } else {
+        const pd = renderModal(sr, specForPlacement(pId, { pitch, density, x, y, self }));
+        emit(pd, sr, t0, x, 0.44, 1.0);
+      }
+
+      // Capture / Self-capture
+      if (cId === "current") {
+        if ((removed > 0 || self) && currentBuffers.capture) {
+          const g = opts.match ? currentNorm.capture : 1.0;
+          emit(currentBuffers.capture, sr, t0 + 0.108, 0.5, 0, g, 1, true);
+          if (scopeSink) scopeSink.push({ data: currentBuffers.capture.getChannelData(0), sr: currentBuffers.capture.sampleRate, start: 0.108, gain: g, rate: 1 });
+        }
+      } else if (self) {
+        const cd = renderModal(sr, specForCaptureStone(cId, { stepIdx: 0, totalSteps: 1, count: 1, pitch, self: true }));
+        emit(cd, sr, t0 + capDelay, x, 0.3, 1.0);
+      } else if (removed > 0) {
+        const count = opts.scale ? removed : 1;
+        const steps = cId === "chime"
+          ? (count >= 8 ? 3 : count >= 3 ? 2 : 1)
+          : Math.min(5, Math.max(1, Math.round(1 + Math.log2(count) * 0.9)));
+        // Subtle weight release cushion on large captures (5+)
+        if (count >= 5 && cId !== "chime") {
+          const weight = renderModal(sr, {
+            dur: 0.14, pitch: bwMult, seed: 42, sat: 1.05, lpFc: 700, targetRms: 0.048, normWindow: 0.11,
+            bodies: [[148, 0.25, 0.04, 0.6, 0.065, 0.012]],
+          });
+          emit(weight, sr, t0 + capDelay, x, 0.22, 1.0);
+        }
+        let cursor = capDelay;
+        for (let i = 0; i < steps; i++) {
+          const cd = renderModal(sr, specForCaptureStone(cId, { stepIdx: i, totalSteps: steps, count, pitch, self: false }));
+          const panX = x + (steps > 1 ? (i / (steps - 1) - 0.5) * 0.18 : 0);
+          emit(cd, sr, t0 + cursor, panX, 0.52, 1.0);
+          cursor += cId === "chime" ? 0.022 : (0.023 + i * 0.006);
+        }
+      }
+    }
+
+    // Simple radix-2 DFT spectrum over first 64ms (0 – 6 kHz log-spaced bars)
+    function computeScope(parts, sr) {
+      const len = Math.floor(sr * 0.26);
+      const mix = new Float32Array(len);
+      for (const part of parts) {
+        const srcSr = part.sr ?? sr;
+        const rate = part.rate ?? 1;
+        const ratio = (srcSr / sr) * rate;
+        const offset = Math.floor(part.start * sr);
+        for (let i = 0; i < len - offset; i++) {
+          const si = Math.floor(i * ratio);
+          if (si >= part.data.length) break;
+          mix[offset + i] += part.data[si] * part.gain;
+        }
+      }
+      // 1 ms RMS envelope
+      const bins = 260;
+      const step = Math.floor(len / bins);
+      const env = new Float32Array(bins);
+      for (let b = 0; b < bins; b++) {
+        let sum = 0;
+        const st = b * step;
+        for (let i = 0; i < step; i++) sum += mix[st + i] * mix[st + i];
+        env[b] = Math.sqrt(sum / Math.max(1, step));
+      }
+      // 64 log-spaced frequency bands (80 Hz -> 6000 Hz) over 0–64 ms (alias-free up to 12 kHz at 48 kHz)
+      const fftN = Math.min(len, Math.floor(sr * 0.064));
+      const bars = 64;
+      const spec = new Float32Array(bars);
+      const winStep = Math.max(1, Math.min(2, Math.floor(fftN / 1400)));
+      for (let b = 0; b < bars; b++) {
+        const f = 80 * Math.pow(6000 / 80, b / (bars - 1));
+        const w = -2 * Math.PI * f / sr;
+        let re = 0, im = 0;
+        for (let i = 0; i < fftN; i += winStep) {
+          const hn = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / fftN);
+          const x = mix[i] * hn;
+          re += x * Math.cos(w * i);
+          im += x * Math.sin(w * i);
+        }
+        spec[b] = Math.hypot(re, im);
+      }
+      let mSpec = 1e-6;
+      for (let i = 0; i < bars; i++) if (spec[i] > mSpec) mSpec = spec[i];
+      for (let i = 0; i < bars; i++) spec[i] = Math.pow(spec[i] / mSpec, 0.72);
+      return { env, spec };
+    }
+
+    async function playEvent(ev, overrideP = null, overrideC = null) {
+      await ensureAudio();
+      applyMixer();
+      const opts = getOpts();
+      const p = overrideP ?? placeId;
+      const c = overrideC ?? capId;
+      const sink = [];
+      scheduleEvent(audioCtx, dryBus, wetSend, audioCtx.currentTime + 0.005, p, c, ev, opts, sink);
+      const desc = ev.self ? "self-capture" : ev.removed > 0 ? `${ev.color === "B" ? "B" : "W"} + cap ${ev.removed}` : `${ev.color === "B" ? "Black" : "White"}`;
+      document.getElementById("status").textContent = `${SHORT[p]}${c !== p ? " + " + SHORT[c] : ""} · ${desc}`;
+      const { env, spec } = computeScope(sink, audioCtx.sampleRate);
+      lastEnv = env;
+      lastFft = spec;
+      lastScopeLabel = `${SHORT[p]}/${SHORT[c]} · ${desc}`;
+      drawScopes();
+    }
+
+    // --- UI Rendering ---
+    function renderPickers() {
+      const pres = document.getElementById("presets");
+      pres.innerHTML = "";
+      for (const p of PALETTES) {
+        const active = placeId === p.id && capId === p.id;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `text-left rounded-xl p-2.5 border transition cursor-pointer flex flex-col gap-1 ${
+          active
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+            : "bg-[var(--card)] text-[var(--foreground)] border-[var(--border)] hover:border-[var(--primary)]"
+        }`;
+        btn.innerHTML = `
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-xs font-semibold">${p.name}</span>
+            <span class="text-xs px-1.5 rounded font-mono ${active ? "opacity-85 border border-current/30" : "bg-[var(--secondary)] text-[var(--secondary-foreground)]"}">${p.tag}</span>
+          </div>
+          <p class="text-xs leading-snug ${active ? "opacity-90" : "text-[var(--muted-foreground)]"}">${p.summary}</p>
+        `;
+        btn.addEventListener("click", () => {
+          placeId = p.id;
+          capId = p.id;
+          renderPickers();
+          playEvent({ color: "B", x: 0.46, y: 0.5, removed: 0 });
+        });
+        pres.appendChild(btn);
+      }
+
+      const mkChips = (containerId, cur, setFn, testEv) => {
+        const el = document.getElementById(containerId);
+        el.innerHTML = "";
+        for (const p of PALETTES) {
+          const b = document.createElement("button");
+          b.type = "button";
+          const on = cur === p.id;
+          b.textContent = SHORT[p.id];
+          b.className = `px-2.5 py-1 rounded-full text-xs border transition cursor-pointer ${
+            on
+              ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+              : "bg-[var(--content)] text-[var(--foreground)] border-[var(--border)] hover:border-[var(--primary)]"
+          }`;
+          b.addEventListener("click", () => {
+            setFn(p.id);
+            renderPickers();
+            playEvent(testEv);
+          });
+          el.appendChild(b);
+        }
+      };
+      mkChips("pick-place", placeId, (id) => (placeId = id), { color: "B", x: 0.46, y: 0.5, removed: 0 });
+      mkChips("pick-cap", capId, (id) => (capId = id), { color: "B", x: 0.52, y: 0.5, removed: 5 });
+
+      const curP = PALETTES.find((x) => x.id === placeId);
+      const curC = PALETTES.find((x) => x.id === capId);
+      document.getElementById("palette-notes").textContent =
+        placeId === capId ? curP.notes : `Placement (${curP.name}): ${curP.summary} Capture (${curC.name}): ${curC.summary}`;
+      document.getElementById("combo-info").textContent = placeId === capId ? SHORT[placeId] : `${SHORT[placeId]} + ${SHORT[capId]}`;
+    }
+
+    function drawScopes() {
+      const cs = getComputedStyle(document.documentElement);
+      const fg = cs.getPropertyValue("--primary").trim() || "#4f46e5";
+      const muted = cs.getPropertyValue("--muted-foreground").trim() || "#888";
+      const border = cs.getPropertyValue("--border").trim() || "#ccc";
+
+      // Envelope
+      const c1 = document.getElementById("scope-env");
+      const r1 = c1.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      c1.width = Math.max(1, Math.floor(r1.width * dpr));
+      c1.height = Math.max(1, Math.floor(r1.height * dpr));
+      const g1 = c1.getContext("2d");
+      g1.scale(dpr, dpr);
+      const w1 = r1.width, h1 = r1.height;
+      g1.clearRect(0, 0, w1, h1);
+      g1.strokeStyle = border;
+      g1.fillStyle = muted;
+      g1.font = "12px monospace";
+      for (const ms of [50, 100, 150, 200]) {
+        const x = (ms / 260) * w1;
+        g1.beginPath(); g1.moveTo(x, 0); g1.lineTo(x, h1); g1.stroke();
+        g1.fillText(`${ms}`, x + 2, h1 - 4);
+      }
+      let peak = 0.18;
+      for (let i = 0; i < lastEnv.length; i++) if (lastEnv[i] > peak) peak = lastEnv[i];
+      const u1 = Math.max(10, h1 - 24);
+      g1.fillStyle = fg; g1.globalAlpha = 0.2;
+      g1.beginPath(); g1.moveTo(0, h1 - 18);
+      for (let i = 0; i < lastEnv.length; i++) {
+        g1.lineTo((i / (lastEnv.length - 1)) * w1, h1 - 18 - (lastEnv[i] / peak) * u1);
+      }
+      g1.lineTo(w1, h1 - 18); g1.closePath(); g1.fill();
+      g1.globalAlpha = 1; g1.strokeStyle = fg; g1.lineWidth = 1.6;
+      g1.beginPath();
+      for (let i = 0; i < lastEnv.length; i++) {
+        const x = (i / (lastEnv.length - 1)) * w1;
+        const y = h1 - 18 - (lastEnv[i] / peak) * u1;
+        if (i === 0) g1.moveTo(x, y); else g1.lineTo(x, y);
+      }
+      g1.stroke();
+
+      // Spectrum
+      const c2 = document.getElementById("scope-fft");
+      const r2 = c2.getBoundingClientRect();
+      c2.width = Math.max(1, Math.floor(r2.width * dpr));
+      c2.height = Math.max(1, Math.floor(r2.height * dpr));
+      const g2 = c2.getContext("2d");
+      g2.scale(dpr, dpr);
+      const w2 = r2.width, h2 = r2.height;
+      g2.clearRect(0, 0, w2, h2);
+      g2.strokeStyle = border; g2.fillStyle = muted; g2.font = "12px monospace";
+      for (const f of [200, 1000, 3000]) {
+        const x = (Math.log(f / 80) / Math.log(6000 / 80)) * w2;
+        g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, h2); g2.stroke();
+        g2.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x + 2, h2 - 4);
+      }
+      const bw = w2 / lastFft.length;
+      g2.fillStyle = fg; g2.globalAlpha = 0.72;
+      for (let i = 0; i < lastFft.length; i++) {
+        const bh = lastFft[i] * Math.max(10, h2 - 24);
+        g2.fillRect(i * bw + 0.5, h2 - 18 - bh, Math.max(1, bw - 1), bh);
+      }
+      g2.globalAlpha = 1;
+      document.getElementById("scope-label").textContent = lastScopeLabel;
+    }
+
+    function drawBoard() {
+      const canvas = document.getElementById("board");
+      const rect = canvas.getBoundingClientRect();
+      const size = Math.max(1, Math.floor(rect.width));
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      const isLight = document.documentElement.classList.contains("light");
+      const col = isLight
+        ? { board: "#e8e7e2", B: "#c6d6ee", W: "#f6dfbf", front: "#f5f5f2", bs: "#1f232a", ws: "#fffdf8", rim: "rgba(20,22,28,.7)" }
+        : { board: "#2a2a2e", B: "#4a648f", W: "#a68959", front: "#1c1c1f", bs: "#0b0d11", ws: "#f6f2e9", rim: "rgba(255,255,255,.45)" };
+      ctx.fillStyle = col.board;
+      ctx.fillRect(0, 0, size, size);
+
+      if (stones.length > 0) {
+        const grid = 96, cell = size / grid;
+        const owner = new Uint8Array(grid * grid);
+        for (let gy = 0; gy < grid; gy++) {
+          const py = (gy + 0.5) / grid;
+          for (let gx = 0; gx < grid; gx++) {
+            const px = (gx + 0.5) / grid;
+            let bestD = Infinity, bestC = 0;
+            for (let i = 0; i < stones.length; i++) {
+              const dx = px - stones[i].x, dy = py - stones[i].y;
+              const d = dx * dx + dy * dy;
+              if (d < bestD) { bestD = d; bestC = stones[i].c === "B" ? 1 : 2; }
+            }
+            owner[gy * grid + gx] = bestC;
+            ctx.fillStyle = bestC === 1 ? col.B : col.W;
+            ctx.fillRect(gx * cell, gy * cell, cell + 0.6, cell + 0.6);
+          }
+        }
+        ctx.fillStyle = col.front;
+        for (let gy = 0; gy < grid; gy++) {
+          for (let gx = 0; gx < grid; gx++) {
+            const o = owner[gy * grid + gx];
+            if ((gx + 1 < grid && owner[gy * grid + gx + 1] !== o) || (gy + 1 < grid && owner[(gy + 1) * grid + gx] !== o)) {
+              ctx.fillRect(gx * cell, gy * cell, cell * 0.68, cell * 0.68);
+            }
+          }
+        }
+      }
+
+      const r = size / 24;
+      for (const f of fades) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - f.p);
+        ctx.beginPath();
+        ctx.arc(f.x * size, f.y * size, r * (1 - f.p * 0.25), 0, Math.PI * 2);
+        ctx.fillStyle = f.c === "B" ? col.bs : col.ws;
+        ctx.fill();
+        ctx.restore();
+      }
+      stones.forEach((s, idx) => {
+        ctx.beginPath();
+        ctx.arc(s.x * size, s.y * size, r, 0, Math.PI * 2);
+        ctx.fillStyle = s.c === "B" ? col.bs : col.ws;
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = col.rim;
+        ctx.stroke();
+        if (idx === stones.length - 1) {
+          ctx.beginPath();
+          ctx.arc(s.x * size, s.y * size, r * 0.44, 0, Math.PI * 2);
+          ctx.strokeStyle = s.c === "B" ? "#f5f5f2" : "#1d2430";
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+      });
+      if (pulseRing) {
+        ctx.beginPath();
+        ctx.arc(pulseRing.x * size, pulseRing.y * size, r * (1.15 + pulseRing.p * 1.9), 0, Math.PI * 2);
+        ctx.strokeStyle = isLight ? `rgba(29,36,48,${(1 - pulseRing.p) * 0.45})` : `rgba(246,242,233,${(1 - pulseRing.p) * 0.45})`;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      ctx.restore();
+      document.getElementById("board-info").textContent = `${stones.length} stone${stones.length === 1 ? "" : "s"} · ${toMove === "B" ? "Black" : "White"} to play`;
+    }
+
+    function animate() {
+      const now = performance.now();
+      let more = false;
+      if (pulseRing) {
+        pulseRing.p = (now - pulseRing.t0) / 220;
+        if (pulseRing.p >= 1) pulseRing = null; else more = true;
+      }
+      fades = fades.filter((f) => {
+        f.p = (now - f.t0) / 360;
+        if (f.p < 1) { more = true; return true; }
+        return false;
+      });
+      drawBoard();
+      if (more) requestAnimationFrame(animate);
+    }
+
+    function dropStone(x, y, capCount = 0) {
+      const cx = Math.max(1 / 24, Math.min(23 / 24, x));
+      const cy = Math.max(1 / 24, Math.min(23 / 24, y));
+      const minD = 1 / 12;
+      if (stones.some((s) => Math.hypot(s.x - cx, s.y - cy) < minD * 0.92)) {
+        playEvent({ color: toMove, x: cx, y: cy, self: true });
+        return;
+      }
+      const near = stones.filter((s) => Math.hypot(s.x - cx, s.y - cy) < minD * 2.1).length;
+      const density = Math.min(1, near / 3);
+      const c = toMove;
+      stones.push({ x: cx, y: cy, c });
+      if (capCount > 0) {
+        // Visually remove nearest opposing stones for the rally feel
+        const opps = stones.map((s, i) => ({ s, i, d: Math.hypot(s.x - cx, s.y - cy) }))
+          .filter((o) => o.s.c !== c)
+          .sort((a, b) => a.d - b.d)
+          .slice(0, capCount);
+        const now = performance.now();
+        opps.sort((a, b) => b.i - a.i).forEach((o) => {
+          fades.push({ x: o.s.x, y: o.s.y, c: o.s.c, p: 0, t0: now });
+          stones.splice(o.i, 1);
+        });
+      }
+      toMove = c === "B" ? "W" : "B";
+      playEvent({ color: c, x: cx, y: cy, removed: capCount, density });
+      pulseRing = { x: cx, y: cy, p: 0, t0: performance.now() };
+      requestAnimationFrame(animate);
+    }
+
+    function stopTimers() {
+      for (const t of timers) clearTimeout(t);
+      timers = [];
+    }
+
+    function playRally() {
+      stopTimers();
+      stones = [];
+      fades = [];
+      toMove = "B";
+      drawBoard();
+      const seq = [
+        [0.24, 0.34, 0, 0],
+        [0.74, 0.62, 0, 320],
+        [0.34, 0.64, 0, 620],
+        [0.64, 0.34, 0, 910],
+        [0.48, 0.48, 0, 1210],
+        [0.57, 0.43, 0, 1480],
+        [0.41, 0.56, 1, 1780],
+        [0.28, 0.50, 0, 2220],
+        [0.62, 0.52, 0, 2490],
+        [0.51, 0.62, 0, 2760],
+        [0.72, 0.44, 0, 3040],
+        [0.48, 0.31, 4, 3360],
+        [0.36, 0.38, 0, 3960],
+        [0.58, 0.58, 9, 4340],
+      ];
+      seq.forEach(([x, y, cap, ms]) => timers.push(setTimeout(() => dropStone(x, y, cap), ms)));
+    }
+
+    // Wire UI
+    document.getElementById("board").addEventListener("pointerdown", (e) => {
+      stopTimers();
+      const r = e.currentTarget.getBoundingClientRect();
+      dropStone((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, 0);
+    });
+    document.getElementById("btn-clear").addEventListener("click", () => {
+      stopTimers(); stones = []; fades = []; toMove = "B"; drawBoard();
+    });
+    document.getElementById("btn-rally").addEventListener("click", playRally);
+    document.getElementById("btn-rapid").addEventListener("click", () => {
+      stopTimers();
+      const xs = [0.22, 0.35, 0.49, 0.63, 0.77, 0.52];
+      xs.forEach((x, i) => timers.push(setTimeout(() => playEvent({ color: i % 2 ? "W" : "B", x, y: 0.42 + (i % 3) * 0.08, removed: 0 }), i * 195)));
+    });
+    document.getElementById("btn-ab-move").addEventListener("click", async () => {
+      await playEvent({ color: "B", x: 0.46, y: 0.5, removed: 0 }, "current", "current");
+      setTimeout(() => playEvent({ color: "B", x: 0.46, y: 0.5, removed: 0 }), 520);
+    });
+    document.getElementById("btn-ab-cap").addEventListener("click", async () => {
+      await playEvent({ color: "B", x: 0.5, y: 0.5, removed: 5 }, "current", "current");
+      setTimeout(() => playEvent({ color: "B", x: 0.5, y: 0.5, removed: 5 }), 700);
+    });
+    document.querySelectorAll(".trigger").forEach((b) => {
+      b.addEventListener("click", () => {
+        const k = b.dataset.trigger;
+        if (k === "black") playEvent({ color: "B", x: 0.4, y: 0.48, removed: 0 });
+        if (k === "white") playEvent({ color: "W", x: 0.6, y: 0.52, removed: 0 });
+        if (k === "self") playEvent({ color: "B", x: 0.5, y: 0.5, self: true });
+        if (k === "cap1") playEvent({ color: "B", x: 0.48, y: 0.46, removed: 1 });
+        if (k === "cap5") playEvent({ color: "W", x: 0.54, y: 0.5, removed: 5 });
+        if (k === "cap15") playEvent({ color: "B", x: 0.5, y: 0.5, removed: 15 });
+      });
+    });
+
+    const bindRange = (id, labelId, fmt) => {
+      const el = document.getElementById(id);
+      el.addEventListener("input", () => {
+        document.getElementById(labelId).textContent = fmt(el.value);
+        applyMixer();
+      });
+    };
+    bindRange("vol", "vol-val", (v) => `${v}%`);
+    bindRange("room", "room-val", (v) => `${v}%`);
+    bindRange("bw", "bw-val", (v) => `${v}%`);
+    bindRange("bright", "bright-val", (v) => Number(v) > 0 ? `+${v}` : `${v}`);
+    bindRange("delay", "delay-val", (v) => `${v} ms`);
+
+    document.getElementById("btn-copy").addEventListener("click", (e) => {
+      const o = getOpts();
+      const txt = `placement=${placeId} capture=${capId} room=${Math.round(o.room*100)}% bw=${Math.round(o.bw*100)}% bright=${o.bright} delay=${o.capDelayMs}ms pan=${o.pan} scale=${o.scale}`;
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      e.target.textContent = "Copied";
+      setTimeout(() => (e.target.textContent = "Copy preset"), 1200);
+    });
+
+    window.addEventListener("themechange", () => { drawBoard(); drawScopes(); });
+    window.addEventListener("resize", () => { drawBoard(); drawScopes(); });
+
+    renderPickers();
+    drawBoard();
+    drawScopes();
+  </script>
+</body>
+</html>
