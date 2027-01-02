@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="en" data-study="STUDY_ID">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vo • STUDY_TITLE</title>
+    <!-- FIG_LICENSE
+GRO_LICENSE -->
+    <style>
+      @font-face {
+        font-family: Fig;
+        src: url(data:font/woff2;base64,FIG_FONT);
+        font-weight: 300 900;
+      }
+      @font-face {
+        font-family: Gro;
+        src: url(data:font/woff2;base64,GRO_FONT);
+        font-weight: 300 700;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --paper: #f3efe6;
+        --ink: #25241f;
+        --mark: #d5735a;
+        --light: #f7e0d3;
+        --onink: #faf8f1;
+        --card: color-mix(in srgb, var(--onink) 52%, var(--paper));
+        --line: color-mix(in srgb, var(--ink) 18%, var(--paper));
+        --muted: color-mix(in srgb, var(--ink) 74%, var(--paper));
+        --alt: color-mix(in srgb, var(--ink) 6%, var(--paper));
+      }
+      body {
+        margin: 0;
+        font:
+          16px/1.4 Fig,
+          system-ui;
+        background: var(--paper);
+        color: var(--ink);
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        accent-color: var(--ink);
+      }
+      button,
+      select {
+        appearance: none;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        font-weight: 610;
+      }
+      select {
+        appearance: auto;
+        background: var(--paper);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 8px 9px;
+        font-size: 14px;
+      }
+      option {
+        color: var(--ink);
+        background: var(--paper);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid var(--ink);
+        outline-offset: 3px;
+      }
+      button:hover {
+        background: var(--alt);
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      svg {
+        display: block;
+      }
+      main {
+        width: min(92vw, 1060px);
+        margin: auto;
+        padding-bottom: 24px;
+      }
+      .row,
+      .spread,
+      .brand,
+      .monitor,
+      .transport,
+      .actions,
+      header,
+      label,
+      summary,
+      .inline,
+      .tag,
+      .palette {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header,
+      .spread,
+      .monitor,
+      summary {
+        justify-content: space-between;
+      }
+      header {
+        padding: 18px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font: 680 24px Gro;
+        letter-spacing: -1px;
+      }
+      .brand svg {
+        width: 24px;
+        height: 34px;
+      }
+      .brand small {
+        font: 580 15px Fig;
+        letter-spacing: 0;
+        padding-left: 18px;
+        margin-left: 6px;
+        border-left: 1px solid var(--line);
+      }
+      .kicker,
+      .count,
+      .number,
+      .index {
+        font: 600 12px Gro;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .kicker {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        color: var(--muted);
+      }
+      .kicker:before {
+        content: '';
+        background: currentColor;
+        width: 17px;
+        height: 1px;
+      }
+      input[type='range'] {
+        width: 100px;
+        margin: 0;
+      }
+      header label {
+        font-size: 14px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font:
+          560 clamp(42px, 5.4vw, 67px) / 1.04 Gro,
+          sans-serif;
+        letter-spacing: -0.066em;
+      }
+      h1 i {
+        font: italic normal 1.05em Georgia;
+        letter-spacing: -0.045em;
+      }
+      .title {
+        padding: 27px 0 26px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .title p {
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 17px;
+      }
+      .pill,
+      .solid {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        white-space: nowrap;
+        font-size: 14px;
+        border: 1px solid var(--line);
+        border-radius: 100px;
+        padding: 10px 15px;
+        font-weight: 650;
+      }
+      .solid {
+        background: var(--ink);
+        color: var(--paper);
+        border-color: var(--ink);
+      }
+      .solid:hover {
+        background: var(--muted);
+      }
+      .title .solid {
+        padding: 13px 21px;
+        font-size: 15px;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: 1fr 1.06fr;
+        gap: clamp(25px, 5vw, 65px);
+      }
+      #board {
+        position: relative;
+        display: block;
+        aspect-ratio: 1;
+        width: 100%;
+        overflow: hidden;
+        border-radius: 14px;
+        box-shadow: 0 0 0 1px var(--line);
+        touch-action: manipulation;
+        cursor: crosshair;
+        transform: none;
+      }
+      #board svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      @keyframes fade {
+        from {
+          opacity: 1;
+        }
+        to {
+          opacity: 0;
+        }
+      }
+      #fade {
+        opacity: 0;
+      }
+      #fade.gone {
+        animation: fade 0.45s ease-in;
+      }
+      #boardinfo {
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 1.28;
+      }
+      .head {
+        min-height: 38px;
+        margin-bottom: 11px;
+      }
+      h2 {
+        font: 600 21px Gro;
+        letter-spacing: -0.04em;
+      }
+      label {
+        cursor: pointer;
+      }
+      #lock,
+      #size {
+        margin: 0;
+        width: 16px;
+        height: 16px;
+      }
+      .head label,
+      .muted,
+      summary,
+      footer,
+      .hint,
+      .monitor,
+      .caption,
+      small {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .transport {
+        margin-top: 15px;
+      }
+      .transport button {
+        flex: 1;
+      }
+      .status {
+        min-height: 26px;
+        margin-top: 10px;
+      }
+      #bars {
+        display: flex;
+        gap: 3px;
+      }
+      #bars span {
+        width: 6px;
+        height: 6px;
+        background: var(--line);
+        border-radius: 9px;
+      }
+      #bars span.active {
+        background: var(--ink);
+      }
+      #bars span.last {
+        background: var(--mark);
+      }
+      #list {
+        display: grid;
+        gap: 0;
+        border-top: 1px solid var(--line);
+      }
+      .palette {
+        width: 100%;
+        padding: 10px 4px;
+        gap: 15px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        position: relative;
+        min-height: 74px;
+      }
+      .palette[aria-pressed='true'] {
+        background: var(--alt);
+      }
+      .palette[aria-pressed='true'] .index {
+        color: var(--ink);
+      }
+      .index {
+        color: var(--muted);
+        font-weight: 500;
+        letter-spacing: 0;
+        min-width: 18px;
+        text-align: center;
+      }
+      .sam {
+        width: 59px;
+        border-radius: 8px;
+        overflow: hidden;
+        flex-shrink: 0;
+        outline: 1px solid #38332a19;
+        outline-offset: -1px;
+      }
+      .copy b {
+        font: 580 20px/1.25 Gro;
+        letter-spacing: -0.04em;
+        display: block;
+      }
+      .copy small {
+        display: block;
+        font-weight: 490;
+        line-height: 1.3;
+        margin-top: 3px;
+      }
+      .trace {
+        height: 36px;
+        width: 21%;
+        margin-left: auto;
+        color: var(--muted);
+      }
+      .palette[aria-pressed='true'] .trace {
+        color: var(--ink);
+      }
+      .dot {
+        margin-right: 9px;
+        flex-shrink: 0;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        border: 1px solid var(--line);
+      }
+      .palette[aria-pressed='true'] .dot {
+        background: var(--ink);
+        border-color: var(--ink);
+        box-shadow: inset 0 0 0 3px var(--paper);
+      }
+      #story {
+        font-size: 16px;
+        line-height: 1.47;
+        margin: 18px 0 0;
+        min-height: 66px;
+        max-width: 49ch;
+      }
+      #story strong {
+        font: 650 16px Gro;
+        letter-spacing: -0.025em;
+      }
+      .monitor {
+        padding: 17px 0;
+        border-top: 1px solid var(--line);
+        margin-top: 19px;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .monitor label {
+        gap: 8px;
+      }
+      .monitor .pill {
+        color: var(--ink);
+      }
+      #download {
+        font-size: 13px;
+        cursor: pointer;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        white-space: nowrap;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      summary {
+        padding: 15px 0;
+        color: var(--ink);
+        font-weight: 670;
+        list-style: none;
+        cursor: pointer;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary:after {
+        content: '+';
+        font: 500 20px Gro;
+      }
+      details[open] summary:after {
+        content: '−';
+      }
+      .notes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px 36px;
+        padding-bottom: 21px;
+      }
+      .notes p {
+        font-size: 15px;
+        color: var(--muted);
+      }
+      footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding-top: 15px;
+        font-size: 13px;
+      }
+      #quick {
+        display: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #fade.gone {
+          animation: none;
+        }
+      }
+      @media (max-height: 860px) and (min-width: 760px) {
+        main {
+          max-width: 950px;
+        }
+        header {
+          padding: 12px 0;
+        }
+        .title {
+          padding: 15px 0 20px;
+        }
+        .title h1 {
+          font-size: 51px;
+        }
+        .palette {
+          min-height: 65px;
+          padding: 7px 3px;
+        }
+        .sam {
+          width: 51px;
+        }
+        #story {
+          margin-top: 11px;
+        }
+        .transport {
+          margin-top: 12px;
+        }
+        .status {
+          margin-top: 5px;
+        }
+        .monitor {
+          margin-top: 13px;
+          padding: 13px 0;
+        }
+      }
+      @media (max-width: 920px) {
+        .columns {
+          gap: 24px;
+        }
+        .palette {
+          gap: 10px;
+          min-height: 64px;
+          padding: 8px 0;
+        }
+        .copy b {
+          font-size: 18px;
+        }
+        .copy small {
+          font-size: 13px;
+        }
+        .sam {
+          width: 47px;
+        }
+        .dot {
+          margin-right: 5px;
+        }
+        .trace {
+          width: 18%;
+        }
+        .transport {
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .transport button {
+          padding: 9px 10px;
+        }
+        .head h2 {
+          font-size: 19px;
+        }
+        .title p {
+          max-width: 54ch;
+        }
+        .monitor {
+          gap: 12px;
+        }
+        .notes {
+          gap: 12px;
+        }
+      }
+      @media (max-width: 759px) {
+        main {
+          max-width: 520px;
+        }
+        .columns {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .title {
+          padding: 16px 0;
+          align-items: start;
+          flex-wrap: wrap;
+        }
+        .title h1 {
+          font-size: clamp(31px, 8vw, 47px);
+        }
+        .title p {
+          font-size: 15px;
+          margin-top: 6px;
+        }
+        .title .solid {
+          display: none;
+        }
+        header {
+          padding: 10px 0;
+        }
+        .brand small {
+          font-size: 13px;
+          padding-left: 10px;
+          margin-left: 1px;
+        }
+        .brand {
+          font-size: 20px;
+        }
+        .brand svg {
+          width: 20px;
+          height: 27px;
+        }
+        header label {
+          font-size: 13px;
+          gap: 4px;
+        }
+        input[type='range'] {
+          width: 71px;
+        }
+        .head {
+          margin-bottom: 6px;
+        }
+        .head h2 {
+          font-size: 17px;
+        }
+        .head label {
+          font-size: 13px;
+        }
+        #board {
+          max-width: min(100%, 45svh);
+          margin: auto;
+        }
+        .transport {
+          margin-top: 12px;
+        }
+        .transport .pill,
+        .transport .solid {
+          font-size: 14px;
+          padding: 10px 9px;
+        }
+        .status {
+          margin-top: 7px;
+        }
+        #boardinfo {
+          font-size: 13px;
+        }
+        #quick {
+          display: flex;
+          justify-content: space-between;
+          margin-top: 5px;
+          gap: 9px;
+        }
+        #quick select {
+          max-width: 60%;
+        }
+        .palette {
+          min-height: 60px;
+          padding: 7px 0;
+        }
+        .copy b {
+          font-size: 17px;
+        }
+        .sam {
+          width: 46px;
+        }
+        #story {
+          font-size: 15px;
+          min-height: 45px;
+          margin-top: 14px;
+        }
+        .monitor {
+          margin-top: 15px;
+          justify-content: flex-start;
+          gap: 13px;
+        }
+        .monitor label {
+          font-size: 13px;
+        }
+        .notes {
+          grid-template-columns: 1fr;
+        }
+        .brand {
+          gap: 6px;
+        }
+        .brand small {
+          border: 0;
+        }
+        footer {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 380px) {
+        .trace {
+          display: none;
+        }
+        .dot {
+          margin-left: auto;
+        }
+        .transport .pill,
+        .transport .solid {
+          font-size: 13px;
+          padding: 10px 7px;
+        }
+        .sam {
+          width: 43px;
+        }
+        .brand small {
+          padding-left: 2px;
+        }
+        .head h2 {
+          font-size: 16px;
+        }
+        .head select {
+          max-width: 52%;
+        }
+        .head label {
+          gap: 5px;
+        }
+        .title p {
+          font-size: 14px;
+        }
+      }
+      .recordings {
+        display: grid;
+        grid-template-columns: 1.15fr 0.95fr 1.15fr;
+        gap: 8px;
+        margin: 0 0 22px;
+      }
+      .recordings button {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        justify-content: center;
+        padding: 13px 0;
+        border-radius: 8px;
+        font-size: 15px;
+        background: var(--card);
+        border: 1px solid var(--line);
+      }
+      .recordings button:before {
+        content: '';
+        height: 0;
+        width: 0;
+        border: 5px solid transparent;
+        border-left: 8px solid #a23c28;
+        border-right: 0;
+      }
+      .recordings button:is(:hover, .playing) {
+        background: var(--light);
+        border-color: var(--mark);
+      }
+      .manual {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+        margin-top: 19px;
+        padding: 15px 0;
+        border-top: 1px solid var(--line);
+      }
+      .manual b {
+        font-weight: 650;
+      }
+      .manual small {
+        display: block;
+      }
+      #press {
+        border-radius: 8px;
+        min-width: 145px;
+        min-height: 54px;
+        color: #fffaf0;
+        background: #a43824;
+        box-shadow: 0 4px #712518;
+        font-weight: 650;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      #press.held {
+        transform: translateY(4px);
+        box-shadow: none;
+        background: #802b1c;
+      }
+      .credits {
+        font-size: 14px;
+        margin: 0 0 20px;
+        color: var(--muted);
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 3px;
+      }
+      [data-study='stamp'] #story {
+        min-height: 71px;
+      }
+      [data-study='stamp'] .trace {
+        width: 30%;
+      }
+      @media (max-width: 920px) {
+        .recordings button {
+          font-size: 13px;
+          gap: 5px;
+        }
+        .manual {
+          gap: 11px;
+          font-size: 14px;
+        }
+        .manual small {
+          font-size: 13px;
+        }
+        #press {
+          min-width: 117px;
+        }
+        [data-study='stamp'] .trace {
+          width: 23%;
+        }
+      }
+      @media (max-width: 759px) {
+        .recordings {
+          margin-bottom: 14px;
+          gap: 5px;
+        }
+        .manual {
+          margin-top: 9px;
+          padding: 12px 0;
+        }
+        #story {
+          min-height: 66px;
+        }
+        #quick {
+          margin-bottom: 6px;
+        }
+        .recordings button {
+          font-size: clamp(12px, 3.4vw, 15px);
+          padding: 12px 0;
+        }
+      }
+      [data-study='palettes'] .stamp-only,
+      [data-study='stamp'] .palette-only {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">VO_ICON Vo <small>Sound studies</small></div>
+        <label>Level <input type="range" min="0" max="100" value="76" id="level" /></label>
+      </header>
+      <div class="title">
+        <div class="palette-only">
+          <h1>The sound of <i>colour</i></h1>
+          <p>Try seven sounds across six boards. Beach shares its colours with Slate and sand.</p>
+        </div>
+        <div class="stamp-only">
+          <h1>An ink <i>stamp</i></h1>
+          <p>Hear three real stamps, then try the edits on the Sumi board.</p>
+        </div>
+        <button class="solid" id="tour">Play all</button>
+      </div>
+      <div class="columns">
+        <section>
+          <div class="spread head">
+            <h2 id="look"></h2>
+            <small class="stamp-only">Tap the board to play</small
+            ><label class="palette-only"><input type="checkbox" id="lock" />Keep board colours</label>
+          </div>
+          <button id="board" aria-label="Place a stone at the pointer, or use Enter for the centre">
+            <svg id="base" viewBox="0 0 1 1"></svg><svg id="fade" viewBox="0 0 1 1"></svg>
+          </button>
+          <div class="transport">
+            <button class="solid" id="capture">Take two</button
+            ><button class="pill" id="moves">8 moves</button
+            ><button class="pill" id="reset">Reset</button>
+          </div>
+          <div class="spread status">
+            <span id="boardinfo" role="status">Tap the gap below the black pair.</span>
+            <div id="bars"></div>
+          </div>
+          <div id="quick">
+            <select id="mobile" aria-label="Game sound"></select
+            ><button class="pill" id="tourMini">Play all</button>
+          </div>
+        </section>
+        <section>
+          <div class="stamp-only">
+            <div class="spread head">
+              <h2>Recordings</h2>
+              <span class="hint">Original timing</span>
+            </div>
+            <div class="recordings">
+              <button data-play="office">Self-inking</button><button data-play="rubber">Rubber</button
+              ><button data-play="document">Document</button>
+            </div>
+          </div>
+          <div class="spread head">
+            <h2>Game sounds</h2>
+            <button class="pill" id="pair">Replay pair</button>
+          </div>
+          <div id="list"></div>
+          <p id="story"></p>
+          <div class="manual stamp-only">
+            <button id="press" aria-label="Hold to press the stamp and let go to hear it lift">
+              Press &amp; hold
+            </button>
+            <div>
+              <b>Set the timing by hand</b><small>Hold for the press. Let go to hear the lift.</small>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="monitor">
+        <label
+          >Capture
+          <select id="release">
+            <option value="">Match sound</option>
+          </select></label
+        >
+        <label><input type="checkbox" id="size" />Scale with group size</label>
+        <button id="blank" class="pill">Empty board</button>
+        <button id="download">Save WAV pair</button>
+      </div>
+      <details class="palette-only">
+        <summary>How to compare the textures</summary>
+        <div class="notes">
+          <p>
+            <b>Keep the board still.</b> Choose a sound and tick Keep board colours, then switch sounds
+            with keys 1–7. Each pair plays a placement, then a capture with the same landing.
+          </p>
+          <p>
+            <b>Try a different finish.</b> Use Capture to keep a favourite release while changing the
+            landing. Try Slate and sand with the Beach release. Match sound restores each pairing.
+          </p>
+          <p>
+            <b>Play both sides.</b> Take two replays Vo’s capture lesson. The eight moves use highlights
+            from a self-play game with the original positions restored at each cut.
+          </p>
+          <p>
+            <b>One move, two layers.</b> Four taps rotate independently of side. A capture adds a second
+            layer after 5 ms. Size scaling affects just that layer. Save WAV pair exports a placement and
+            a full capture.
+          </p>
+        </div>
+      </details>
+      <details class="stamp-only">
+        <summary>Listening notes and source credits</summary>
+        <div class="notes">
+          <p>
+            <b>Compare the recordings.</b> The three clips above the sound list are excerpts from
+            Freesound’s high-quality MP3 previews. Each is trimmed, converted to mono and matched in
+            level. The timing of the press and release is intact.
+          </p>
+          <p>
+            <b>Try the edits.</b> Select a sound or use the number keys. Each pair plays a placement, then
+            a capture with the same landing. Stamp and Seal combine all three recordings. Self-inking and
+            Document isolate one mechanism each.
+          </p>
+          <p>
+            <b>Change the release.</b> Choose a capture sound to mix it with a different landing. Hold the
+            red pad to vary the pause by hand. Size scaling varies the speed of the lift. Save WAV pair
+            exports a placement and a full capture with the preset pause.
+          </p>
+          <p>
+            <b>Hear a run of moves.</b> Take two replays Vo’s capture lesson. The eight moves come from a
+            self-play game. The board restores each position before the move. Each sound has four
+            variations.
+          </p>
+        </div>
+        <p class="credits">
+          Recorded by
+          <a href="https://freesound.org/people/eddies2000/sounds/448474/">eddies2000</a> (self-inking),
+          <a href="https://freesound.org/people/I.fekry/sounds/470710/">I.fekry</a> (rubber) and
+          <a href="https://freesound.org/people/treesound1951/sounds/784653/">treesound1951</a>
+          (document). All three are <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.
+        </p>
+      </details>
+      <footer><span>Vo • STUDY_TITLE</span><span>24 kHz · Four variations per sound</span></footer>
+    </main>
+    <script>
+      /* SCRIPT */
+    </script>
+  </body>
+</html>
